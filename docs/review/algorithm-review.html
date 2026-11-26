@@ -1,0 +1,292 @@
+<title>Peak Map Plotter Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a single reading column on a cool drafting-paper ground; figures sit on white "plot sheets" so the line art reads the same in both themes. */
+:root {
+  --paper: #f3f5f6;
+  --sheet: #ffffff;
+  --ink: #15191c;
+  --muted: #5b6670;
+  --rule: #d5dbe0;
+  --pen: #c41f2b;        /* the red drape pen used in the probes */
+  --pen-soft: #c41f2b1a;
+  --good: #1f7a4d;
+  --warn: #a8660a;
+  --bad: #b3261e;
+  --chip: #e6eaee;
+  --display: "Archivo", "Arial Narrow", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --paper: #121619; --sheet: #ffffff; --ink: #e5eaee; --muted: #9aa6b0; --rule: #2b3339;
+  --pen: #ff6b72; --pen-soft: #ff6b7222; --good: #5ccf93; --warn: #e3a64a; --bad: #ff7a70; --chip: #1f262b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --paper: #121619; --sheet: #ffffff; --ink: #e5eaee; --muted: #9aa6b0; --rule: #2b3339;
+  --pen: #ff6b72; --pen-soft: #ff6b7222; --good: #5ccf93; --warn: #e3a64a; --bad: #ff7a70; --chip: #1f262b; color-scheme: dark }
+
+body { background: var(--paper); color: var(--ink); font: 400 16px/1.6 var(--body); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 40px 80px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.prose { max-width: 68ch; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3.1rem); font-weight: 800; letter-spacing: -0.01em; }
+h2 { font-size: 1.65rem; font-weight: 700; margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--rule); }
+h3 { font-size: 1.15rem; font-weight: 700; margin-top: 32px; }
+p, ul, ol { margin: 12px 0; }
+li { margin: 4px 0; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+code { background: var(--chip); padding: 1px 5px; border-radius: 3px; }
+a { color: var(--pen); }
+.eyebrow { font: 600 0.74rem/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 1.12rem; color: var(--ink); }
+.meta { color: var(--muted); font-size: 0.9rem; }
+header { display: grid; gap: 14px; }
+
+.verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 28px; }
+.verdict div { border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; min-width: 0; }
+.verdict b { display: block; font-family: var(--display); font-size: 1.02rem; margin-bottom: 4px; }
+.verdict p { margin: 0; font-size: 0.93rem; color: var(--muted); }
+
+.tablebox { overflow-x: auto; margin: 18px 0; border: 1px solid var(--rule); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; min-width: 640px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font: 600 0.72rem/1.2 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill { display: inline-block; font: 600 0.72rem/1 var(--mono); padding: 4px 7px; border-radius: 99px; white-space: nowrap; }
+.ok { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+.mid { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.no { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+
+.figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin: 20px 0; }
+.figs.one { grid-template-columns: 1fr; }
+figure { margin: 0; min-width: 0; }
+figure button { all: unset; cursor: zoom-in; display: block; width: 100%; background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+figure button:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
+figure img { display: block; width: 100%; height: auto; }
+figcaption { font-size: 0.86rem; color: var(--muted); margin-top: 8px; }
+figcaption b { color: var(--ink); font-weight: 600; }
+
+.callout { border-left: 3px solid var(--pen); background: var(--pen-soft); padding: 12px 16px; margin: 20px 0; border-radius: 0 4px 4px 0; }
+.callout p { margin: 4px 0; }
+
+.pipeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 20px 0; counter-reset: step; }
+.pipeline div { border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; font-size: 0.9rem; min-width: 0; }
+.pipeline div::before { counter-increment: step; content: "step " counter(step); display: block; font: 600 0.7rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--pen); margin-bottom: 6px; }
+.pipeline b { font-family: var(--display); display: block; margin-bottom: 2px; }
+
+.pens { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 18px 0; }
+.pens div { border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; min-width: 0; }
+.stroke { height: 0; border-top-style: solid; border-top-color: var(--ink); margin: 10px 0 8px; border-radius: 2px; }
+.pens b { font-family: var(--display); }
+.pens p { margin: 4px 0 0; font-size: 0.88rem; color: var(--muted); }
+
+ol.fixes { padding-left: 0; list-style: none; display: grid; gap: 10px; }
+ol.fixes li { border: 1px solid var(--rule); border-radius: 6px; padding: 12px 16px; margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+ol.fixes li > span.pill { align-self: start; margin-top: 3px; }
+ol.fixes li p { margin: 0; grid-column: 2; font-size: 0.92rem; color: var(--muted); }
+ol.fixes li b { grid-column: 2; grid-row: 1; }
+
+dialog { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 94vh; }
+dialog::backdrop { background: rgba(10, 12, 14, 0.82); }
+dialog img { display: block; max-width: 96vw; max-height: 88vh; background: #fff; border-radius: 4px; }
+dialog p { color: #e8ecef; font-size: 0.88rem; margin: 8px 2px 0; }
+@media (prefers-reduced-motion: no-preference) { figure button img { transition: opacity .15s } figure button:hover img { opacity: .92 } }
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">peak-map · maps.ai-forged.uk · review of 25 Nov 2026</span>
+  <h1>What the plot generators get wrong, and how to fix them</h1>
+  <p class="lede prose">Ridgeline and plain contours are sound. The other generators share a few defects. They read a jagged elevation grid, they set tone with the wrong reference, and they leave hundreds of strokes too short to plot. When you combine them in drape mode, every layer except the ridgelines is computed on the flat map and then pushed into 3D. That is why the layers drift off the relief and ignore rotation and tilt. This page shows the evidence and some working prototypes. It also proposes one architectural change, screen-space buffers, that fixes alignment and view response together.</p>
+  <p class="meta">Test sheet is A3 landscape with a 15 mm margin, field 900 × 616, app defaults. Main region is Serra da Estrela. Zermatt, Grand Canyon, Fuji and the Lake District were used as cross-checks. Plot times come from the probe's pen-up/pen-down model, not from a stopwatch on the machine.</p>
+  <div class="verdict">
+    <div><b>Works</b><p>Ridgeline: 66 strokes, 7 min. Contours: 145 strokes, 8 min. Both produce clean, long strokes.</p></div>
+    <div><b>Broken</b><p>Hachures, hillshade hatching, Tanaka and streamlines in contour mode. The causes are below.</p></div>
+    <div><b>Combinations</b><p>The layers share one displacement, so they don't tear apart. But tone, density and light are planar, the lift is nearest-neighbour, and drape is off by default.</p></div>
+    <div><b>Fix</b><p>Rasterise the lifted surface once into screen buffers, then draw every layer as isolines of those buffers.</p></div>
+  </div>
+</header>
+
+<h2>Shipped algorithms, measured</h2>
+<p class="prose">These are the Estrela numbers, with the range across all five regions in brackets. "Under 1 mm" is the share of strokes shorter than 1 mm. On a Cricut, each of those becomes a blot, because the pen pools ink while it lowers and lifts.</p>
+<div class="tablebox"><table>
+<thead><tr><th>Algorithm</th><th>Strokes</th><th>Under 1 mm</th><th>Ink</th><th>Est. time</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Ridgeline</td><td class="n">66</td><td class="n">0 %</td><td class="n">23 m</td><td class="n">7 min</td><td><span class="pill ok">good</span></td></tr>
+<tr><td>Contours</td><td class="n">145</td><td class="n">4 % (4–30)</td><td class="n">24 m</td><td class="n">8 min</td><td><span class="pill ok">good</span> needs smoothing on rough ground</td></tr>
+<tr><td>Tanaka</td><td class="n">5 230</td><td class="n">27 % (26–48)</td><td class="n">24 m</td><td class="n">27 min</td><td><span class="pill no">broken</span> the light/dark class flips at every vertex</td></tr>
+<tr><td>Hachures</td><td class="n">6 350</td><td class="n">19 % (14–25)</td><td class="n">15 m</td><td class="n">28 min</td><td><span class="pill no">broken</span> uniform grain, no bands, no light</td></tr>
+<tr><td>Hillshade hatching</td><td class="n">7 154</td><td class="n">15 % (12–31)</td><td class="n">57 m</td><td class="n">42 min</td><td><span class="pill no">broken</span> mid-grey everywhere</td></tr>
+<tr><td>Streamlines</td><td class="n">3 223</td><td class="n">0 %</td><td class="n">27 m</td><td class="n">20 min</td><td><span class="pill mid">texture</span> reads as fur, not relief</td></tr>
+<tr><td>Streamlines (contour mode)</td><td class="n">2 205</td><td class="n">1 %</td><td class="n">60 m</td><td class="n">25 min</td><td><span class="pill no">broken</span> orbit blobs, 2.5× the ink</td></tr>
+</tbody></table></div>
+
+<div class="figs">
+  <figure><button><img src="img/g-ridgeline.webp" alt="Ridgeline plot of Serra da Estrela" loading="lazy"></button><figcaption><b>Ridgeline.</b> The reference. It has long strokes, reads well, and plots quickly.</figcaption></figure>
+  <figure><button><img src="img/g-contours.webp" alt="Contour plot of Serra da Estrela" loading="lazy"></button><figcaption><b>Contours.</b> Correct. On its own it is flat, which is why combining it with other layers matters.</figcaption></figure>
+  <figure><button><img src="img/g-hatching.webp" alt="Hillshade hatching plot, evenly grey" loading="lazy"></button><figcaption><b>Hillshade hatching.</b> Flat valley floors get the same grey as lit slopes, so nothing stands out.</figcaption></figure>
+  <figure><button><img src="img/g-hachures.webp" alt="Hachure plot with uniform tick texture" loading="lazy"></button><figcaption><b>Hachures.</b> The ticks have no structure. Flat ground is never left blank, and nothing tells you which side is lit.</figcaption></figure>
+  <figure><button><img src="img/g-tanaka-zoom.webp" alt="Zoom of Tanaka contours showing broken dashes" loading="lazy"></button><figcaption><b>Tanaka, zoomed.</b> Each contour breaks into dashes because the light/dark class is decided per vertex.</figcaption></figure>
+  <figure><button><img src="img/g-streamlines-contour-zoom.webp" alt="Zoom of streamlines in contour mode showing orbit blobs" loading="lazy"></button><figcaption><b>Streamlines in contour mode, zoomed.</b> Lines that follow contours circle back on themselves and pile up into blobs.</figcaption></figure>
+</div>
+
+<h2>Root causes</h2>
+<div class="prose">
+<h3>1. The elevation grid is aliased</h3>
+<p>The field point-samples a DEM whose pixels are 0.44–0.86 of a field sample wide, with no low-pass filter, so each sample picks up whichever DEM pixel it lands on. Ridgeline smooths its rows and hides this. Every algorithm that takes a derivative (slope, aspect, shade, gradient flow) amplifies the noise. In the raw hillshade below you can see the stripes. They become the "grain" in hachures and the flicker in Tanaka.</p>
+<p><b>Fix:</b> apply a Gaussian blur to the field before taking derivatives, with σ about 1–1.5 samples. The prototypes do this, and it accounts for most of their improvement.</p>
+</div>
+<div class="figs one"><figure><button><img src="img/g-hillshade-raw.webp" alt="Raw hillshade with visible stripe artifacts" loading="lazy"></button><figcaption><b>The hillshade every derived algorithm reads.</b> Look closely at the plateaus and you will see fine stripes from point-sampling.</figcaption></figure></div>
+<div class="prose">
+<h3>2. Tone has the wrong reference</h3>
+<p>Hillshade hatching uses <code>darkness = 1 − shade</code>. A flat surface lit at 45° gets a shade of sin 45° ≈ 0.71, so its darkness is 0.29, and the whole sheet starts out grey. Darkness should be measured relative to flat: <code>max(0, sin(alt) − shade) / sin(alt)</code>. Then flat ground is white, sunlit slopes are white, and only the shadowed side gets ink. That is how a hand engraver works. On top of this, hard thresholds between tone levels cut strokes wherever the tone crosses a threshold, and that produces the 15–31 % of strokes under 1 mm.</p>
+<h3>3. Hachure slope is in the wrong units, and there is no structure</h3>
+<p>Slope is measured in elevation per sample, which saturates on any real mountain. The threshold is a percentile, so some fixed share of the sheet always gets ticks, even on a plain. Lehmann's system ties stroke weight to slope in degrees and starts each band of hachures at a contour interval. This gives the ticks rows and makes a terrace read as a terrace. There is also no light term, so you can't tell which side faces the sun.</p>
+<h3>4. Tanaka decides per vertex</h3>
+<p>The illuminated or shadowed class is chosen at each vertex from the local aspect. On a noisy grid it flips every few vertices. Smoothing the aspect along the line (a window of about 2 mm) and requiring a minimum run length (about 4 mm) before a class may change cuts the stroke count from 5 230 to 1 280 and removes the dashes.</p>
+<h3>5. Contour-mode streamlines do not avoid themselves</h3>
+<p>The separation check skips the line being traced, so a line that follows a closed contour keeps circling. Checking against the line's own earlier points, with a lag of a few samples, stops the orbits.</p>
+</div>
+
+<h2>Why combinations don't line up or respond to the view</h2>
+<p class="prose">To test this, I drew combinations with ridgelines in black and the draped layer in red, in three views: north-up, rotated 35°, and tilted (far edge 2.2× wider and pushed 2.4× further out). Geometrically the drape holds together, because every layer goes through the same displacement. The problem is what happens before the displacement.</p>
+<div class="figs">
+  <figure><button><img src="img/d-contours-drape-zoom.webp" alt="Zoom of draped contours in red with stair-step edges against black ridgelines" loading="lazy"></button><figcaption><b>Stair steps.</b> <code>projectFieldPolyline</code> lifts each point with <code>Math.round</code> into the elevation grid. The ridge rows are smoothed but the drape is not, so the red contours move in steps against the smooth black lines.</figcaption></figure>
+  <figure><button><img src="img/d-tilted-hatch-az315.webp" alt="Tilted view with red hatching draped over black ridgelines" loading="lazy"></button><figcaption><b>Hatching in a tilted view.</b> Spacing and tone were set on the flat map, so near slopes and far slopes get the same density in plan. After projection, the far hatching crowds into grey, and the light at 315° falls on the faces turned away from the viewer.</figcaption></figure>
+</div>
+<div class="prose">
+<p>There are four separate issues:</p>
+<ul>
+<li><b>Nearest-neighbour lift.</b> It causes the stair steps above. Bilinear sampling of elevation and of the row scale fixes it.</li>
+<li><b>Layers are computed on the flat map, then displaced.</b> Line spacing, tone and stroke length are decided before projection. A slope that faces the viewer gets stretched and its hatching opens up. A slope that faces away gets squashed and its hatching turns solid. Nothing updates when you rotate or tilt, because the planar layer doesn't know about the view.</li>
+<li><b>The light ignores the view.</b> The azimuth is measured relative to the field grid, not true north and not the viewer. The default of 315° lights the back faces in the default view. A 3D-looking plot wants the light coming from behind the viewer's shoulder, about 30–60° to one side of the view direction.</li>
+<li><b><code>drape</code> defaults to false.</b> If you just tick ridgeline plus another layer, the second layer is drawn on the flat map while the ridgelines are in 3D, and they cannot line up.</li>
+</ul>
+</div>
+
+<h2>The fix: draw from screen-space buffers</h2>
+<p class="prose">This is the heightmap rendering trick from old voxel-terrain games. It replaces "compute on the flat map, then displace" with "render the relief once, then draw whatever you want from what's visible".</p>
+<div class="pipeline">
+  <div><b>Rasterise</b>March each column front to back. Keep a running horizon, and write only where the surface rises above it. This is the same occlusion the ridgeline renderer already does.</div>
+  <div><b>Store per pixel</b>Store the source field coordinates (GX, GY), the elevation Z and the shade. Mark pixels where GY jumps, which are silhouettes, so isolines don't bridge them.</div>
+  <div><b>Extract</b>Ridgelines are isolines of GY. Contours are isolines of Z. Shading adds GY isolines in between wherever the shade is dark. Stipple is placed on the sheet using the darkness value.</div>
+  <div><b>Map back</b>Isoline pixels go to field coordinates, then to mm. Everything shares one projection and one occlusion, so it lines up exactly.</div>
+</div>
+<div class="callout"><p>Hidden-line removal comes for free, since hidden ground never reaches a buffer. Spacing and tone are decided on the sheet, so they respond to tilt and rotation, and far slopes thin out naturally. The ridgelines extracted from the buffer, at 68 strokes and 7 min, match the current renderer at 66 strokes and 7 min, so they can replace it directly.</p></div>
+<div class="figs">
+  <figure><button><img src="img/s-tilted-ridges-shaded.webp" alt="Tilted ridgelines with extra half- and quarter-pitch lines in shadowed areas" loading="lazy"></button><figcaption><b>Tilted, ridges plus shading.</b> In shadow, extra ridgelines are added at half and quarter pitch. It reads like an engraving and stays registered. 4 609 strokes, 32 min.</figcaption></figure>
+  <figure><button><img src="img/s-tilted-contours-3d.webp" alt="Tilted 3D contours with index lines and shade hatching" loading="lazy"></button><figcaption><b>Tilted, contours in 3D.</b> 100 m contours with heavier 500 m index lines and shade isolines. The far ground compresses as perspective should. 3 373 strokes, 26 min.</figcaption></figure>
+  <figure><button><img src="img/s-rot35-contours-3d.webp" alt="Contours in 3D, view rotated 35 degrees" loading="lazy"></button><figcaption><b>Rotated 35°.</b> The same settings and the same code, and the result follows the view with no extra handling.</figcaption></figure>
+  <figure><button><img src="img/s-tilted-stipple.webp" alt="Tilted stipple shading under ridgelines" loading="lazy"></button><figcaption><b>Tilted, stipple plus ridges.</b> Dots are placed on the sheet, so their density is right after projection. It looks good, but 19 420 dots take about 76 min.</figcaption></figure>
+</div>
+<p class="prose"><b>Still to do in the prototype:</b> smooth the darkness buffer, because the shaded ridges still leave some short fragments at the edges of shadow. Mark jumps on the elevation as well as on GY, to catch cliffs seen face-on. Pick buffer resolution from mm per pixel instead of per field sample.</p>
+
+<h2>Better planar styles (prototypes)</h2>
+<p class="prose">These fix the flat versions of the broken algorithms. All of them use the blurred field and darkness relative to flat. They are the right choice for a top-down map, and the same functions can run on the screen buffers for 3D.</p>
+<div class="tablebox"><table>
+<thead><tr><th>Prototype</th><th>Strokes</th><th>Under 1 mm</th><th>Est. time</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Tone hatching along contours</td><td class="n">3 646</td><td class="n">0 %</td><td class="n">23 min</td><td><span class="pill ok">ship</span> replaces hillshade hatching</td></tr>
+<tr><td>Tone hatching down slope</td><td class="n">6 930</td><td class="n">0 %</td><td class="n">34 min</td><td><span class="pill ok">ship</span> alternative direction</td></tr>
+<tr><td>Tanaka, smoothed</td><td class="n">1 280</td><td class="n">0.2 %</td><td class="n">12 min</td><td><span class="pill ok">ship</span></td></tr>
+<tr><td>Lehmann hachures</td><td class="n">18 324</td><td class="n">12 %</td><td class="n">75 min</td><td><span class="pill mid">tune</span> starbursts at summits, costly in the Alps (131 min)</td></tr>
+<tr><td>Stipple</td><td class="n">22 938 dots</td><td class="n">—</td><td class="n">83 min</td><td><span class="pill mid">accent</span> time goes into pen lifts</td></tr>
+<tr><td>Engraving (tone hatch + index contours)</td><td class="n">3 669</td><td class="n">0 %</td><td class="n">25 min</td><td><span class="pill ok">preset</span> two pens</td></tr>
+<tr><td>Stipple + contours + rivers</td><td class="n">23 167</td><td class="n">—</td><td class="n">91 min</td><td><span class="pill mid">preset</span> three pens, reads most like a map</td></tr>
+</tbody></table></div>
+<div class="figs">
+  <figure><button><img src="img/p-tone-hatch.webp" alt="Tone hatching along contours, Estrela" loading="lazy"></button><figcaption><b>Tone hatching, Estrela.</b> Plateaus stay white and shaded slopes fill in. Compare it with the shipped hatching above.</figcaption></figure>
+  <figure><button><img src="img/p-tone-hatch-fuji.webp" alt="Tone hatching on Mount Fuji" loading="lazy"></button><figcaption><b>The same code on Fuji.</b> The cone shows clearly with no tuning per region.</figcaption></figure>
+  <figure><button><img src="img/c-engraving-zermatt.webp" alt="Engraving composite on Zermatt with brown index contours" loading="lazy"></button><figcaption><b>Engraving composite, Zermatt.</b> Grey 0.3 mm hatching under brown 0.4 mm index contours. 5 062 strokes, 34 min.</figcaption></figure>
+  <figure><button><img src="img/p-tanaka.webp" alt="Smoothed Tanaka contours" loading="lazy"></button><figcaption><b>Tanaka, smoothed.</b> Whole lines change weight. In two pens it becomes a true two-pen Tanaka.</figcaption></figure>
+  <figure><button><img src="img/p-lehmann.webp" alt="Lehmann banded hachures" loading="lazy"></button><figcaption><b>Lehmann hachures.</b> Banded at contour intervals, which gives the old survey-map look. Peaks still sprout starbursts where bands converge.</figcaption></figure>
+  <figure><button><img src="img/c-stipple-contours.webp" alt="Stipple, contours and rivers composite" loading="lazy"></button><figcaption><b>Stipple with contours and rivers.</b> It reads most like a printed map. The rivers need pits filled so they don't end in mid-slope.</figcaption></figure>
+</div>
+
+<h2>Plotting this on a Cricut</h2>
+<div class="prose">
+<p>These are the machine limits, with pressure control treated as unavailable:</p>
+<ul>
+<li><b>One pen at a time, in Clamp A.</b> Each colour or width is a separate pass with a manual pen swap. Registration holds as long as the mat stays loaded. With the offline runner, ending at the park position (706) keeps the mat in place, while closing it ejects the mat and loses registration.</li>
+<li><b>Cut area.</b> 11.5 × 11.5 in or 11.5 × 23.5 in (292 mm wide). A3 paper is 297 mm wide, so it overhangs, but the 267 × 390 mm drawable area inside a 15 mm margin fits.</li>
+<li><b>Pens.</b> Fine Point is 0.4 mm, Extra Fine is 0.3 mm, and markers and gel pens are about 1.0 mm.</li>
+<li><b>Ink pools at every pen-down.</b> Short strokes print as dots, and dots print as blobs whose size depends on dwell time. That is why the share of strokes under 1 mm is treated as a defect throughout this review.</li>
+<li><b>Not found:</b> published speed figures, dot timing, or any registration spec. The times on this page are modelled, so check one real plot against them before trusting the 60+ minute estimates.</li>
+</ul>
+<h3>Getting several widths without pressure</h3>
+<p>The options, from strongest effect to weakest:</p>
+</div>
+<div class="pens">
+  <div><b>Swap pens</b><div class="stroke" style="border-top-width:1px"></div><div class="stroke" style="border-top-width:1.5px"></div><div class="stroke" style="border-top-width:3.5px"></div><p>0.3, 0.4 and 1.0 mm in separate passes. Give each layer a pen and the weight comes for free. This is the best option.</p></div>
+  <div><b>Offset passes</b><div class="stroke" style="border-top-width:1.5px"></div><div class="stroke" style="border-top-width:3px"></div><p>Redraw a line with a 0.15–0.2 mm offset, as the existing <code>weightMode: 'passes'</code> does. It is good for index contours and silhouettes, but each pass adds time.</p></div>
+  <div><b>Density</b><div class="stroke" style="border-top-width:1px;border-top-style:dotted"></div><div class="stroke" style="border-top-width:1px"></div><p>Change line spacing instead of width. This is what hatching and stipple do, and it costs nothing extra.</p></div>
+  <div><b>Colour value</b><div class="stroke" style="border-top-width:1.5px;border-top-color:#a7b0b8"></div><div class="stroke" style="border-top-width:1.5px"></div><p>A grey or sepia pen reads lighter than black at the same width. Use it to push secondary layers back.</p></div>
+</div>
+<div class="prose">
+<h3>Pen order and presets</h3>
+<p>Plot light to dark and fine to broad, so a marker doesn't smear finer work and mistakes in the light layers stay hidden. Export one layer per pen in that order, with a pen-change pause between layers.</p>
+</div>
+<div class="tablebox"><table>
+<thead><tr><th>Preset</th><th>Pass 1</th><th>Pass 2</th><th>Pass 3</th><th>Est. time</th></tr></thead>
+<tbody>
+<tr><td>Engraving 3D</td><td>0.3 grey: shade ridges</td><td>0.4 black: ridgelines</td><td>1.0 black: skyline</td><td class="n">~35 min</td></tr>
+<tr><td>Topographic 3D</td><td>0.3 grey: shade isolines</td><td>0.4 brown: 100 m contours</td><td>0.4 brown ×2 passes: 500 m index</td><td class="n">~30 min</td></tr>
+<tr><td>Swiss (flat)</td><td>0.3 grey: tone hatching</td><td>0.4 blue: rivers and lakes</td><td>0.4 brown: contours</td><td class="n">~35 min</td></tr>
+<tr><td>Stipple accent</td><td>0.4 grey: stipple in shadow only</td><td>0.4 blue: rivers</td><td>0.4 black: contours</td><td class="n">40–90 min</td></tr>
+</tbody></table></div>
+<p class="prose"><b>Dots:</b> every dot is a full lower-and-lift cycle, so stipple time scales with the number of dots, not with ink. Keep it to A4, or to shadow areas only, or swap it for short hatch strokes, which give a similar tone in about a third of the time.</p>
+
+<h2>What to change, in order</h2>
+<ol class="fixes">
+<li><span class="pill no">P0</span><b>Blur the field before derivatives</b><p>Gaussian, σ about 1–1.5 samples, in <code>derived.js</code>. This one change fixes the grain in hachures, hatching and Tanaka.</p></li>
+<li><span class="pill no">P0</span><b>Bilinear lift in <code>projectFieldPolyline</code></b><p>Replace <code>Math.round</code> with interpolation for elevation and row scale. This removes the stair steps in drape mode. It is a small, contained change.</p></li>
+<li><span class="pill no">P0</span><b>Replace hillshade hatching with tone hatching</b><p>Darkness relative to flat, smooth thresholds, and a minimum stroke of 1 mm. The prototype has no strokes under 1 mm and plots in half the time.</p></li>
+<li><span class="pill no">P0</span><b>Smooth Tanaka classes; fix the streamline orbits</b><p>Add a window and a minimum run to Tanaka. Add a self-avoidance lag to contour-mode streamlines.</p></li>
+<li><span class="pill mid">P1</span><b>Screen-space buffer renderer for 3D</b><p>Replace plan-then-displace for draped layers. Ridges, shaded ridges, 3D contours and stipple all come from one pass. This is the real fix for the alignment and angle complaint.</p></li>
+<li><span class="pill mid">P1</span><b>Light relative to the viewer</b><p>Default the azimuth to 45° to one side of the view direction, and convert planar azimuths to true north. Turn on drape automatically when ridgeline is combined with another layer.</p></li>
+<li><span class="pill ok">P2</span><b>New styles and presets</b><p>Lehmann hachures (after removing the summit starbursts), stipple, and drainage (after filling pits). Add the four pen presets above.</p></li>
+<li><span class="pill ok">P2</span><b>Plotter-aware export</b><p>One SVG layer per pen in plotting order, a pen-change manifest and a time estimate. Warn when more than 5 % of strokes are under 1 mm.</p></li>
+</ol>
+
+<h2>Prior art</h2>
+<div class="prose">
+<ul>
+<li><b>erzberg</b> (sorny/erzberg, MIT). This is the closest existing project: plotter terrain with hachures and hidden-line handling. Its occlusion is worth reading before building the buffer renderer.</li>
+<li><b>vpype</b> (MIT). Its <code>occult</code> and <code>hatched</code> plugins cover hidden-line clipping and tone hatching, and it handles per-pen layer splitting and path ordering.</li>
+<li><b>Imhof</b>, <i>Cartographic Relief Presentation</i>. Covers light from the upper left, aerial perspective and why flat ground stays white. <b>Kennelly &amp; Kimerling</b> on Tanaka and hillshade variants.</li>
+<li><b>Jobard &amp; Lefer</b> on evenly spaced streamlines, and <b>Secord 2002</b> on weighted Voronoi stippling. The prototypes use dart-throwing as a cheaper approximation.</li>
+<li><b>Geisthövel &amp; Hurni</b>, and <b>Kyncl &amp; Lysák</b>, on automated Lehmann hachures.</li>
+<li>Libraries with clean licences: <code>d3-delaunay</code> (ISC) for stipple relaxation and <code>clipper-lib</code> (BSL) for offsets. flow-imager is GPL-3, so avoid copying it.</li>
+</ul>
+</div>
+
+<h2>Reproducing this</h2>
+<div class="prose">
+<p>There are four probe scripts in <code>scripts/</code>. None are committed. Each one is gated by <code>REVIEW=1</code> and writes to <code>SAMPLE_DIR</code>:</p>
+<ul>
+<li><code>reviewGallery.test.js</code>: every shipped algorithm across five regions, with stroke metrics and the raw hillshade.</li>
+<li><code>reviewPrototypes.test.js</code>: the fixed planar algorithms and composites.</li>
+<li><code>reviewDrape.test.js</code>: combinations in three views, with drapes in red over black ridgelines.</li>
+<li><code>reviewScreenSpace.test.js</code>: the screen-buffer prototype.</li>
+</ul>
+<p><code>REVIEW=1 SAMPLE_DIR=out ./node_modules/.bin/vitest run scripts/reviewScreenSpace.test.js</code></p>
+</div>
+</div>
+
+<dialog id="lightbox" aria-label="Enlarged figure"><img id="lb-img" alt=""><p id="lb-cap"></p></dialog>
+<script>
+(() => {
+  const dlg = document.getElementById('lightbox'), img = document.getElementById('lb-img'), cap = document.getElementById('lb-cap');
+  document.querySelectorAll('figure button').forEach((b) => b.addEventListener('click', () => {
+    const src = b.querySelector('img');
+    img.src = src.src; img.alt = src.alt;
+    cap.textContent = b.parentElement.querySelector('figcaption')?.textContent || '';
+    try { dlg.showModal(); } catch (e) { dlg.setAttribute('open', ''); }
+  }));
+  dlg.addEventListener('click', () => dlg.close());
+})();
+</script>
