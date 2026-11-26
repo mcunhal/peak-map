@@ -15,10 +15,12 @@
  * whether GPX tracks get occlusion modes or a knockout corridor.
  */
 import { ridgeline } from './ridgeline';
-import { contours, contourLevels, tanakaClasses, shadeWeightedClasses, chooseLevels } from './contours';
-import { computeGradient, computeHillshade, computeSlope } from '../derived';
+import { contours, contourLevels, tanakaClasses, smoothedShadeClasses, chooseLevels } from './contours';
+import { computeGradient, computeSlope, computeDarkness } from '../derived';
 import { evenlySpacedStreamlines } from './streamlines';
-import { hachures, hillshadeHatching } from './hachures';
+import { hachures } from './hachures';
+import { toneHatching, ruledHatching, stipple, dotsAsPolylines } from './tone';
+import { chaikin } from '../smooth';
 
 /**
  * Vertical exaggeration for every algorithm lit by a hillshade.
@@ -42,6 +44,28 @@ const HILLSHADE_Z_FACTOR = 3;
 const litGradient = (field, options) =>
   computeGradient(field, { cellSize: options.groundCellSize });
 
+/**
+ * Altitude of the sun for every lit algorithm, for the same reason as the
+ * exaggeration above: one light.
+ */
+const SUN_ALTITUDE = 45;
+
+/** Darkness relative to level ground, from the one sun. */
+const litDarkness = (field, options) =>
+  computeDarkness(litGradient(field, options), {
+    azimuth: options.azimuth,
+    altitude: options.altitude ?? SUN_ALTITUDE,
+    zFactor: options.zFactor,
+    gamma: options.toneGamma ?? 0.8,
+  });
+
+/**
+ * Marching squares turns at every cell it crosses. Two rounds of corner cutting
+ * take the staircase out, moving the line by at most a quarter of a cell.
+ */
+const smoothLines = (lines, iterations) =>
+  iterations > 0 ? lines.map((line) => chaikin(line, iterations)) : lines;
+
 export const ALGORITHMS = {
   ridgeline: {
     id: 'ridgeline',
@@ -61,9 +85,15 @@ export const ALGORITHMS = {
     description:
       'Isolines at fixed elevation intervals by marching squares. The classic topographic map.',
     planar: true,
-    defaults: { count: 25, interval: null },
+    defaults: { count: 25, interval: null, lineSmoothing: 2 },
     run(field, options) {
-      return [{ name: 'contours', weight: 1, polylines: contours(field, options) }];
+      return [
+        {
+          name: 'contours',
+          weight: 1,
+          polylines: smoothLines(contours(field, options), options.lineSmoothing),
+        },
+      ];
     },
   },
 
@@ -73,7 +103,7 @@ export const ALGORITHMS = {
     description:
       'The same isolines, split by elevation so index contours can take a heavier pen.',
     planar: true,
-    defaults: { count: 20, interval: null, indexEvery: 5 },
+    defaults: { count: 20, interval: null, indexEvery: 5, lineSmoothing: 2 },
     run(field, options) {
       const { indexEvery = 5 } = options;
       return contourLevels(field, options).map((group, i) => ({
@@ -81,7 +111,7 @@ export const ALGORITHMS = {
         // Every nth contour is an index contour, drawn heavier, as on a paper map.
         weight: i % indexEvery === 0 ? 1 : 0.5,
         level: group.level,
-        polylines: group.polylines,
+        polylines: smoothLines(group.polylines, options.lineSmoothing),
       }));
     },
   },
@@ -98,22 +128,23 @@ export const ALGORITHMS = {
       classes: 3,
       useHillshade: true,
       zFactor: HILLSHADE_Z_FACTOR,
+      lineSmoothing: 2,
+      // Samples of arc; composite.js converts them from millimetres.
+      tanakaWindow: 3,
+      tanakaMinRun: 8,
       // Ground metres per sample; null means the run is one field unit.
       groundCellSize: null,
     },
     run(field, options) {
       const { azimuth = 315, classes = 3, useHillshade = true } = options;
-      const lines = contours(field, options);
+      const lines = smoothLines(contours(field, options), options.lineSmoothing);
 
       const groups = useHillshade
-        ? shadeWeightedClasses(
-            lines,
-            computeHillshade(litGradient(field, options), {
-              azimuth,
-              zFactor: options.zFactor,
-            }),
-            { classes }
-          )
+        ? smoothedShadeClasses(lines, litDarkness(field, options), {
+            classes,
+            window: options.tanakaWindow,
+            minRun: options.tanakaMinRun,
+          })
         : tanakaClasses(lines, { azimuth, classes });
 
       return groups.map((group, i) => ({
@@ -182,34 +213,70 @@ export const ALGORITHMS = {
     },
   },
 
+  // The id is kept from when this was only ruled hatching, so saved settings and
+  // links still find it.
   'hillshade-hatching': {
     id: 'hillshade-hatching',
-    name: 'Hillshade hatching',
+    name: 'Shading (hatching or dots)',
     description:
-      'Straight parallel rules whose local density follows a hillshade, rendering tone rather than structure.',
+      'Ink only where the ground is in shadow: lines whose spacing follows the tone, or dots whose density does. Level and sunlit ground stays white.',
     planar: true,
     defaults: {
+      toneStyle: 'hatch',
+      hatchDirection: 'contour',
       angle: 45,
+      // Samples; composite.js converts these from millimetres.
       spacing: 2,
+      maxSpacing: 8,
+      dotSpacing: 2,
+      dotLength: 0.4,
       toneLevels: 4,
+      toneThreshold: 0.06,
+      toneGamma: 0.8,
       azimuth: 315,
+      altitude: SUN_ALTITUDE,
       zFactor: HILLSHADE_Z_FACTOR,
       // Ground metres per sample; null means the run is one field unit.
       groundCellSize: null,
     },
     run(field, options) {
-      const shade = computeHillshade(litGradient(field, options), {
-        azimuth: options.azimuth,
-        zFactor: options.zFactor,
-      });
-      return [
-        {
-          name: 'hatching',
-          weight: 1,
-          // Renamed at this boundary so it cannot collide with the contour levels.
-          polylines: hillshadeHatching(shade, { ...options, levels: options.toneLevels }),
-        },
-      ];
+      const tone = litDarkness(field, options);
+      const threshold = options.toneThreshold;
+
+      if (options.toneStyle === 'dots') {
+        const dots = stipple(tone, { spacing: options.dotSpacing, threshold });
+        return [
+          {
+            name: 'dots',
+            weight: 1,
+            // Deliberately short: the short-stroke filter must leave these alone.
+            dots: true,
+            polylines: dotsAsPolylines(dots, options.dotLength),
+          },
+        ];
+      }
+
+      const polylines =
+        options.hatchDirection === 'angle'
+          ? ruledHatching(tone, {
+              angle: options.angle,
+              spacing: options.spacing,
+              // Renamed at the registry boundary so it cannot collide with contour levels.
+              levels: options.toneLevels,
+              threshold,
+              minRun: options.spacing,
+            })
+          : toneHatching(computeGradient(field), tone, {
+              minSpacing: options.spacing,
+              maxSpacing: Math.max(options.spacing, options.maxSpacing),
+              threshold,
+              direction: options.hatchDirection === 'fall' ? 'fall' : 'contour',
+              minLength: options.spacing * 2,
+              // Fall-line strokes are capped, or one runs the length of a valley.
+              maxLength: options.hatchDirection === 'fall' ? options.spacing * 14 : Infinity,
+            });
+
+      return [{ name: 'hatching', weight: 1, polylines }];
     },
   },
 };

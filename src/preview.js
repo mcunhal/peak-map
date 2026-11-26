@@ -126,6 +126,11 @@ export function formatMetrics(metrics) {
     lifts: after.penLifts.toLocaleString(),
     paths: after.paths.toLocaleString(),
     points: after.points.toLocaleString(),
+    shortStrokes:
+      Number.isFinite(after.shortStrokes) && after.minStrokeLength > 0
+        ? `${after.shortStrokes.toLocaleString()} under ${after.minStrokeLength} mm`
+        : null,
+    dots: after.dots > 0 ? after.dots.toLocaleString() : null,
     saved:
       secondsSaved > 1
         ? `saved ${(secondsSaved / 60).toFixed(1)} min, ${Math.abs(penUpChangePercent).toFixed(0)}% less travel`

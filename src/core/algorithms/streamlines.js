@@ -106,7 +106,49 @@ const SCRATCH_GRADIENT = { dx: 0, dy: 0 };
 const SCRATCH_K1 = { x: 0, y: 0, magnitude: 0 };
 const SCRATCH_K2 = { x: 0, y: 0, magnitude: 0 };
 
-function integrate(gradient, seed, sign, options, isTooClose) {
+/**
+ * The points of the line being traced, so it can meet its own path.
+ *
+ * Other lines go into the shared proximity grid only once accepted, which left a
+ * line blind to itself: in contour mode a stroke round a summit followed the
+ * closed contour back past its own start and circled until the step limit. The
+ * measured sheets carried orbits as blots of ink, and 2.5 times the ink of the
+ * slope mode. Points within `lag` of the current one are its immediate wake
+ * and do not count.
+ */
+function createOwnPath(cellSize, lag) {
+  const cells = new Map();
+  const key = (cx, cy) => cy * 1048576 + cx;
+  return {
+    add(x, y, index) {
+      const k = key(Math.floor(x / cellSize), Math.floor(y / cellSize));
+      let bucket = cells.get(k);
+      if (!bucket) cells.set(k, (bucket = []));
+      bucket.push(x, y, index);
+    },
+    near(x, y, distance, index) {
+      const cx = Math.floor(x / cellSize);
+      const cy = Math.floor(y / cellSize);
+      const reach = Math.ceil(distance / cellSize);
+      const d2 = distance * distance;
+      for (let gy = cy - reach; gy <= cy + reach; ++gy) {
+        for (let gx = cx - reach; gx <= cx + reach; ++gx) {
+          const bucket = cells.get(key(gx, gy));
+          if (!bucket) continue;
+          for (let i = 0; i < bucket.length; i += 3) {
+            if (Math.abs(bucket[i + 2] - index) <= lag) continue;
+            const dx = bucket[i] - x;
+            const dy = bucket[i + 1] - y;
+            if (dx * dx + dy * dy < d2) return true;
+          }
+        }
+      }
+      return false;
+    },
+  };
+}
+
+function integrate(gradient, seed, sign, options, isTooClose, ownPath = null, stopDistance = 0) {
   const { stepSize, maxSteps, mode, width, height, minMagnitude, recordSpacing } = options;
   const points = [];
 
@@ -141,6 +183,9 @@ function integrate(gradient, seed, sign, options, isTooClose) {
 
     sinceRecord += Math.hypot(nx - lastX, ny - lastY);
     if (sinceRecord >= recordSpacing) {
+      const index = sign * (points.length / 2 + 1);
+      if (ownPath && ownPath.near(nx, ny, stopDistance, index)) break;
+      if (ownPath) ownPath.add(nx, ny, index);
       points.push(nx, ny);
       sinceRecord = 0;
       lastX = nx;
@@ -215,8 +260,12 @@ export function evenlySpacedStreamlines(gradient, options = {}) {
   const growFrom = (seed) => {
     if (isTooClose(seed.x, seed.y)) return null;
 
-    const forward = integrate(gradient, seed, +1, settings, isTooClose);
-    const backward = integrate(gradient, seed, -1, settings, isTooClose);
+    // Two separations of arc is the line's own wake, in recorded points.
+    const lag = Math.ceil((separation * 2) / settings.recordSpacing);
+    const ownPath = createOwnPath(Math.max(0.5, stopDistance), lag);
+    ownPath.add(seed.x, seed.y, 0);
+    const forward = integrate(gradient, seed, +1, settings, isTooClose, ownPath, stopDistance);
+    const backward = integrate(gradient, seed, -1, settings, isTooClose, ownPath, stopDistance);
 
     // Backward run is reversed and prepended so the stroke reads start to end.
     const line = [];

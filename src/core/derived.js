@@ -172,6 +172,48 @@ export function computeHillshade(
   return { width, height, data: shade };
 }
 
+/**
+ * How dark the ground is, relative to level ground, in 0..1.
+ *
+ * `1 - hillshade` is the obvious measure and the wrong one: level ground lit at
+ * 45 degrees has a shade of sin(45) = 0.71, so a plain carries a darkness of
+ * 0.29 and the whole sheet starts mid-grey. That is what made the original
+ * hatching read as uniform tone with the relief lost in it. Measured against
+ * the level value, a plain is paper, faces turned to the light are paper, and
+ * only faces turned away from it take ink — the way relief has been shaded on
+ * paper since the Swiss engravers.
+ *
+ * @param {number} [gamma] - below 1 lifts the half-tones, above 1 suppresses them
+ */
+export function computeDarkness(
+  gradient,
+  { azimuth = 315, altitude = 45, zFactor = 1, gamma = 0.8 } = {}
+) {
+  const shade = computeHillshade(gradient, { azimuth, altitude, zFactor });
+  const level = Math.sin((altitude * Math.PI) / 180);
+  const data = new Float32Array(shade.data.length);
+  for (let i = 0; i < data.length; ++i) {
+    const s = shade.data[i];
+    if (isNoData(s)) {
+      data[i] = NODATA;
+      continue;
+    }
+    const t = Math.min(1, Math.max(0, (level - s) / level));
+    data[i] = gamma === 1 ? t : Math.pow(t, gamma);
+  }
+  return { width: shade.width, height: shade.height, data };
+}
+
+/** Slope in degrees, from a gradient measured in ground units. */
+export function computeSlopeDegrees(gradient) {
+  const { width, height, dzdx, dzdy, valid } = gradient;
+  const data = new Float32Array(width * height);
+  for (let i = 0; i < data.length; ++i) {
+    data[i] = valid[i] ? (Math.atan(Math.hypot(dzdx[i], dzdy[i])) * 180) / Math.PI : NODATA;
+  }
+  return { width, height, data };
+}
+
 /** Bilinear sample of a scalar grid, returning NODATA outside or over a hole. */
 export function sampleGrid(grid, x, y) {
   const { width, height, data } = grid;

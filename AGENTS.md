@@ -32,12 +32,28 @@ it that way — if you need the DOM in `core/`, the design is wrong.
 The whole pipeline runs in `src/worker/render.worker.js`, off the main thread,
 because dense algorithms take seconds.
 
+There are two views. The **map view** above is the sheet seen from above, with
+relief lifted off it. The **horizon view** (`request.view === 'horizon'`) is the
+land seen from an aircraft: anything from low and level, with the horizon on
+the sheet, to high and looking nearly straight down (`pitch` 0–85°, any
+altitude). It runs a different pipeline beside the map view:
+
+```
+camera (map centre, map bearing) ──▶ horizonRegion (pivot lines; rows = log distance from the pivot)
+        ──▶ HeightField ──▶ smoothByDistance ──▶ rasteriseHorizon (z-buffer: FX FY Z D ZC)
+        ──▶ isolines of the buffers = every layer ──▶ Optimizer ──▶ SvgWriter
+```
+
+See `src/dem/horizonRegion.js` and `src/core/horizon.js`. It has no compass
+and no over-plot by design.
+
 ## Layout
 
 | Path | What lives there |
 |---|---|
 | `src/core/` | Pure pipeline. Height fields, page, occlusion, layers, optimizer, SVG writer, compass. `dash.js` holds the line-style presets and draws them as geometry. `composite.js` chooses and combines the algorithms, flat or draped. `clip.js` cuts polylines against the page edge and against keep-out shapes. |
-| `src/core/algorithms/` | The eight terrain-to-line algorithms, behind one registry interface. |
+| `src/core/algorithms/` | The eight terrain-to-line algorithms, behind one registry interface. `tone.js` holds tone hatching (Jobard–Lefer, variable density), ruled hatching and stipple, for the shading algorithm. |
+| `src/core/horizon.js` | The horizon view: screen-buffer renderer and its layers. `smooth.js` holds the nodata-aware Gaussian and Chaikin smoothing. |
 | `src/dem/` | Tile math, elevation source registry, height-field construction. Plus the Portugal LiDAR path: `ptLidarGrid` (grid formula + TM06), `ptLidarCatalog` (public STAC search), `ptLidarRaster` / `rasterMosaic` (GeoTIFF to height field), `lidarCache` (bucket + dropped files), `resolution` (pen-vs-data). |
 | `src/gpx/` | GPX parsing, and `trackFiles.js`: routes grouped by source file, with per-section style overrides. |
 | `src/worker/` | The render worker: tiles in, SVG out. It owns no drawing logic. |
@@ -248,6 +264,58 @@ one-to-one onto files; the panel is where the file grouping shows. Measured on
 two real rides: 22 segments across two files came out as two route layers.
 `scene.js` passes `fileName` through untouched so the label can be built.
 
+**Shade means darkness against level ground, not `1 - hillshade`.** Level ground
+under a 45° sun has a hillshade of sin 45° ≈ 0.71, so `1 - hillshade` puts ink
+on every flat field and lake. `computeDarkness` in `derived.js` is 0 on the
+level and on lit faces and rises only on faces turned from the light. Every tone
+— hatching, dots, Tanaka classes, horizon shading — reads it. Do not go back to
+`1 - hillshade` for a tone.
+
+**Planar algorithms run on the smoothed field; the relief does not.**
+`composite.js` blurs the field by `smoothing` millimetres (default 0.5) for the
+planar algorithms only. DEM pixels sampled finer than they are, and terrarium's
+quantisation, otherwise make every contour and stroke wobble at the sample
+pitch. The ridge lines keep the raw field, as they always did.
+
+**Short strokes are a setting, never a hard-coded cut.** `optimize.js`
+`handleShortStrokes` runs after merging and before sorting, and only when
+`minStrokeLength > 0`; the action (keep, join, join-or-drop, drop, extend) is the
+user's. A layer marked `dots: true` is exempt: a stipple is short on purpose.
+Algorithms must not drop their own short strokes to look tidy.
+
+**Horizon view: the light is measured from straight ahead.** Azimuth is
+clockwise from the top of the sheet in every view. In the horizon view the top
+of the sheet is the direction the camera looks, so 225 means light from behind
+the viewer's left shoulder, which is what reads as form. 315 is a map
+convention and back-lights the view.
+
+**Horizon view: the field rows are depth, not latitude.** Pitched down by θ,
+every column plane of the drawing meets level ground in a line through one
+*pivot*, `altitude·tan θ` behind the camera's foot. Rows are log-spaced in
+distance from the pivot, `farPivot` (row 0) to `nearPivot`; a column is
+`across = slope × that distance`, slope even. At θ = 0 this is the old
+direction/log-depth layout. Use `pivotAt`/`rowOfPivot`, not `depthAt`, for
+spacing. The camera is a true pitched pinhole (no lens shift) and the screen is
+a z-buffer triangle rasteriser, so steep views need no special case.
+Anything that assumes field rows are a fixed ground distance apart — a blur in
+samples, a slope from `computeGradient` — is wrong there. Use
+`smoothByDistance` and `horizonGradient`. Algorithms from the map view are run
+on the field and then kept only where the buffers show the ground they are on
+(`seenAt`), which is also how tracks are placed.
+
+**Horizon view: the DEM is sampled bilinearly.** `buildHeightField` takes
+`interpolation: 'bilinear'` for it. Within a few hundred metres of the camera a
+single DEM pixel spans dozens of samples, and nearest-pixel sampling draws the
+foreground as terraces. The map view keeps nearest.
+
+**Horizon view: the extent is fixed before elevation loads.** `viewExtent`
+widens near, far and the column slope for relief of ±1000 m × exaggeration,
+because ground outside the sampled field is blank paper. Raise `RELIEF` if a
+view of bigger relief shows blank corners, not the margins. The skyline is only
+the top of real terrain: triangles on the field's side edges, and on its far row
+unless the far edge is the view's limit (`farIsLimit`), are not skyline. Seen
+steeply, relief is foreshortened by cos θ, so exaggeration runs to 10.
+
 ## Running things
 
 ```bash
@@ -282,6 +350,12 @@ REAL_DATA=1 SAMPLE_DIR=/tmp ./node_modules/.bin/vitest run scripts/renderRealMap
 # coast"` for the second alone.
 GPX_DIR=/path/to/gpx SAMPLE_DIR=/tmp ./node_modules/.bin/vitest run scripts/renderUserRoutes.test.js
 BENCH=1 ./node_modules/.bin/vitest run scripts/bench.test.js
+# The horizon view over Serra da Estrela and Zermatt, one SVG per style, with
+# stroke, short-stroke and time counts printed:
+REVIEW=1 SAMPLE_DIR=/tmp ./node_modules/.bin/vitest run scripts/reviewHorizon.test.js
+# The 2026-11 algorithm review's probes (gallery, prototypes, drape,
+# screen-space) are REVIEW-gated too; docs/review/algorithm-review.html is the
+# write-up they fed.
 ```
 
 `scripts/pngDecode.js` decodes PNG on `node:zlib`, so the pipeline can be driven

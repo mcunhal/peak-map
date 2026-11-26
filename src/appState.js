@@ -52,7 +52,7 @@ const appState = {
   algorithmPens: listAlgorithms().reduce((acc, algo) => {
     acc[algo.id] = { color: '#161616', width: 0.25 };
     return acc;
-  }, {}),
+  }, { skyline: { color: '#161616', width: 0.5 } }),
   // Planar algorithms drawn on the relief rather than flat, and hidden where it
   // hides them. Off keeps the plan-view stacking, which is a different picture
   // rather than a worse one.
@@ -77,6 +77,27 @@ const appState = {
   hatchAngle: 45,
   hatchSpacing: 0.9,
   hatchLevels: 4,
+  // Shading algorithm: hatching or dots, and how strokes run.
+  toneStyle: 'hatch',
+  hatchDirection: 'contour',
+  dotSpacing: 0.85,
+  dotLength: 0.2,
+  toneThreshold: 0.06,
+  // Terrain smoothing before the planar algorithms in the map view, in mm.
+  terrainSmoothing: 0.5,
+
+  // --- view: map from above, or a low aircraft looking to the horizon -------
+  viewMode: 'map',
+  cameraAltitude: 300,
+  cameraFov: 60,
+  // Degrees below level: 0 looks at the horizon, 85 nearly straight down.
+  cameraPitch: 10,
+  cameraMaxDistanceKm: 40,
+  cameraExaggeration: 1.5,
+  distantDetail: 0.5,
+  showSkyline: true,
+  depthBands: 1,
+  horizonSmoothing: 15,
 
   // --- page --------------------------------------------------------------
   paper: 'A3',
@@ -133,6 +154,18 @@ const appState = {
   drawSpeed: 60,
   travelSpeed: 150,
   penLiftTime: 0.2,
+  // Short strokes. 0 = off; about 1 mm suits a Cricut pen.
+  minStrokeLength: 0,
+  shortStrokeAction: 'join',
+  shortStrokeActions: [
+    { value: 'keep', name: 'leave them' },
+    { value: 'join', name: 'join to the nearest stroke end' },
+    { value: 'join-or-drop', name: 'join, then drop what is still short' },
+    { value: 'drop', name: 'remove them' },
+    { value: 'extend', name: 'lengthen to the minimum' },
+  ],
+  // Empty = same as the minimum length.
+  shortJoinDistance: '',
 
   // --- results and ui ----------------------------------------------------
   metrics: null,

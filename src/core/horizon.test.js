@@ -1,0 +1,252 @@
+import { describe, it, expect } from 'vitest';
+import { createHorizonRegion, viewExtent } from '../dem/horizonRegion';
+import { createHeightField, isNoData } from './heightField';
+import { polylineLength } from './optimize';
+import { horizonGradient, rasteriseHorizon, buildHorizonLayers, depthLineDepths } from './horizon';
+
+const drawable = { x: 10, y: 10, width: 180, height: 120 };
+const page = { drawable };
+
+/** A field on a horizon region, from elevation as a function of (depth, across) in metres. */
+function fieldOn(region, W, H, elevation) {
+  const data = new Float32Array(W * H);
+  for (let y = 0; y < H; ++y) {
+    const depth = region.depthAt(H, y);
+    const e = region.pivotAt(H, y);
+    for (let x = 0; x < W; ++x) data[y * W + x] = elevation(depth, e * region.slopeAt(W, x));
+  }
+  return createHeightField({ width: W, height: H, data });
+}
+
+const region = createHorizonRegion({ lng: -7.6, lat: 40.3, heading: 30, fov: 60, nearDistance: 200, farDistance: 20000 });
+
+describe('createHorizonRegion', () => {
+  it('maps samples to the ground and back', () => {
+    for (const [x, y] of [[0, 0], [40, 70], [99, 149], [12.5, 3.25]]) {
+      const { lng, lat } = region.sampleToLngLat(100, 150, x, y);
+      const back = region.sampleFromLngLat(100, 150, lng, lat);
+      expect(back.x).toBeCloseTo(x, 6);
+      expect(back.y).toBeCloseTo(y, 6);
+    }
+  });
+
+  it('runs rows from far at the top to near at the bottom', () => {
+    expect(region.depthAt(150, -0.5)).toBeCloseTo(20000, 6);
+    expect(region.depthAt(150, 149.5)).toBeCloseTo(200, 6);
+    expect(region.rowOfDepth(150, region.depthAt(150, 37))).toBeCloseTo(37, 9);
+  });
+
+  it('has no sample behind the camera', () => {
+    const behind = region.sampleFromLngLat(100, 150, -7.6 - 0.01 * Math.sin(Math.PI / 6), 40.3 - 0.01 * Math.cos(Math.PI / 6));
+    expect(Number.isNaN(behind.x)).toBe(true);
+  });
+
+  it('starts the ground below the bottom edge of the sheet', () => {
+    const { nearDistance, pivot } = viewExtent({ altitude: 300, fov: 60, pitch: 0, aspect: 1.5 });
+    // A level camera 300 m up sees level ground at the bottom edge at
+    // 300 / tan(depression); the region starts well short of that, for ground
+    // that rises towards the camera.
+    const halfTan = Math.tan(Math.PI / 6);
+    expect(pivot).toBe(0);
+    expect(nearDistance).toBeGreaterThan(20);
+    expect(nearDistance).toBeLessThanOrEqual(300 / (halfTan / 1.5) / 2 + 1e-9);
+  });
+
+  it("looking down, puts the pivot behind the camera and the camera's foot in the field", () => {
+    const steep = createHorizonRegion({ lng: -7.6, lat: 40.3, heading: 30, pitch: 60, altitude: 2000, aspect: 1.5 });
+    expect(steep.camera.pivot).toBeCloseTo(2000 * Math.tan(Math.PI / 3), 6);
+    // The near edge is behind the foot: the camera sees the ground under it.
+    expect(steep.camera.nearDistance).toBeLessThan(0);
+    const foot = steep.rowOfDepth(150, 0);
+    expect(foot).toBeGreaterThan(0);
+    expect(foot).toBeLessThan(149);
+    // The top edge meets the ground, so the far edge is kilometres, not forty.
+    expect(steep.camera.farDistance).toBeLessThan(20000);
+    for (const [x, y] of [[0, 0], [50, 75], [99, 149]]) {
+      const { lng, lat } = steep.sampleToLngLat(100, 150, x, y);
+      const back = steep.sampleFromLngLat(100, 150, lng, lat);
+      expect(back.x).toBeCloseTo(x, 6);
+      expect(back.y).toBeCloseTo(y, 6);
+    }
+  });
+});
+
+describe('horizonGradient', () => {
+  it('measures slope in ground metres, across and towards the viewer', () => {
+    const W = 80, H = 120;
+    const field = fieldOn(region, W, H, (depth, across) => 0.1 * depth + 0.2 * across);
+    const g = horizonGradient(field, region);
+    const i = 60 * W + 40;
+    expect(g.valid[i]).toBe(1);
+    expect(g.dzdx[i]).toBeCloseTo(0.2, 2);
+    // Rising away from the viewer is falling towards them.
+    expect(g.dzdy[i]).toBeCloseTo(-0.1, 2);
+  });
+});
+
+describe('rasteriseHorizon', () => {
+  const W = 120, H = 180;
+
+  it('puts level ground below the horizon and sky above it', () => {
+    const field = fieldOn(region, W, H, () => 500);
+    const pitch = 10;
+    const buffers = rasteriseHorizon(field, region, { drawable, altitude: 300, pitch });
+    // Pitched down, the horizon rises above the middle of the sheet by
+    // focal x tan(pitch).
+    const focal = buffers.width / 2 / region.halfTan;
+    const horizonRow = buffers.height / 2 - focal * Math.tan((pitch * Math.PI) / 180);
+    const at = (u, v) => buffers.FY[v * buffers.width + u];
+    const mid = buffers.width >> 1;
+    expect(isNoData(at(mid, Math.floor(horizonRow) - 3))).toBe(true);
+    expect(isNoData(at(mid, buffers.height - 1))).toBe(false);
+    // The far edge of level ground sits just under the horizon: the Earth's
+    // curve drops it a little.
+    expect(buffers.skyline[mid]).toBeGreaterThan(horizonRow);
+    expect(buffers.skyline[mid]).toBeLessThan(horizonRow + 0.05 * buffers.height);
+  });
+
+  it('hides the ground behind a ridge', () => {
+    // A wall 200 m high at 2-2.4 km, level ground either side of it. Its top is
+    // below the 800 m eye, so ground far enough behind it shows over it again:
+    // past about 7 km, where 300 m below the eye subtends less than 100 m at 2.4 km.
+    const field = fieldOn(region, W, H, (depth) => (depth > 2000 && depth < 2400 ? 700 : 500));
+    const buffers = rasteriseHorizon(field, region, { drawable, altitude: 300, pitch: 10, exaggeration: 1 });
+    const mid = buffers.width >> 1;
+    const behind = region.rowOfDepth(H, 2800);
+    let shown = false;
+    for (let v = 0; v < buffers.height; ++v) {
+      const fy = buffers.FY[v * buffers.width + mid];
+      if (!isNoData(fy) && Math.abs(fy - behind) < 1) shown = true;
+    }
+    expect(shown).toBe(false);
+    // ...and the ground far behind it, which rises over the wall in view, is seen.
+    const veryFar = region.rowOfDepth(H, 15000);
+    let farShown = false;
+    for (let v = 0; v < buffers.height; ++v) {
+      const fy = buffers.FY[v * buffers.width + mid];
+      if (!isNoData(fy) && fy < veryFar) farShown = true;
+    }
+    expect(farShown).toBe(true);
+  });
+});
+
+describe('looking down from high up', () => {
+  const W = 120, H = 180;
+  const steep = createHorizonRegion({ lng: -7.6, lat: 40.3, heading: 0, pitch: 75, altitude: 3000, aspect: 1.5, maxDistance: 40000 });
+  const hills = (depth, across) => 500 + 300 * Math.sin(depth / 400) * Math.cos(across / 500);
+
+  it('fills the whole sheet with ground, and has no sky', () => {
+    const field = fieldOn(steep, W, H, hills);
+    const buffers = rasteriseHorizon(field, steep, { drawable, altitude: 3000, pitch: 75 });
+    let filled = 0;
+    for (let i = 0; i < buffers.ZC.length; ++i) if (buffers.ZC[i] < Infinity) filled += 1;
+    expect(filled / buffers.ZC.length).toBeGreaterThan(0.98);
+    for (const v of buffers.skyline) expect(!(v > 0.5)).toBe(true);
+  });
+
+  it('draws the ridge lines as profiles across the sheet, top to bottom', () => {
+    const field = fieldOn(steep, W, H, hills);
+    const { layers } = buildHorizonLayers({ field, region: steep, page, algorithmIds: ['ridgeline'], camera: { altitude: 3000, pitch: 75 } });
+    expect(layers.map((l) => l.id)).toEqual(['ridgeline']);
+    const lines = layers[0].polylines;
+    expect(lines.length).toBeGreaterThan(20);
+    // Every line runs across, not down: the profiles of a map seen from above.
+    const ys = [];
+    for (const line of lines) {
+      const xs = line.filter((_, i) => i % 2 === 0);
+      const yv = line.filter((_, i) => i % 2 === 1);
+      if (Math.max(...xs) - Math.min(...xs) < 60) continue;
+      expect(Math.max(...yv) - Math.min(...yv)).toBeLessThan(Math.max(...xs) - Math.min(...xs));
+      ys.push(yv.reduce((a, b) => a + b) / yv.length);
+    }
+    // ...and they reach from near the top of the sheet to near the bottom.
+    expect(Math.min(...ys)).toBeLessThan(drawable.y + drawable.height * 0.2);
+    expect(Math.max(...ys)).toBeGreaterThan(drawable.y + drawable.height * 0.8);
+  });
+});
+
+describe('depthLineDepths', () => {
+  it('runs from near to far, more spread out at full distant detail', () => {
+    const even = depthLineDepths(20, 400, 20000, 0);
+    const proportional = depthLineDepths(20, 400, 20000, 1);
+    for (const list of [even, proportional]) {
+      for (let i = 1; i < list.length; ++i) expect(list[i]).toBeGreaterThan(list[i - 1]);
+      expect(list[0]).toBeGreaterThan(400);
+      expect(list[list.length - 1]).toBeLessThan(20000);
+    }
+    // Even on paper puts the middle line much nearer than proportional does.
+    expect(even[10]).toBeLessThan(proportional[10]);
+  });
+});
+
+describe('buildHorizonLayers', () => {
+  const W = 120, H = 180;
+  const hills = (depth, across) =>
+    500 + 400 * Math.exp(-((depth - 6000) ** 2 + (across - 500) ** 2) / 2.5e6) + 900 * Math.exp(-((depth - 14000) ** 2 + (across + 2000) ** 2) / 1.5e7);
+  const field = fieldOn(region, W, H, hills);
+
+  const inside = (layers) => {
+    for (const layer of layers) {
+      for (const line of layer.polylines) {
+        for (let i = 0; i < line.length; i += 2) {
+          expect(line[i]).toBeGreaterThanOrEqual(drawable.x - 0.5);
+          expect(line[i]).toBeLessThanOrEqual(drawable.x + drawable.width + 0.5);
+          expect(line[i + 1]).toBeGreaterThanOrEqual(drawable.y - 0.5);
+          expect(line[i + 1]).toBeLessThanOrEqual(drawable.y + drawable.height + 0.5);
+        }
+      }
+    }
+  };
+
+  it('draws ridge lines and a skyline inside the drawable area', () => {
+    const { layers } = buildHorizonLayers({ field, region, page, algorithmIds: ['ridgeline'] });
+    const ids = layers.map((l) => l.id);
+    expect(ids).toContain('ridgeline');
+    expect(ids).toContain('skyline');
+    expect(layers.find((l) => l.id === 'ridgeline').polylines.length).toBeGreaterThan(10);
+    inside(layers);
+  });
+
+  it('splits into depth bands for separate pens', () => {
+    const { layers } = buildHorizonLayers({ field, region, page, algorithmIds: ['ridgeline'], camera: { depthBands: 3 } });
+    const ids = layers.map((l) => l.id);
+    expect(ids).toEqual(expect.arrayContaining(['ridgeline-near', 'ridgeline-far']));
+  });
+
+  it('draws every algorithm the map views offer', () => {
+    for (const id of ['contours', 'contours-by-level', 'tanaka', 'hillshade-hatching', 'hachures', 'streamlines']) {
+      const { layers } = buildHorizonLayers({ field, region, page, algorithmIds: [id], camera: { skyline: false } });
+      expect(layers.length, id).toBeGreaterThan(0);
+      inside(layers);
+    }
+  });
+
+  it('offers shading as dots, marked so the short-stroke filter leaves them', () => {
+    const { layers } = buildHorizonLayers({
+      field, region, page, algorithmIds: ['hillshade-hatching'], algorithmOptions: { toneStyle: 'dots' }, camera: { skyline: false },
+    });
+    expect(layers.every((l) => l.dots)).toBe(true);
+  });
+
+  it('draws a track where it is seen, and not behind the hill', () => {
+    // A straight track running away from the camera through the near hill.
+    const points = [];
+    for (let d = 1000; d <= 12000; d += 100) {
+      const { lng, lat } = region.sampleToLngLat(W, H, W / 2 + 4, region.rowOfDepth(H, d));
+      points.push({ lon: lng, lat });
+    }
+    const drawn = (trackMode) => {
+      const { layers } = buildHorizonLayers({
+        field, region, page, algorithmIds: ['ridgeline'], tracks: [{ name: 'ride', points }], trackMode, camera: { skyline: false },
+      });
+      const track = layers.find((l) => l.label === 'ride');
+      expect(track).toBeTruthy();
+      inside([track]);
+      return track.polylines.reduce((n, line) => n + polylineLength(line), 0);
+    };
+    // The hill rises above the eye, so everything past its crest is hidden:
+    // hidden mode draws much less of the track than visible mode does.
+    expect(drawn('hidden')).toBeLessThan(drawn('visible') * 0.8);
+    expect(drawn('hidden')).toBeGreaterThan(5);
+  });
+});

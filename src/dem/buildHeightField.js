@@ -50,6 +50,10 @@ export async function loadTilePixels(url, { signal } = {}) {
  * @param {number} [options.tileBudget]
  * @param {Function} [options.loadTile] - (url, {signal}) => {width, height, data}
  * @param {Function} [options.onProgress] - ({loaded, total, message})
+ * @param {string} [options.interpolation] - 'nearest' (the default) or 'bilinear'.
+ *   Nearest is right when a sample covers a DEM pixel or more. When many samples
+ *   fall inside one pixel, as they do in the foreground of the horizon view, it
+ *   turns the ground into terraces, and bilinear is needed.
  */
 export async function buildHeightField({
   source,
@@ -63,6 +67,7 @@ export async function buildHeightField({
   loadTile = loadTilePixels,
   onProgress = null,
   signal = null,
+  interpolation = 'nearest',
 }) {
   if (!source) throw new Error('An elevation source is required');
   if (!(fieldWidth > 0) || !(fieldHeight > 0)) {
@@ -114,6 +119,23 @@ export async function buildHeightField({
   const data = new Float32Array(fieldWidth * fieldHeight);
   const { decode } = source;
 
+  /** Elevation of a pixel by its global pixel index at the chosen zoom, or null. */
+  const pixelAt = (gx, gy) => {
+    const tx = Math.floor(gx / tileSize);
+    const ty = Math.floor(gy / tileSize);
+    const tile = tiles.get(`${tx},${ty}`);
+    if (!tile) return null;
+    const px = gx - tx * tile.width;
+    const py = gy - ty * tile.height;
+    if (px < 0 || py < 0 || px >= tile.width || py >= tile.height) return null;
+    const offset = (py * tile.width + px) * 4;
+    return decode(tile.data[offset], tile.data[offset + 1], tile.data[offset + 2]);
+  };
+  const tileSize = (() => {
+    for (const tile of tiles.values()) if (tile) return tile.width;
+    return 256;
+  })();
+
   for (let y = 0; y < fieldHeight; ++y) {
     for (let x = 0; x < fieldWidth; ++x) {
       // Sample at pixel centres so the field is not biased half a cell north-west.
@@ -123,6 +145,26 @@ export async function buildHeightField({
       const globalY = latToTileY(lat, chosenZoom);
       const tx = Math.floor(globalX);
       const ty = Math.floor(globalY);
+
+      if (interpolation === 'bilinear') {
+        // Pixel centres sit half a pixel in from their corners.
+        const gx = globalX * tileSize - 0.5;
+        const gy = globalY * tileSize - 0.5;
+        const x0 = Math.floor(gx);
+        const y0 = Math.floor(gy);
+        const fx = gx - x0;
+        const fy = gy - y0;
+        const a = pixelAt(x0, y0);
+        const b = pixelAt(x0 + 1, y0);
+        const c = pixelAt(x0, y0 + 1);
+        const d = pixelAt(x0 + 1, y0 + 1);
+        if (a !== null && b !== null && c !== null && d !== null) {
+          data[y * fieldWidth + x] =
+            (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+          continue;
+        }
+        // Beside a missing tile, fall through to the nearest pixel.
+      }
 
       const tile = tiles.get(`${tx},${ty}`);
       if (!tile) {

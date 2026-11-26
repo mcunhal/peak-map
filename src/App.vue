@@ -21,6 +21,92 @@
 
         <h3>Terrain</h3>
         <div class='row'>
+          <div class='col'>View</div>
+          <div class='col c-2'>
+            <select v-model='viewMode'>
+              <option value='map'>Map (from above)</option>
+              <option value='horizon'>Aircraft (perspective)</option>
+            </select>
+          </div>
+        </div>
+        <template v-if='isHorizon'>
+          <div class='row'><div class='col'></div><div class='col c-2 hint'>Camera stands over the map centre, looking along the map's bearing. Rotate the map to turn it.</div></div>
+          <div class='row'>
+            <div class='col'>Camera altitude (m)</div>
+            <div class='col c-2'>
+              <input type='range' min='50' max='15000' step='50' v-model='cameraAltitude'>
+              <input type='number' step='10' v-model='cameraAltitude' min='20' max='50000'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Field of view (&deg;)</div>
+            <div class='col c-2'>
+              <input type='range' min='20' max='120' step='1' v-model='cameraFov'>
+              <input type='number' step='1' v-model='cameraFov' min='20' max='120'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Look down (&deg;)</div>
+            <div class='col c-2'>
+              <input type='range' min='0' max='85' step='1' v-model='cameraPitch'>
+              <input type='number' step='1' v-model='cameraPitch' min='0' max='85'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'></div>
+            <div class='col c-2 hint'>0&deg; looks level, with the horizon across the middle; about 10&deg; puts it near the top. Go higher and steeper to look down on the land, up to nearly straight down at 85&deg;.</div>
+          </div>
+          <div class='row'>
+            <div class='col'>Max distance (km)</div>
+            <div class='col c-2'>
+              <input type='range' min='5' max='150' step='1' v-model='cameraMaxDistanceKm'>
+              <input type='number' step='1' v-model='cameraMaxDistanceKm' min='5' max='150'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Exaggeration</div>
+            <div class='col c-2'>
+              <input type='range' min='1' max='10' step='0.1' v-model='cameraExaggeration'>
+              <input type='number' step='0.1' v-model='cameraExaggeration' min='1' max='10'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Distant detail</div>
+            <div class='col c-2'>
+              <input type='range' min='0' max='1' step='0.05' v-model='distantDetail'>
+              <input type='number' step='0.05' v-model='distantDetail' min='0' max='1'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Depth bands</div>
+            <div class='col c-2'>
+              <select v-model.number='depthBands'>
+                <option :value='1'>1 (one layer)</option>
+                <option :value='2'>2 (near, far)</option>
+                <option :value='3'>3 (near, mid, far)</option>
+              </select>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Skyline</div>
+            <div class='col c-2'>
+              <input type='checkbox' v-model='showSkyline'>
+              <template v-if='showSkyline'>
+                <input type='color' v-model='algorithmPens.skyline.color'>
+                <input type='number' step='0.05' min='0.1' max='2' v-model.number='algorithmPens.skyline.width'>
+                <span class='unit'>mm</span>
+              </template>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Smoothing (m)</div>
+            <div class='col c-2'>
+              <input type='range' min='0' max='60' step='1' v-model='horizonSmoothing'>
+              <input type='number' step='1' v-model='horizonSmoothing' min='0' max='60'>
+            </div>
+          </div>
+        </template>
+        <div class='row'>
           <div class='col'>Algorithms</div>
           <div class='col c-2 algorithm-list'>
             <div class='algorithm' v-for='a in algorithms' :key='a.id'>
@@ -39,7 +125,7 @@
         </div>
         <div class='row' v-if="algorithmDescription"><div class='col'></div><div class='col c-2 hint'>{{algorithmDescription}}</div></div>
 
-        <template v-if="canDrape">
+        <template v-if="canDrape && !isHorizon">
           <div class='row'>
             <div class='col'>Drape</div>
             <div class='col c-2'>
@@ -68,21 +154,21 @@
         </div>
         <div class='row'><div class='col'></div><div class='col c-2 hint'>How finely the terrain is sampled. Sizes below are in millimetres on the paper, so this changes how much resolves, not how the map looks.</div></div>
 
-        <div class='row' v-if='drawsRows'>
+        <div class='row' v-if='drawsRows && !isHorizon'>
           <div class='col'>Line count</div>
           <div class='col c-2'>
             <input type='range' min='10' max='200' step='1' v-model='lineDensity'>
             <input type='number' step='1' v-model='lineDensity' min='10' max='200'>
           </div>
         </div>
-        <div class='row' v-if='hasRelief'>
+        <div class='row' v-if='hasRelief && !isHorizon'>
           <div class='col'>Relief height (mm)</div>
           <div class='col c-2'>
             <input type='range' min='2' max='120' step='1' v-model='heightScale'>
             <input type='number' step='1' v-model='heightScale' min='2' max='120'>
           </div>
         </div>
-        <div class='row' v-if='drawsRows'>
+        <div class='row' v-if='drawsRows && !isHorizon'>
           <div class='col'>Smoothing (mm)</div>
           <div class='col c-2'>
             <input type='range' min='0' max='6' step='0.1' v-model='smoothSteps'>
@@ -97,7 +183,7 @@
           </div>
         </div>
         <div class='row'><div class='col'></div><div class='col c-2 hint'>Ground at or below this is not drawn by any algorithm, and does not count towards the elevation range. Terrarium carries real bathymetry, so on a coastal sheet this is what stops the seabed being drawn and scaled as if it were land.</div></div>
-        <div class='row' v-if='hasRelief'>
+        <div class='row' v-if='hasRelief && !isHorizon'>
           <div class='col'>Hide what is behind</div>
           <div class='col c-2'><input type='checkbox' v-model='occlude'></div>
         </div>
@@ -125,6 +211,7 @@
             <input type='number' step='1' v-model='sunAzimuth' min='0' max='359'>
           </div>
         </div>
+        <div class='row' v-if='isLit && isHorizon'><div class='col'></div><div class='col c-2 hint'>Light at about 225&deg; (behind your left shoulder) suits this view.</div></div>
         <div class='row' v-if='variesWeight'>
           <div class='col'>Heavier lines by</div>
           <div class='col c-2'>
@@ -170,24 +257,75 @@
 
         <template v-if="selectedAlgorithms.includes('hillshade-hatching')">
           <div class='row'>
-            <div class='col'>Hatch angle</div>
+            <div class='col'>Style</div>
             <div class='col c-2'>
-              <input type='range' min='0' max='179' step='1' v-model='hatchAngle'>
-              <input type='number' step='1' v-model='hatchAngle' min='0' max='179'>
+              <select v-model='toneStyle'>
+                <option value='hatch'>Hatching</option>
+                <option value='dots'>Dots</option>
+              </select>
             </div>
           </div>
-          <div class='row'>
-            <div class='col'>Hatch spacing (mm)</div>
-            <div class='col c-2'>
-              <input type='range' min='0.2' max='4' step='0.1' v-model='hatchSpacing'>
-              <input type='number' step='0.1' v-model='hatchSpacing' min='0.2' max='4'>
+          <template v-if="toneStyle === 'hatch'">
+            <div class='row'>
+              <div class='col'>Direction</div>
+              <div class='col c-2'>
+                <select v-model='hatchDirection'>
+                  <option value='contour'>Along contours</option>
+                  <option value='fall'>Down the slope</option>
+                  <option value='angle'>Fixed angle</option>
+                </select>
+              </div>
             </div>
-          </div>
+            <div class='row' v-if="hatchDirection === 'angle'">
+              <div class='col'>Hatch angle</div>
+              <div class='col c-2'>
+                <input type='range' min='0' max='179' step='1' v-model='hatchAngle'>
+                <input type='number' step='1' v-model='hatchAngle' min='0' max='179'>
+              </div>
+            </div>
+            <div class='row'>
+              <div class='col'>Hatch spacing (mm)</div>
+              <div class='col c-2'>
+                <input type='range' min='0.2' max='4' step='0.1' v-model='hatchSpacing'>
+                <input type='number' step='0.1' v-model='hatchSpacing' min='0.2' max='4'>
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <div class='row'>
+              <div class='col'>Dot spacing (mm)</div>
+              <div class='col c-2'>
+                <input type='range' min='0.3' max='4' step='0.05' v-model='dotSpacing'>
+                <input type='number' step='0.05' v-model='dotSpacing' min='0.3' max='4'>
+              </div>
+            </div>
+            <div class='row'>
+              <div class='col'>Dot length (mm)</div>
+              <div class='col c-2'>
+                <input type='range' min='0.05' max='1' step='0.05' v-model='dotLength'>
+                <input type='number' step='0.05' v-model='dotLength' min='0.05' max='1'>
+              </div>
+            </div>
+          </template>
           <div class='row'>
             <div class='col'>Tonal levels</div>
             <div class='col c-2'>
               <input type='range' min='1' max='8' step='1' v-model='hatchLevels'>
               <input type='number' step='1' v-model='hatchLevels' min='1' max='8'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Threshold</div>
+            <div class='col c-2'>
+              <input type='range' min='0' max='0.5' step='0.01' v-model='toneThreshold'>
+              <input type='number' step='0.01' v-model='toneThreshold' min='0' max='0.5'>
+            </div>
+          </div>
+          <div class='row' v-if='!isHorizon'>
+            <div class='col'>Terrain smoothing (mm)</div>
+            <div class='col c-2'>
+              <input type='range' min='0' max='3' step='0.1' v-model='terrainSmoothing'>
+              <input type='number' step='0.1' v-model='terrainSmoothing' min='0' max='3'>
             </div>
           </div>
         </template>
@@ -236,7 +374,7 @@
           </div>
         </div>
 
-        <div class='row'>
+        <div class='row' v-if='!isHorizon'>
           <div class='col'>Compass</div>
           <div class='col c-2'>
             <input type='checkbox' v-model='showCompass'>
@@ -246,7 +384,7 @@
             <input type='number' step='1' min='4' max='40' v-model='compassRadius' :disabled='!showCompass'>
           </div>
         </div>
-        <div class='row' v-if='showCompass'>
+        <div class='row' v-if='showCompass && !isHorizon'>
           <div class='col'></div>
           <div class='col c-2 hint'>Drawn as strokes, and turns with the map so north stays north.</div>
         </div>
@@ -320,6 +458,23 @@
             <input type='number' step='0.01' v-model='simplifyTolerance' min='0' title='simplify'>
           </div>
         </div>
+        <div class='row'>
+          <div class='col'>Short strokes</div>
+          <div class='col c-2'>
+            <input type='number' step='0.1' min='0' v-model='minStrokeLength' title='minimum length, mm (0 = off)'>
+            <span class='unit'>mm min</span>
+            <select v-model='shortStrokeAction' :disabled='!(Number(minStrokeLength) > 0)'>
+              <option v-for='a in shortStrokeActions' :value='a.value' :key='a.value'>{{a.name}}</option>
+            </select>
+          </div>
+        </div>
+        <div class='row' v-if="Number(minStrokeLength) > 0 && (shortStrokeAction === 'join' || shortStrokeAction === 'join-or-drop')">
+          <div class='col'>Join distance (mm)</div>
+          <div class='col c-2'>
+            <input type='number' step='0.1' min='0' v-model='shortJoinDistance' placeholder='same'>
+          </div>
+        </div>
+        <div class='row'><div class='col'></div><div class='col c-2 hint'>0 turns it off; about 1 mm suits a Cricut pen. Layers of dots are exempt.</div></div>
 
         <div v-if='metrics'>
           <h3>This plot</h3>
@@ -327,6 +482,8 @@
           <div class='row'><div class='col'>Pen down</div><div class='col c-2'>{{metrics.penDown}}</div></div>
           <div class='row'><div class='col'>Pen up</div><div class='col c-2'>{{metrics.penUp}}</div></div>
           <div class='row'><div class='col'>Pen lifts</div><div class='col c-2'>{{metrics.lifts}} over {{metrics.paths}} paths</div></div>
+          <div class='row' v-if='metrics.shortStrokes'><div class='col'>Short strokes</div><div class='col c-2'>{{metrics.shortStrokes}}</div></div>
+          <div class='row' v-if='metrics.dots'><div class='col'>Dots</div><div class='col c-2'>{{metrics.dots}}</div></div>
           <div class='row' v-if='metrics.saved'><div class='col'>Optimizer</div><div class='col c-2'>{{metrics.saved}}</div></div>
           <div class='row' v-if='sheetPitch > 0'>
             <div class='col'>Tilt</div>
@@ -413,6 +570,10 @@ const RENDER_INPUTS = [
   'lineDensity', 'heightScale', 'smoothSteps', 'oceanLevel', 'occlude',
   'separation', 'contourInterval', 'contourCount', 'sunAzimuth', 'tanakaClasses',
   'hatchAngle', 'hatchSpacing', 'hatchLevels',
+  'toneStyle', 'hatchDirection', 'dotSpacing', 'dotLength', 'toneThreshold', 'terrainSmoothing',
+  'viewMode', 'cameraAltitude', 'cameraFov', 'cameraPitch', 'cameraMaxDistanceKm',
+  'cameraExaggeration', 'distantDetail', 'showSkyline', 'depthBands', 'horizonSmoothing',
+  'minStrokeLength', 'shortStrokeAction', 'shortJoinDistance',
   'paper', 'orientation', 'margin', 'terrainPenColor', 'terrainPenWidth',
   'includeBackground', 'paperColor',
   'hachureMinStroke', 'hachureMaxStroke', 'hachureGap',
@@ -463,6 +624,12 @@ export default {
       this.$watch('selectedAlgorithms', () => { if (this.shouldDraw) this.scheduleRender(); }, { deep: true })
     );
     // Display-only, so repaint from the last render rather than making a new one.
+    // The aiming wedge on the map follows the camera settings immediately; it
+    // is cheap, so it is not debounced like a render.
+    ['viewMode', 'cameraAltitude', 'cameraFov', 'cameraPitch', 'cameraMaxDistanceKm', 'cameraExaggeration',
+     'paper', 'orientation', 'margin'].forEach((key) => {
+      this.unwatch.push(this.$watch(key, () => appState.updateWedge && appState.updateWedge()));
+    });
     this.unwatch.push(
       this.$watch('paperOpacity', () => appState.redrawPreview && appState.redrawPreview())
     );
@@ -475,6 +642,9 @@ export default {
   },
 
   computed: {
+    isHorizon() {
+      return this.viewMode === 'horizon';
+    },
     lineStyles() {
       return LINE_STYLE_IDS;
     },

@@ -388,11 +388,11 @@ describe('the ground a sample covers', () => {
   };
 
   /**
-   * Ink on the lit side of the hill against ink on the shaded side.
+   * Ink on the lit side of the hill and on the shaded side.
    *
-   * Total ink is the wrong measure: flat ground shades to a mid grey, which is
-   * plenty of ink. What steepness buys is *contrast* — the difference between
-   * the face turned into the light and the face turned away from it.
+   * Shading is measured against level ground, so the lit face and the plain
+   * take no ink at all; what steepness buys is ink on the face turned away
+   * from the sun.
    */
   const contrastOf = (field) => {
     const page = createPage({ paper: 'A4', orientation: 'portrait', margin: 10 });
@@ -418,8 +418,7 @@ describe('the ground a sample covers', () => {
         }
       }
     }
-    expect(lit).toBeGreaterThan(0);
-    return shaded / lit;
+    return { lit, shaded };
   };
 
   it('shades a steep sheet with more contrast than a gentle one', () => {
@@ -431,9 +430,10 @@ describe('the ground a sample covers', () => {
     // Without a real cell size the gradient is metres per *sample*, which knows
     // nothing about the ground: both sheets came out byte for byte identical,
     // because the hillshade had saturated into a clamped aspect mask at each.
-    expect(steep).toBeGreaterThan(gentle * 1.5);
-    // And the gentle sheet is nearly evenly toned, as gentle ground should be.
-    expect(gentle).toBeLessThan(1.3);
+    expect(steep.shaded).toBeGreaterThan(0);
+    expect(steep.shaded).toBeGreaterThan(gentle.shaded * 1.5);
+    // The face turned to the sun stays paper.
+    expect(steep.lit).toBeLessThan(steep.shaded * 0.05);
   });
 
   it('still draws a field that carries no geography at all', () => {

@@ -28,7 +28,14 @@ const DEFAULTS = {
   passes: 1,
   allowReverse: true,
   origin: [0, 0],
+  // Short strokes: off unless asked for. See `handleShortStrokes`.
+  minStrokeLength: 0,
+  shortStrokeAction: 'join',
+  shortJoinDistance: null,
 };
+
+/** What can be done with a stroke shorter than the minimum. */
+export const SHORT_STROKE_ACTIONS = ['keep', 'join', 'join-or-drop', 'drop', 'extend'];
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -482,6 +489,174 @@ export function multipassPolylines(polylines, passes) {
   });
 }
 
+/**
+ * What to do with strokes too short to plot cleanly.
+ *
+ * A pen pools a little ink every time it lowers and lifts, so on a Cricut a
+ * stroke under about a millimetre prints as a blot rather than a line, and
+ * costs a full pen cycle for almost no ink. Whether that matters is a choice:
+ * a stipple wants exactly that, a contour does not. So it is an option, with
+ * the length and the remedy both the user's.
+ *
+ *   keep          leave them
+ *   join          bridge each to the nearest stroke end within `joinDistance`,
+ *                 so a run broken into dashes becomes one stroke again; a
+ *                 stroke with nothing near enough is left as it is
+ *   join-or-drop  join, then drop whatever is still short
+ *   drop          remove them
+ *   extend        lengthen each along its own direction to the minimum, so it
+ *                 prints as a mark rather than a blot
+ *
+ * Joining draws a bridge where there was a gap, at most `joinDistance` long.
+ * Across the sub-millimetre gaps that thresholds and occlusion leave, that is
+ * invisible; it is why the distance defaults to the minimum length itself.
+ *
+ * @param {Array} polylines - in millimetres
+ * @param {object} options
+ * @param {number} options.minLength
+ * @param {string} [options.action]
+ * @param {number} [options.joinDistance]
+ */
+export function handleShortStrokes(polylines, { minLength, action = 'join', joinDistance = null } = {}) {
+  if (!(minLength > 0) || action === 'keep' || polylines.length === 0) return polylines;
+
+  const isShort = (line) => polylineLength(line) < minLength;
+
+  if (action === 'drop') return polylines.filter((line) => !isShort(line));
+  if (action === 'extend') {
+    return polylines.map((line) => (isShort(line) ? extendTo(line, minLength) : line));
+  }
+
+  const reach = joinDistance > 0 ? joinDistance : minLength;
+  const joined = joinShort(polylines, minLength, reach);
+  return action === 'join-or-drop' ? joined.filter((line) => !isShort(line)) : joined;
+}
+
+/** Lengthen a short stroke at both ends, along the direction it already runs. */
+function extendTo(line, minLength) {
+  const n = line.length;
+  if (n < 4) return line;
+  const extra = (minLength - polylineLength(line)) / 2;
+  let sx = line[0] - line[2];
+  let sy = line[1] - line[3];
+  let ex = line[n - 2] - line[n - 4];
+  let ey = line[n - 1] - line[n - 3];
+  let s = Math.hypot(sx, sy);
+  let e = Math.hypot(ex, ey);
+  // A stroke with no length has no direction; give it a level one.
+  if (!(s > 1e-9) || !(e > 1e-9)) {
+    sx = -1; sy = 0; ex = 1; ey = 0; s = 1; e = 1;
+  }
+  const out = line.slice();
+  out[0] += (sx / s) * extra;
+  out[1] += (sy / s) * extra;
+  out[n - 2] += (ex / e) * extra;
+  out[n - 1] += (ey / e) * extra;
+  return out;
+}
+
+/**
+ * Join short strokes onto their nearest neighbour, shortest first, until
+ * nothing short has a neighbour in reach. A joined stroke that is still short
+ * goes back in the queue, so a run of dashes chains up into one line.
+ */
+function joinShort(polylines, minLength, reach) {
+  const lines = polylines.slice();
+  const alive = [];
+  const cell = Math.max(reach, 0.25);
+  const cells = new Map();
+  const key = (cx, cy) => cy * 1048576 + cx;
+
+  const addEnds = (id) => {
+    const line = lines[id];
+    const n = line.length;
+    const ends = [
+      [line[0], line[1], true],
+      [line[n - 2], line[n - 1], false],
+    ];
+    for (const [x, y, atStart] of ends) {
+      const k = key(Math.floor(x / cell), Math.floor(y / cell));
+      let bucket = cells.get(k);
+      if (!bucket) cells.set(k, (bucket = []));
+      bucket.push({ id, x, y, atStart });
+    }
+  };
+
+  /** Nearest live end of another stroke within reach of (x, y). */
+  const nearestEnd = (x, y, exclude) => {
+    const cx = Math.floor(x / cell);
+    const cy = Math.floor(y / cell);
+    let best = null;
+    let bestDistance = reach;
+    for (let gy = cy - 1; gy <= cy + 1; ++gy) {
+      for (let gx = cx - 1; gx <= cx + 1; ++gx) {
+        const bucket = cells.get(key(gx, gy));
+        if (!bucket) continue;
+        for (const end of bucket) {
+          if (end.id === exclude || !alive[end.id]) continue;
+          const d = Math.hypot(end.x - x, end.y - y);
+          if (d <= bestDistance) {
+            bestDistance = d;
+            best = end;
+          }
+        }
+      }
+    }
+    return best ? { end: best, distance: bestDistance } : null;
+  };
+
+  lines.forEach((_, id) => {
+    alive[id] = true;
+    addEnds(id);
+  });
+
+  const lengths = lines.map(polylineLength);
+  const queue = [];
+  lines.forEach((_, id) => {
+    if (lengths[id] < minLength) queue.push(id);
+  });
+  queue.sort((a, b) => lengths[a] - lengths[b]);
+
+  while (queue.length) {
+    const id = queue.shift();
+    if (!alive[id]) continue;
+    const line = lines[id];
+    const n = line.length;
+    const fromStart = nearestEnd(line[0], line[1], id);
+    const fromEnd = nearestEnd(line[n - 2], line[n - 1], id);
+
+    let pick = fromEnd;
+    let joinAtStart = false;
+    if (fromStart && (!fromEnd || fromStart.distance < fromEnd.distance)) {
+      pick = fromStart;
+      joinAtStart = true;
+    }
+    if (!pick) continue;
+
+    // Orient both so the joining ends meet in the middle.
+    const head = joinAtStart ? reversed(line) : line;
+    const other = lines[pick.end.id];
+    const tail = pick.end.atStart ? other : reversed(other);
+    const merged = head.concat(tail);
+
+    alive[id] = false;
+    alive[pick.end.id] = false;
+    const next = lines.length;
+    lines.push(merged);
+    lengths.push(polylineLength(merged));
+    alive[next] = true;
+    addEnds(next);
+    if (lengths[next] < minLength) {
+      // Back in the queue, in order, so the shortest are still tried first.
+      let at = queue.findIndex((q) => lengths[q] > lengths[next]);
+      if (at < 0) at = queue.length;
+      queue.splice(at, 0, next);
+    }
+  }
+
+  return lines.filter((_, id) => alive[id]);
+}
+
 /* ---------------------------------------------------------------- pipeline */
 
 /** Run the full pipeline over one layer's polylines. */
@@ -492,6 +667,15 @@ export function optimizePolylines(polylines, options = {}) {
   if (o.dedupTolerance > 0) lines = deduplicateSegments(lines, o.dedupTolerance);
   if (o.mergeTolerance > 0) {
     lines = mergePolylines(lines, o.mergeTolerance, { allowReverse: o.allowReverse });
+  }
+  // After merging, so a stroke that merely touches another is not counted as
+  // short; before sorting, so what it joins is sorted as one stroke.
+  if (o.minStrokeLength > 0 && !o.keepShortStrokes) {
+    lines = handleShortStrokes(lines, {
+      minLength: o.minStrokeLength,
+      action: o.shortStrokeAction,
+      joinDistance: o.shortJoinDistance,
+    });
   }
   if (o.sort) lines = sortPolylines(lines, { origin: o.origin, allowReverse: o.allowReverse });
   if (o.reloop) lines = reloopPolylines(lines, o.mergeTolerance || 0.1);
@@ -513,6 +697,8 @@ export function optimizeLayers(layers, options = {}) {
     polylines: optimizePolylines(layer.polylines, {
       ...options,
       passes: layer.passes ?? options.passes ?? 1,
+      // A layer of dots is short on purpose.
+      keepShortStrokes: Boolean(layer.dots),
     }),
   }));
 }
@@ -535,12 +721,16 @@ export function measurePlot(layers, machine = {}) {
     travelSpeed = 150,
     penLiftTime = 0.2,
     origin = [0, 0],
+    // Strokes under this are counted, so the panel can say how many there are.
+    minStrokeLength = 1,
   } = machine;
 
   let penDown = 0;
   let penUp = 0;
   let lifts = 0;
   let points = 0;
+  let shortStrokes = 0;
+  let dots = 0;
   let [px, py] = origin;
 
   for (const layer of layers) {
@@ -548,7 +738,10 @@ export function measurePlot(layers, machine = {}) {
       if (pointCount(line) < 2) continue;
       penUp += Math.hypot(line[0] - px, line[1] - py);
       lifts += 1;
-      penDown += polylineLength(line);
+      const length = polylineLength(line);
+      penDown += length;
+      if (layer.dots) dots += 1;
+      else if (length < minStrokeLength) shortStrokes += 1;
       points += pointCount(line);
       [px, py] = endOf(line);
     }
@@ -562,6 +755,10 @@ export function measurePlot(layers, machine = {}) {
     penLifts: lifts,
     points,
     paths: layers.reduce((n, l) => n + l.polylines.length, 0),
+    // Strokes under the minimum length, not counting deliberate dots.
+    shortStrokes,
+    minStrokeLength,
+    dots,
     seconds,
   };
 }
@@ -594,6 +791,13 @@ export function vpypeRecipe(options = {}, { input = 'map.svg', output = 'plot.sv
     parts.push(
       `linemerge --tolerance ${mm(o.mergeTolerance)}${o.allowReverse ? '' : ' --no-flip'}`
     );
+  }
+  // vpype has no join or extend; the nearest it offers is filtering.
+  if (
+    o.minStrokeLength > 0 &&
+    (o.shortStrokeAction === 'drop' || o.shortStrokeAction === 'join-or-drop')
+  ) {
+    parts.push('filter --min-length ' + mm(o.minStrokeLength));
   }
   if (o.sort) parts.push(`linesort${o.allowReverse ? '' : ' --no-flip'}`);
   if (o.reloop) parts.push('reloop');

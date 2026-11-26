@@ -25,6 +25,7 @@ import { buildLayers } from './layers';
 import { sheetRows, cutBelow } from './heightField';
 import { LINE_STYLES } from './dash';
 import { regionCellSizes, regionFromBbox } from '../dem/tileMath';
+import { blurField } from './smooth';
 
 /** Options the app supplies in millimetres, with the default each falls back to. */
 const MILLIMETRE_OPTIONS = {
@@ -35,7 +36,27 @@ const MILLIMETRE_OPTIONS = {
   minStroke: 0.8,
   maxStroke: 3.5,
   gap: 1.2,
+  // Shading: line spacing in the deepest and the faintest shadow, and dots.
+  maxSpacing: 3.5,
+  dotSpacing: 0.85,
+  dotLength: 0.2,
+  // Tanaka: how much arc the shade is averaged over, and the shortest stretch
+  // allowed to change weight.
+  tanakaWindow: 1.5,
+  tanakaMinRun: 4,
 };
+
+/**
+ * How far the terrain is low-passed before anything takes a slope of it, as a
+ * Gaussian sigma in millimetres of paper.
+ *
+ * Millimetres rather than samples for the reason the table above exists: in
+ * samples, raising the detail would shrink the filter and bring the grain back.
+ * Half a millimetre is about one sample at the default detail on an A3, which
+ * is enough to take out the DEM's pixel aliasing and well under anything a
+ * 0.3mm pen can draw.
+ */
+const DEFAULT_SMOOTHING_MM = 0.5;
 
 const DEFAULT_PEN = { color: '#161616', width: 0.3 };
 
@@ -118,6 +139,12 @@ export function buildTerrainLayers({
   const region = field.region || (field.bbox ? regionFromBbox(field.bbox) : null);
   const groundCellSize = regionCellSizes(region, field.width, field.height);
 
+  // The planar algorithms read a low-passed copy of the ground; the relief
+  // reads the original, since the ridge lines smooth their own rows and the
+  // drapes are lifted onto the surface those rows describe. See smooth.js for
+  // what the filter is for.
+  const planarField = blurField(field, mm(algorithmOptions.smoothing, DEFAULT_SMOOTHING_MM));
+
   const trackDots = { dotPitch: mm(dotPitch, 0.9), dotLength: mm(dotLength, 0.3) };
 
   // Line styles are millimetres on paper, like every other size here, so they
@@ -182,6 +209,8 @@ export function buildTerrainLayers({
           penColor: pen.color,
           penWidth: Number(pen.width),
           polylines,
+          // Stipple is meant to be short; the short-stroke filter skips it.
+          ...(groups[0].dots ? { dots: true } : {}),
         },
       ];
     }
@@ -236,7 +265,7 @@ export function buildTerrainLayers({
         continue;
       }
 
-      const groups = renderTerrain(field, algorithmId, options);
+      const groups = renderTerrain(definition.planar ? planarField : field, algorithmId, options);
       layers.push(
         ...layersFromGroups(algorithmId, groups, (group) => toMm(group.polylines))
       );
@@ -264,7 +293,7 @@ export function buildTerrainLayers({
     const groupsById = new Map();
 
     for (const algorithmId of planarIds) {
-      const groups = renderTerrain(field, algorithmId, optionsFor(algorithmId));
+      const groups = renderTerrain(planarField, algorithmId, optionsFor(algorithmId));
       groupsById.set(algorithmId, groups);
       for (const group of groups) {
         drapes.push({

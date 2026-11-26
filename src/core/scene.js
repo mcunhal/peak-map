@@ -22,6 +22,7 @@ import { dashAlong, sparsePattern } from './dash';
 import { createOcclusionBuffer } from './occlusion';
 import { createRowIterator, smoothPolyline } from './algorithms/ridgeline';
 import { regionFromBbox, regionRowScales } from '../dem/tileMath';
+import { sampleGrid } from './derived';
 
 export const TRACK_MODES = ['hidden', 'visible', 'dotted'];
 
@@ -78,14 +79,29 @@ export function projectFieldPolyline(
     // Ride the rendered surface rather than any elevation carried by the line.
     // For a GPX track the two disagree by metres, and a route that fails to
     // touch the ridge it crosses reads as a mistake.
-    const roundedY = Math.min(field.height - 1, Math.max(0, Math.round(y)));
-    const elevation = field.get(
-      Math.min(field.width - 1, Math.max(0, Math.round(x))),
-      roundedY
-    );
+    //
+    // Interpolated, not rounded. Rounding to the nearest sample made every
+    // draped line climb in steps of one sample's worth of relief, while the
+    // ridge rows beside it were smooth: on the review sheets that was the
+    // visible stair-stepping of draped contours against the ridge lines. A point
+    // on a whole sample still reads exactly that sample.
+    const cx = Math.min(field.width - 1, Math.max(0, x));
+    const cy = Math.min(field.height - 1, Math.max(0, y));
+    // Beside a hole (the coast, a missing tile) the interpolation has no
+    // neighbour to blend with; the nearest sample is then the right answer, as
+    // it was before.
+    let elevation = sampleGrid(field, cx, cy);
+    if (isNoData(elevation)) elevation = field.get(Math.round(cx), Math.round(cy));
     if (isNoData(elevation)) continue;
 
-    const lift = displacementPerMetre * (rowScale ? rowScale[roundedY] : 1);
+    let scale = 1;
+    if (rowScale) {
+      const r0 = Math.floor(cy);
+      const r1 = Math.min(field.height - 1, r0 + 1);
+      const t = cy - r0;
+      scale = rowScale[r0] * (1 - t) + rowScale[r1] * t;
+    }
+    const lift = displacementPerMetre * scale;
 
     projected.push({
       x,

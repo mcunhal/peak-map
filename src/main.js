@@ -15,6 +15,7 @@ import { parseGpx } from './gpx/parse';
 import { makeTrackFile, flattenForRequest } from './gpx/trackFiles';
 import { createPage } from './core/page';
 import { getAlgorithm } from './core/algorithms/index';
+import { createHorizonRegion } from './dem/horizonRegion';
 
 
 window.addEventListener('error', logError);
@@ -39,6 +40,7 @@ appState.listenToEvents = listenToEvents;
 appState.addGpxFiles = addGpxFiles;
 appState.removeTrackFile = removeTrackFile;
 appState.redrawPreview = redrawPreview;
+appState.updateWedge = updateWedge;
 
 function init() {
   updateSizes();
@@ -58,7 +60,11 @@ function init() {
 
   map.on('load', () => {
     appState.angle = map.getBearing();
+    ensureWedgeLayers();
+    updateWedge();
   });
+  // Follows the map live, so the view can be aimed before drawing it.
+  map.on('move', updateWedge);
 
   // Upstream disabled this. Rotation now changes what is drawn, so a phone needs
   // a way to reach it: two fingers to turn, two fingers dragged up or down to
@@ -119,6 +125,110 @@ function pageSettings() {
  * Zero when nothing lifts anything: a plan-view contour map has no displacement,
  * so the extra ground would be sampled and then thrown away.
  */
+function isHorizon() {
+  return appState.viewMode === 'horizon';
+}
+
+/** Camera settings as sent to the worker. */
+function cameraSettings() {
+  const center = map.getCenter();
+  return {
+    lng: center.lng,
+    lat: center.lat,
+    heading: map.getBearing(),
+    altitude: Number(appState.cameraAltitude),
+    fov: Number(appState.cameraFov),
+    pitch: Number(appState.cameraPitch),
+    maxDistance: Number(appState.cameraMaxDistanceKm) * 1000,
+    exaggeration: Number(appState.cameraExaggeration),
+    distantDetail: Number(appState.distantDetail),
+    skyline: !!appState.showSkyline,
+    depthBands: Number(appState.depthBands),
+    smoothing: Number(appState.horizonSmoothing),
+  };
+}
+
+/**
+ * The ground the horizon view covers, as a wedge ahead of the map centre.
+ * Computed here rather than read from a render, so it follows the map live.
+ */
+function wedgeGeometry() {
+  const cam = cameraSettings();
+  const { drawable } = createPage(pageSettings());
+  const aspect = drawable.width / drawable.height;
+  const region = createHorizonRegion({
+    lng: cam.lng,
+    lat: cam.lat,
+    heading: cam.heading,
+    fov: cam.fov,
+    pitch: cam.pitch,
+    altitude: cam.altitude,
+    aspect,
+    maxDistance: cam.maxDistance,
+    exaggeration: cam.exaggeration,
+  });
+  const ring = region.outline.map((p) => [p.lng, p.lat]);
+  ring.push(ring[0]);
+  const nearMid = [(ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2];
+  return {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } },
+      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[cam.lng, cam.lat], nearMid] } },
+    ],
+  };
+}
+
+const EMPTY_COLLECTION = { type: 'FeatureCollection', features: [] };
+
+function ensureWedgeLayers() {
+  if (!map || map.getSource('horizon-wedge')) return;
+  map.addSource('horizon-wedge', { type: 'geojson', data: EMPTY_COLLECTION });
+  map.addLayer({
+    id: 'horizon-wedge-line',
+    type: 'line',
+    source: 'horizon-wedge',
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': '#e0245e', 'line-width': 2, 'line-opacity': 0.9 },
+  });
+}
+
+function updateWedge() {
+  if (!map || !map.getSource('horizon-wedge')) return;
+  let data = EMPTY_COLLECTION;
+  if (isHorizon()) {
+    try {
+      data = wedgeGeometry();
+    } catch {
+      // Settings mid-edit (an empty field, say) are not worth an error.
+    }
+  }
+  map.getSource('horizon-wedge').setData(data);
+}
+
+/**
+ * The horizon view has no sheet frame on the map: the camera, not a screen
+ * rectangle, decides the ground. The preview is still placed over the largest
+ * rectangle of the paper's shape that fits the window, with no pitch clamping.
+ */
+function horizonSheet() {
+  const { drawable } = createPage(pageSettings());
+  const aspect = drawable.width / drawable.height;
+  let width = window.innerWidth;
+  let height = width / aspect;
+  if (height > window.innerHeight) {
+    height = window.innerHeight;
+    width = height * aspect;
+  }
+  return {
+    screenRect: { x: (window.innerWidth - width) / 2, y: (window.innerHeight - height) / 2, width, height },
+    corners: null,
+    overplot: 0,
+    pitch: 0,
+    clamped: false,
+  };
+}
+
 function overplotFraction() {
   const lifts =
     appState.drape ||
@@ -238,7 +348,11 @@ function buildRequest(corners, overplot) {
   // Files carry the styling; the worker takes a flat list and a pen per entry.
   const { tracks: trackList, pens: trackPens } = flattenForRequest(appState.trackFiles);
 
+  const minStroke = Number(appState.minStrokeLength) || 0;
+
   return {
+    view: isHorizon() ? 'horizon' : 'map',
+    camera: cameraSettings(),
     regionCorners: corners,
     // How much of that region is below the sheet, and gets cut off at the edge.
     overplot,
@@ -268,6 +382,12 @@ function buildRequest(corners, overplot) {
       angle: Number(appState.hatchAngle),
       spacing: Number(appState.hatchSpacing),
       toneLevels: Number(appState.hatchLevels),
+      toneStyle: appState.toneStyle,
+      hatchDirection: appState.hatchDirection,
+      dotSpacing: Number(appState.dotSpacing),
+      dotLength: Number(appState.dotLength),
+      toneThreshold: Number(appState.toneThreshold),
+      smoothing: Number(appState.terrainSmoothing),
     },
     tracks: trackList,
     trackMode: appState.trackMode,
@@ -284,11 +404,18 @@ function buildRequest(corners, overplot) {
       sort: appState.optimizeSort,
       reloop: appState.optimizeReloop,
       allowReverse: true,
+      minStrokeLength: minStroke,
+      shortStrokeAction: appState.shortStrokeAction,
+      shortJoinDistance:
+        appState.shortJoinDistance === '' || appState.shortJoinDistance === null
+          ? null
+          : Number(appState.shortJoinDistance),
     },
     machine: {
       drawSpeed: Number(appState.drawSpeed),
       travelSpeed: Number(appState.travelSpeed),
       penLiftTime: Number(appState.penLiftTime),
+      minStrokeLength: minStroke > 0 ? minStroke : 1,
     },
     background: appState.includeBackground ? appState.paperColor : null,
     weightMode: appState.weightMode,
@@ -331,7 +458,7 @@ function updateMap() {
 
   // Captured now, so the preview lands where the sheet was when it was framed
   // even if the map has moved on by the time the render finishes.
-  const sheet = currentSheet();
+  const sheet = isHorizon() ? horizonSheet() : currentSheet();
   const target = sheet.screenRect;
   appState.sheetPitch = Math.round(sheet.pitch);
   appState.sheetClamped = sheet.clamped;

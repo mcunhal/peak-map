@@ -21,6 +21,8 @@ import { writeSvg } from '../core/svgWriter';
 import { optimizeLayers, measurePlot, compareMetrics, vpypeRecipe } from '../core/optimize';
 import { compassForPage, compassCutout } from '../core/compass';
 import { clipToBounds, subtractPolygon } from '../core/clip';
+import { createHorizonRegion } from '../dem/horizonRegion';
+import { buildHorizonLayers, HORIZON_DEFAULTS } from '../core/horizon';
 
 let currentJob = 0;
 
@@ -44,6 +46,7 @@ self.onmessage = async (event) => {
 };
 
 async function render(request, progress, stillCurrent) {
+  if (request.view === 'horizon') return renderHorizon(request, progress, stillCurrent);
   const {
     bbox = null,
     regionCorners = null,
@@ -293,9 +296,10 @@ async function render(request, progress, stillCurrent) {
   if (!stillCurrent()) return null;
   progress('Optimizing plot path', 0.85);
 
-  const before = measurePlot(layers, machine);
+  const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
+  const before = measurePlot(layers, measure);
   const optimized = optimizeLayers(layers, optimizeSettings);
-  const after = measurePlot(optimized, machine);
+  const after = measurePlot(optimized, measure);
 
   progress('Writing SVG', 0.95);
   const svg = writeSvg({
@@ -325,5 +329,144 @@ async function render(request, progress, stillCurrent) {
     elevation: { min: range.minHeight, max: range.maxHeight },
     metrics: compareMetrics(before, after),
     vpype: vpypeRecipe(optimizeSettings),
+  };
+}
+
+/**
+ * The horizon view: the land from a low aircraft, looking out to the horizon.
+ *
+ * The camera stands over the centre of the map and looks along its bearing.
+ * The field is sampled in the camera's own terms, by direction and depth (see
+ * `dem/horizonRegion.js`), and drawn through screen buffers (`core/horizon.js`).
+ * There is no compass, because there is no north on a view like this, and no
+ * over-plot, because the ground runs off the bottom of the sheet by design.
+ */
+async function renderHorizon(request, progress, stillCurrent) {
+  const {
+    sourceId = 'terrarium',
+    detail = 900,
+    algorithms = null,
+    algorithm = 'ridgeline',
+    algorithmOptions = {},
+    tracks = [],
+    trackMode = 'dotted',
+    page: pageSettings = {},
+    pens = {},
+    optimize: optimizeSettings = {},
+    machine = {},
+    background = null,
+    lidarTiles = [],
+    camera: cameraSettings = {},
+  } = request;
+
+  const camera = { ...HORIZON_DEFAULTS, ...cameraSettings };
+  if (!Number.isFinite(camera.lng) || !Number.isFinite(camera.lat)) {
+    throw new Error('The horizon view needs a camera position');
+  }
+  const page = createPage(pageSettings);
+  const aspect = page.drawable.width / page.drawable.height;
+  const region = createHorizonRegion({
+    lng: camera.lng,
+    lat: camera.lat,
+    heading: camera.heading || 0,
+    fov: camera.fov,
+    pitch: camera.pitch,
+    altitude: camera.altitude,
+    aspect,
+    maxDistance: camera.maxDistance,
+    exaggeration: camera.exaggeration,
+  });
+  const { nearDistance, farDistance } = region.camera;
+
+  // Columns map straight onto the drawing's width. Rows are depth, and the far
+  // ranges need about as many as the near ground relative to their size, which
+  // log spacing gives; half again as many rows as columns keeps a distant ridge
+  // from stepping.
+  const fieldWidth = Math.round(detail);
+  const fieldHeight = Math.round(detail * 1.5);
+
+  const usingLidar = Array.isArray(lidarTiles) && lidarTiles.length > 0;
+  let field, zoom = null, tileCount = 0, missingTiles = 0, lidarCoverage = null;
+  if (usingLidar) {
+    progress('Decoding LiDAR tiles', 0);
+    const { fromArrayBuffer } = await import('geotiff');
+    const rasters = [];
+    for (let i = 0; i < lidarTiles.length; ++i) {
+      const bytes = lidarTiles[i] && lidarTiles[i].bytes ? lidarTiles[i].bytes : lidarTiles[i];
+      try {
+        rasters.push(await readGeoTiff(bytes, { fromArrayBuffer }));
+      } catch (err) {
+        missingTiles += 1;
+      }
+      if (!stillCurrent()) return null;
+    }
+    const built = buildHeightFieldFromRasters({ region, rasters, fieldWidth, fieldHeight });
+    field = built.field;
+    tileCount = built.tilesUsed;
+    lidarCoverage = built.coverage;
+  } else {
+    const source = getDemSource(sourceId);
+    if (!source) throw new Error(unavailableReason(sourceId));
+    progress('Downloading elevation tiles', 0);
+    ({ field, zoom, tileCount, missingTiles } = await buildHeightField({
+      source,
+      region,
+      fieldWidth,
+      fieldHeight,
+      // A low view's ground is tens of kilometres across; the default budget
+      // would give the far ranges pixels a kilometre wide.
+      tileBudget: 128,
+      interpolation: 'bilinear',
+      loadTile: loadTilePixels,
+      onProgress: ({ loaded, total, message }) => progress(message, total ? (loaded / total) * 0.5 : 0),
+    }));
+  }
+  if (!stillCurrent()) return null;
+
+  const range = computeRange(field);
+  progress('Drawing the view', 0.55);
+  let { layers } = buildHorizonLayers({
+    field,
+    region,
+    page,
+    algorithmIds: algorithms && algorithms.length ? algorithms : [algorithm],
+    algorithmOptions,
+    camera,
+    pens,
+    tracks,
+    trackMode,
+  });
+  layers = layers.filter((layer) => layer.polylines.length > 0);
+  if (!stillCurrent()) return null;
+
+  progress('Optimizing plot path', 0.85);
+  const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
+  const before = measurePlot(layers, measure);
+  const optimized = optimizeLayers(layers, optimizeSettings);
+  const after = measurePlot(optimized, measure);
+
+  progress('Writing SVG', 0.95);
+  const svg = writeSvg({
+    page,
+    layers: optimized,
+    title: request.title || 'peak map',
+    background,
+    attribution: usingLidar ? LIDAR_ATTRIBUTION.text : null,
+  });
+
+  return {
+    svg,
+    page,
+    layers: optimized,
+    zoom,
+    tileCount,
+    missingTiles,
+    lidarCoverage,
+    fieldSize: [fieldWidth, fieldHeight],
+    elevation: { min: range.minHeight, max: range.maxHeight },
+    metrics: compareMetrics(before, after),
+    vpype: vpypeRecipe(optimizeSettings),
+    // For the map: the ground the view covers, to draw as a wedge.
+    horizon: { outline: region.outline, nearDistance, farDistance },
   };
 }
