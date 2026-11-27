@@ -73,3 +73,38 @@ describe('ground-computed algorithms in the camera view', () => {
     });
   }
 });
+
+/**
+ * The weighted algorithms draw two or three groups, the heavier ones with more
+ * ink. The camera view once poured them all into one layer, so "Heavier lines
+ * by" and the light on the Lehmann hachures were controls that did nothing.
+ */
+describe('weighted ground-computed algorithms in the camera view', () => {
+  const { field, region, page, camera } = scene();
+  const draw = (id, extra = {}) =>
+    buildHorizonLayers({
+      field, region, page, algorithmIds: [id], camera, pens: {}, tracks: [],
+      algorithmOptions: { riverCatchment: 0.3, ...extra.options }, ...extra.args,
+    }).layers.filter((l) => l.id !== 'skyline');
+
+  it('draws shadowed hachures with more passes than lit ones', () => {
+    const layers = draw('hachures-lehmann');
+    expect(layers.map((l) => l.id)).toEqual(['hachures-light', 'hachures-shadow']);
+    expect(layers[1].passes).toBeGreaterThan(layers[0].passes);
+  });
+
+  it('follows the light', () => {
+    const ink = (azimuth) => draw('hachures-lehmann', { options: { azimuth } })[1].polylines.length;
+    expect(ink(45)).not.toBe(ink(225));
+  });
+
+  it('takes a wider pen for major rivers when asked', () => {
+    const layers = draw('drainage', { args: { weightMode: 'pen' } });
+    const width = (id) => layers.find((l) => l.id === id).penWidth;
+    expect(width('rivers-major')).toBeGreaterThan(width('rivers'));
+  });
+
+  it('keeps one layer, named for the algorithm, where there is one group', () => {
+    expect(draw('hachures').map((l) => l.id)).toEqual(['hachures']);
+  });
+});

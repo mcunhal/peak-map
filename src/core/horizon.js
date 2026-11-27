@@ -741,11 +741,23 @@ export function buildHorizonLayers({
     }
     if (sized.separation) sized.stepSize = Math.max(0.25, sized.separation / 8);
     const groups = renderTerrain(lit, id, { ...options, ...sized, groundCellSize: groundCells() });
-    const visible = [];
+    // One layer per group, as the map view makes them: a weighted algorithm's
+    // heavier group keeps its extra passes or wider pen. Poured into one layer
+    // they all drew alike, and the weight and light controls did nothing.
+    const pen = penFor(id);
     for (const group of groups) {
+      const visible = [];
       for (const line of group.polylines) visible.push(...seenRuns(line, field, buffers, region));
+      if (groups.length === 1) {
+        pushBanded(id, visible, group.dots ? { dots: true } : {});
+        continue;
+      }
+      toBands(visible).forEach((polylines, b) => {
+        if (!polylines.length) return;
+        const name = bandName(group.name, b);
+        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(pen, group.weight), polylines });
+      });
     }
-    pushBanded(id, visible);
   }
 
   if (view.skyline) {

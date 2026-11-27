@@ -159,7 +159,7 @@
           </div>
         </div>
 
-        <div class='row' v-if='drawsRows'>
+        <div class='row' v-if='showsLineCount'>
           <div class='col'>Line count<param-info k='lineDensity'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='10' max='200' step='1' v-model='lineDensity'>
@@ -772,11 +772,11 @@ export default {
       this.$watch('textItems', () => { if (this.shouldDraw) this.scheduleRender(); }, { deep: true })
     );
     // Display-only, so repaint from the last render rather than making a new one.
-    // The aiming wedge on the map follows the camera settings immediately; it
+    // The sheet outline on the map follows the camera settings immediately; it
     // is cheap, so it is not debounced like a render.
     ['lookDown', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraExaggeration',
      'paper', 'orientation', 'margin'].forEach((key) => {
-      this.unwatch.push(this.$watch(key, () => appState.updateWedge && appState.updateWedge()));
+      this.unwatch.push(this.$watch(key, () => appState.updateFootprint && appState.updateFootprint()));
     });
     // The map leans to preview the look-down angle.
     this.unwatch.push(
@@ -863,6 +863,14 @@ export default {
     /** Whether anything on the sheet is drawn as displaced scanlines. */
     drawsRows() {
       return this.selectedAlgorithms.includes('ridgeline');
+    },
+    /**
+     * The camera view hatches with lines between the depth lines, so their
+     * count sets the shading too, whether or not the ridge lines are drawn.
+     */
+    showsLineCount() {
+      return this.drawsRows || (this.isHorizon && this.toneStyle === 'hatch' &&
+        this.selectedAlgorithms.includes('hillshade-hatching'));
     },
     /**
      * Whether a relief is being built at all.

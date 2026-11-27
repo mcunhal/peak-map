@@ -105,6 +105,69 @@ export function cameraForTarget({ lng, lat, heading = 0, lookDown, altitude, fra
 }
 
 /**
+ * The ground that lands on the sheet, for drawing on the map.
+ *
+ * Not the region's `outline`, which is the ground *sampled*: that is padded
+ * above, below and to the sides so that relief never runs off the field, by
+ * enough that drawn on the map it said nothing about the plot.
+ *
+ * A camera sees a rectangle of paper as a quadrilateral of level ground, so
+ * this is the four corners of the sheet cast onto level ground at the height of
+ * the aim point. Hills reach a little outside it, and a map-view Relief height
+ * still carried by the view moves them up the page. Where the top of the sheet
+ * is sky, or past `maxDistance`, the far edge stops there and says so.
+ *
+ * @param {object} view - a `cameraForTarget` camera, plus `aspect` and `maxDistance`
+ * @returns {{ring, aim, farClipped, nearDistance, farDistance}} `ring` is
+ *   near-left, near-right, far-right, far-left; distances are metres ahead of
+ *   the camera's foot, negative behind it
+ */
+export function sheetFootprint({
+  lng,
+  lat,
+  heading = 0,
+  fov = 60,
+  pitch = 0,
+  altitude = 300,
+  aspect = 1.5,
+  maxDistance = 40000,
+  targetAhead = 0,
+}) {
+  const theta = Math.min(MAX_PITCH, Math.max(0, pitch)) * DEG;
+  const sin = Math.sin(theta);
+  const cos = Math.cos(theta);
+  const halfTan = Math.tan((fov * DEG) / 2);
+  const halfTall = halfTan / aspect;
+
+  const nearDistance = (altitude * (cos - halfTall * sin)) / (sin + halfTall * cos);
+  const down = sin - halfTall * cos;
+  const top = down > 0 ? (altitude * (cos + halfTall * sin)) / down : Infinity;
+  const farDistance = Math.min(top, maxDistance);
+
+  const h = heading * DEG;
+  const metresPerLng = METRES_PER_DEGREE_LNG * Math.cos(lat * DEG);
+  const at = (ahead, across) => ({
+    lng: lng + (Math.sin(h) * ahead + Math.cos(h) * across) / metresPerLng,
+    lat: lat + (Math.cos(h) * ahead - Math.sin(h) * across) / METRES_PER_DEGREE_LAT,
+  });
+  // Half the sheet's width on the ground, `ahead` metres out.
+  const half = (ahead) => halfTan * (ahead * cos + altitude * sin);
+
+  return {
+    ring: [
+      at(nearDistance, -half(nearDistance)),
+      at(nearDistance, half(nearDistance)),
+      at(farDistance, half(farDistance)),
+      at(farDistance, -half(farDistance)),
+    ],
+    aim: at(targetAhead || 0, 0),
+    farClipped: top > maxDistance,
+    nearDistance,
+    farDistance,
+  };
+}
+
+/**
  * How much of the map view's Relief height a tilted view keeps.
  *
  * Relief height is a drawing convention — heights pushed up the page — and a

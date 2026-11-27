@@ -52,8 +52,11 @@ vpype, or anything else that reads SVG.
 ## Using it
 
 Open the site, pan and zoom to the region you want, and press **Draw this
-region**. The white rectangle is your sheet: what it covers is exactly what gets
-drawn. **Customize…** opens everything else.
+region**. The pink outline on the map is your sheet: what it covers is what gets
+drawn, and its heavy side is the bottom of the paper. Tilted, it is the ground
+the camera puts on the sheet, taken as level at the centre point (hills reach a
+little outside it); a dashed far side means the sheet reaches past the Max
+distance. **Customize…** opens everything else.
 
 On a phone, two fingers turn the map and two fingers dragged up or down tilt it.
 

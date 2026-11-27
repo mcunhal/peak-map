@@ -16,7 +16,7 @@ import { parseGpx } from './gpx/parse';
 import { makeTrackFile, flattenForRequest } from './gpx/trackFiles';
 import { createPage } from './core/page';
 import { getAlgorithm } from './core/algorithms/index';
-import { createHorizonRegion, cameraForTarget, liftWeight, MAX_PITCH } from './dem/horizonRegion';
+import { sheetFootprint, cameraForTarget, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { writeSvg } from './core/svgWriter';
 
 
@@ -42,7 +42,7 @@ appState.listenToEvents = listenToEvents;
 appState.addGpxFiles = addGpxFiles;
 appState.removeTrackFile = removeTrackFile;
 appState.redrawPreview = redrawPreview;
-appState.updateWedge = updateWedge;
+appState.updateFootprint = updateFootprint;
 appState.syncPitchToLookDown = syncPitchToLookDown;
 appState.cameraPreview = cameraPreview;
 appState.testSheetSvg = testSheetSvg;
@@ -69,11 +69,11 @@ function init() {
 
   map.on('load', () => {
     appState.angle = map.getBearing();
-    ensureWedgeLayers();
-    updateWedge();
+    ensureFootprintLayers();
+    updateFootprint();
   });
   // Follows the map live, so the view can be aimed before drawing it.
-  map.on('move', updateWedge);
+  map.on('move', updateFootprint);
   // Tilting the map is tilting the camera: one view, one angle.
   map.on('pitchend', syncLookDownToPitch);
   map.once('load', syncPitchToLookDown);
@@ -265,69 +265,85 @@ async function testSheetSvg({ color, penWidth } = {}) {
 }
 
 /**
- * The ground the horizon view covers, as a wedge ahead of the map centre.
- * Computed here rather than read from a render, so it follows the map live.
+ * The ground that will land on the sheet, drawn on the map.
+ *
+ * Straight down it is the sheet's screen rectangle. Tilted, it is the sheet
+ * cast onto level ground at the aim point (`sheetFootprint`), which follows
+ * the map live. The near edge — the bottom of the paper — is heavier, and a far
+ * edge that is only the Max distance, with sky or more ground above it on the
+ * sheet, is dashed.
  */
-function wedgeGeometry() {
-  const cam = cameraSettings();
-  const { drawable } = createPage(pageSettings());
-  const aspect = drawable.width / drawable.height;
-  const region = createHorizonRegion({
-    lng: cam.lng,
-    lat: cam.lat,
-    heading: cam.heading,
-    fov: cam.fov,
-    pitch: cam.pitch,
-    altitude: cam.altitude,
-    aspect,
-    maxDistance: cam.maxDistance,
-    exaggeration: cam.exaggeration,
-    targetAhead: cam.targetAhead,
+function footprintGeometry() {
+  let ring;
+  let farClipped = false;
+  let aim = map.getCenter();
+  if (isHorizon()) {
+    const cam = cameraSettings();
+    const { drawable } = createPage(pageSettings());
+    ({ ring, farClipped, aim } = sheetFootprint({ ...cam, aspect: drawable.width / drawable.height }));
+  } else {
+    const { x, y, width, height } = horizonSheet().screenRect;
+    ring = [[x, y + height], [x + width, y + height], [x + width, y], [x, y]].map((p) => map.unproject(p));
+  }
+  const [nearLeft, nearRight, farRight, farLeft] = ring.map((p) => [p.lng, p.lat]);
+  const line = (kind, coordinates) => ({
+    type: 'Feature', properties: { kind }, geometry: { type: 'LineString', coordinates },
   });
-  const ring = region.outline.map((p) => [p.lng, p.lat]);
-  ring.push(ring[0]);
-  const center = map.getCenter();
   return {
     type: 'FeatureCollection',
     features: [
-      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } },
-      // From the point under the camera to the point it is aimed at.
-      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[cam.lng, cam.lat], [center.lng, center.lat]] } },
+      line('near', [nearLeft, nearRight]),
+      line('side', [nearRight, farRight]),
+      line('side', [farLeft, nearLeft]),
+      line(farClipped ? 'limit' : 'side', [farRight, farLeft]),
+      { type: 'Feature', properties: { kind: 'aim' }, geometry: { type: 'Point', coordinates: [aim.lng, aim.lat] } },
     ],
   };
 }
 
 const EMPTY_COLLECTION = { type: 'FeatureCollection', features: [] };
+const FOOTPRINT_COLOR = '#e0245e';
 
-function ensureWedgeLayers() {
-  if (!map || map.getSource('horizon-wedge')) return;
-  map.addSource('horizon-wedge', { type: 'geojson', data: EMPTY_COLLECTION });
-  map.addLayer({
-    id: 'horizon-wedge-line',
+function ensureFootprintLayers() {
+  if (!map || map.getSource('sheet-footprint')) return;
+  map.addSource('sheet-footprint', { type: 'geojson', data: EMPTY_COLLECTION });
+  const lineLayer = (id, kind, paint) => map.addLayer({
+    id,
     type: 'line',
-    source: 'horizon-wedge',
-    layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': '#e0245e', 'line-width': 2, 'line-opacity': 0.9 },
+    source: 'sheet-footprint',
+    filter: ['==', ['get', 'kind'], kind],
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint: { 'line-color': FOOTPRINT_COLOR, 'line-opacity': 0.9, ...paint },
+  });
+  lineLayer('sheet-footprint-sides', 'side', { 'line-width': 2 });
+  lineLayer('sheet-footprint-near', 'near', { 'line-width': 5 });
+  lineLayer('sheet-footprint-limit', 'limit', { 'line-width': 2, 'line-dasharray': [3, 3] });
+  map.addLayer({
+    id: 'sheet-footprint-aim',
+    type: 'circle',
+    source: 'sheet-footprint',
+    filter: ['==', ['get', 'kind'], 'aim'],
+    paint: {
+      'circle-radius': 4, 'circle-color': '#ffffff',
+      'circle-stroke-color': FOOTPRINT_COLOR, 'circle-stroke-width': 2,
+    },
   });
 }
 
-function updateWedge() {
+function updateFootprint() {
   appState.cameraInfo = cameraPreview();
-  if (!map || !map.getSource('horizon-wedge')) return;
+  if (!map || !map.getSource('sheet-footprint')) return;
   let data = EMPTY_COLLECTION;
-  if (isHorizon()) {
-    try {
-      data = wedgeGeometry();
-    } catch {
-      // Settings mid-edit (an empty field, say) are not worth an error.
-    }
+  try {
+    data = footprintGeometry();
+  } catch {
+    // Settings mid-edit (an empty field, say) are not worth an error.
   }
-  map.getSource('horizon-wedge').setData(data);
+  map.getSource('sheet-footprint').setData(data);
 }
 
 /**
- * The horizon view has no sheet frame on the map: the camera, not a screen
- * rectangle, decides the ground. The preview is still placed over the largest
+ * Tilted, the camera and not a screen rectangle decides the ground. The preview is still placed over the largest
  * rectangle of the paper's shape that fits the window, with no pitch clamping.
  */
 function horizonSheet() {

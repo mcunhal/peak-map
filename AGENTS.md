@@ -44,6 +44,11 @@ derived from the two (`cameraForTarget`, clamped 1.5–120°; the panel warns wh
 it clamps). The MapLibre pitch is the same angle, `90 - lookDown`, synced both
 ways and capped at 85. The camera view runs its own pipeline:
 
+The outline on the map is `sheetFootprint`: the sheet cast onto level ground at
+the aim point. Do not draw the region's `outline` there: it is the ground
+*sampled*, padded for relief, and at 20° from 8 km it started 3.7 km too close
+at half the width. `sheetFootprint.test.js` holds it against the rasteriser.
+
 ```
 camera (map centre, map bearing) ──▶ horizonRegion (pivot lines; rows = log distance from the pivot)
         ──▶ HeightField ──▶ smoothByDistance ──▶ rasteriseHorizon (z-buffer: FX FY Z D ZC)
