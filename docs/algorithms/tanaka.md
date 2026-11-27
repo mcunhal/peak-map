@@ -24,17 +24,19 @@ which elevations get contoured; see that page for those two.
 | Parameter | Default | Exposed in the UI as |
 |---|---|---|
 | `count` | `25` | "Contours, if auto" (see [Contour lines](contours.md#count)) |
-| [`azimuth`](#azimuth) | `315` | Sun azimuth |
+| [`azimuth`](#azimuth) | `315` | Light |
 | [`classes`](#classes) | `3` | Weight classes |
 | [`useHillshade`](#usehillshade) | `true` | *not exposed — see below* |
 | `zFactor` | `3` | *shared constant — see [Shared concepts](README.md#shared-concepts)* |
 
 ### `azimuth`
 
-The light's direction, in degrees clockwise from north — the same convention
-a compass rose uses, and the same azimuth [hillshade hatching](hillshade-hatching.md)
-takes, since the two share one sun. Rotating it rotates which side of every
-contour reads as lit and which reads as shaded.
+The light's direction, in degrees clockwise from the top of the sheet (north,
+on a north-up map seen from above): the same azimuth the
+[shading](hillshade-hatching.md#azimuth) takes, since the two share one sun.
+The app works it out from the **Light** setting, which follows the view by
+default. Rotating it rotates which side of every contour reads as lit and
+which reads as shaded.
 
 ![azimuth swept through 0°, 90°, 180° and 315°](assets/tanaka-azimuth.svg)
 

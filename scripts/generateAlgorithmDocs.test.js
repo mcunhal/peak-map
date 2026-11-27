@@ -142,7 +142,7 @@ it.skipIf(!enabled)(
       panel(`heightScale = ${v}${v === 60 ? ' (default)' : ''}`, run('ridgeline', { heightScale: v }))
     ));
     write('ridgeline-smoothSteps', [0, 2, 5, 10].map((v) =>
-      panel(`smoothSteps = ${v}${v === 2 ? ' (default)' : ''}`, run('ridgeline', { smoothSteps: v, rowCount: 90 }))
+      panel(`smoothSteps = ${v}${v === 0 ? ' (default)' : ''}`, run('ridgeline', { smoothSteps: v, rowCount: 90 }))
     ));
     // A dedicated field for this one: a narrow, prominent foothill directly
     // in front of a taller, broader peak on the same column. Occlusion in
@@ -224,18 +224,86 @@ it.skipIf(!enabled)(
       panel(`gap = ${v}${v === 2.5 ? ' (default)' : ''}`, run('hachures', { gap: v }))
     ));
 
-    // --- Hillshade hatching -----------------------------------------------
-    write('hillshade-hatching-angle', [0, 45, 90, 135].map((v) =>
-      panel(`angle = ${v}°${v === 45 ? ' (default)' : ''}`, run('hillshade-hatching', { angle: v }))
-    ));
+    // --- Shading (registry id hillshade-hatching) ---------------------------
+    // The style first, since the other sweeps depend on it: the angle and the
+    // tonal levels only apply to ruled hatching at a fixed angle.
+    write('hillshade-hatching-style', [
+      ['along contours (default)', { hatchDirection: 'contour' }],
+      ['down the slope', { hatchDirection: 'fall' }],
+      ['fixed angle', { hatchDirection: 'angle' }],
+      ['dots', { toneStyle: 'dots' }],
+    ].map(([label, o]) => panel(label, run('hillshade-hatching', o))));
     write('hillshade-hatching-spacing', [1, 2, 4, 7].map((v) =>
       panel(`spacing = ${v}${v === 2 ? ' (default)' : ''}`, run('hillshade-hatching', { spacing: v }))
     ));
+    write('hillshade-hatching-toneThreshold', [0, 0.06, 0.2, 0.4].map((v) =>
+      panel(`toneThreshold = ${v}${v === 0.06 ? ' (default)' : ''}`, run('hillshade-hatching', { toneThreshold: v }))
+    ));
+    write('hillshade-hatching-angle', [0, 45, 90, 135].map((v) =>
+      panel(`angle = ${v}°${v === 45 ? ' (default)' : ''}`, run('hillshade-hatching', { hatchDirection: 'angle', angle: v }))
+    ));
     write('hillshade-hatching-toneLevels', [1, 2, 4, 8].map((v) =>
-      panel(`toneLevels = ${v}${v === 4 ? ' (default)' : ''}`, run('hillshade-hatching', { toneLevels: v }))
+      panel(`toneLevels = ${v}${v === 4 ? ' (default)' : ''}`, run('hillshade-hatching', { hatchDirection: 'angle', toneLevels: v }))
     ));
     write('hillshade-hatching-azimuth', [0, 90, 180, 315].map((v) =>
       panel(`azimuth = ${v}°${v === 315 ? ' (default)' : ''}`, run('hillshade-hatching', { azimuth: v }))
+    ));
+
+    // --- Banded hachures (Lehmann) and rivers --------------------------------
+    // Both measure slopes in degrees and catchments in ground area, so they
+    // need to know what a sample covers. 30 m makes the synthetic peaks real
+    // hills (about 18° on their steepest flanks); the app passes the true size.
+    const ground = { groundCellSize: 30 };
+    write('hachures-lehmann-spacing', [2, 3, 5, 8].map((v) =>
+      panel(`hachureSpacing = ${v}`, run('hachures-lehmann', { ...ground, hachureSpacing: v }))
+    ));
+    write('hachures-lehmann-bandInterval', [null, 20, 40, 80].map((v) =>
+      panel(`bandInterval = ${v === null ? 'auto (default)' : v + ' m'}`, run('hachures-lehmann', { ...ground, hachureSpacing: 3, bandInterval: v }))
+    ));
+    // Rivers need valleys to gather in, and two smooth peaks have none: water
+    // runs off them in parallel, and every line of it reaches any small
+    // catchment. So the river sweeps get their own field, falling towards the
+    // bottom edge, cut by main valleys with smaller side valleys feeding them,
+    // and with a pond held in a basin on one of the main valley floors.
+    const valleys = (() => {
+      const data = new Float32Array(FIELD_W * FIELD_H);
+      for (let y = 0; y < FIELD_H; ++y) {
+        for (let x = 0; x < FIELD_W; ++x) {
+          const fall = 500 * (1 - y / FIELD_H);
+          const main = 90 * Math.abs(Math.sin((x + 8 * Math.sin(y / 23)) / 16));
+          const side = 22 * Math.abs(Math.sin((x - 0.7 * y) / 5.5)) * (1 - y / FIELD_H);
+          data[y * FIELD_W + x] = fall + main + side;
+        }
+      }
+      return createHeightField({ width: FIELD_W, height: FIELD_H, data });
+    })();
+    const withPond = (() => {
+      const pond = createHeightField({ width: FIELD_W, height: FIELD_H, data: new Float32Array(valleys.data) });
+      // The valley floor nearest the middle, about half way down.
+      const cy = Math.round(0.5 * FIELD_H);
+      let cx = Math.round(0.5 * FIELD_W);
+      for (let x = cx - 30; x <= cx + 30; ++x) if (pond.get(x, cy) < pond.get(cx, cy)) cx = x;
+      const r = 9;
+      // Level it at the lowest point of its rim, so it is a basin full to the brim.
+      let level = Infinity;
+      for (let a = 0; a < 360; a += 2) {
+        level = Math.min(level, pond.get(Math.round(cx + r * Math.cos((a * Math.PI) / 180)), Math.round(cy + r * Math.sin((a * Math.PI) / 180))));
+      }
+      for (let y = cy - r; y <= cy + r; ++y) {
+        for (let x = cx - r; x <= cx + r; ++x) {
+          if ((x - cx) ** 2 + (y - cy) ** 2 < r * r) pond.data[y * FIELD_W + x] = Math.min(pond.data[y * FIELD_W + x], level);
+        }
+      }
+      return pond;
+    })();
+    write('drainage-riverCatchment', [0.1, 0.5, 2, 8].map((v) =>
+      panel(`riverCatchment = ${v}%${v === 0.1 ? ' (default)' : ''}`, renderTerrain(valleys, 'drainage', { ...ground, riverCatchment: v }))
+    ));
+    write('drainage-majorFactor', [3, 15, 60].map((v) =>
+      panel(`majorFactor = ${v}${v === 15 ? ' (default)' : ''}`, renderTerrain(valleys, 'drainage', { ...ground, riverCatchment: 0.5, majorFactor: v }))
+    ));
+    write('drainage-lakes', [false, true].map((v) =>
+      panel(`lakes = ${v}${v ? ' (default)' : ''}`, renderTerrain(withPond, 'drainage', { ...ground, riverCatchment: 0.5, lakes: v }))
     ));
 
     // --- Shared: ocean level, illustrated once in the index ----------------

@@ -8,7 +8,7 @@ paper and ready for a pen plotter.
 
 A fork of [anvaka/peak-map](https://github.com/anvaka/peak-map), whose hidden-line
 ridgeline renderer is still at the heart of it. Everything else has been rebuilt
-around plotting: real millimetres, eight algorithms, GPX routes on their own pens,
+around plotting: real millimetres, ten algorithms, GPX routes on their own pens,
 and a plot-path optimizer.
 
 No API key is needed. Elevation comes from
@@ -23,16 +23,25 @@ Frame a region on the map, choose an algorithm, pick a paper size, and export
 **layered SVG in millimetres** — one layer per pen, ready for Inkscape, AxiDraw,
 vpype, or anything else that reads SVG.
 
-- **Eight ways to draw terrain**, from Joy Division ridge lines to contours,
-  streamlines and nineteenth-century hachures.
+- **Ten ways to draw terrain**, from Joy Division ridge lines to contours,
+  streamlines, engraved-map hachures, tone shading, and rivers and lakes found
+  from the elevation itself.
+- **Four ready-made looks** to start from: Engraving 3D, Topographic 3D, Swiss
+  and Stipple accent.
 - **Combine them on one sheet**, each in its own pen and its own SVG layer, and
   optionally draped over the relief with hidden-line removal.
 - **GPX routes** as separate pen layers, riding the terrain surface and going
   dotted where they pass behind a ridge.
 - **A plot-path optimizer** that typically cuts pen-up travel by over 90%, with
   before-and-after numbers and an estimated plot time.
-- **Rotate and tilt** the map; the drawing follows, including a true perspective
-  view when tilted.
+- **One camera**, from straight down to low over the hills with the skyline on
+  the sheet: the map's zoom frames the sheet, the camera altitude sets how
+  strong the perspective is, and the light follows the view.
+- **Lettering plotted as strokes**, in single-line Hershey fonts, on paper
+  cleared of terrain.
+- **Plotted in pen order**, light pens first, with a pen-by-pen plan and time
+  estimate in the file, and a printable A4 test sheet that calibrates the
+  estimate to your own plotter.
 - **A compass rose** drawn as strokes, which foreshortens with the sheet, and
   sits on paper cleared of terrain so it stays readable.
 - **Portuguese LiDAR** at 50 cm and 2 m for close-ups, sixteen to sixty times
@@ -47,6 +56,44 @@ region**. The white rectangle is your sheet: what it covers is exactly what gets
 drawn. **Customize…** opens everything else.
 
 On a phone, two fingers turn the map and two fingers dragged up or down tilt it.
+
+Every setting has an **(i)** beside it that explains what it does, in the
+panel at the foot of the settings.
+
+### Presets
+
+**Start from** sets up a whole look in one step: which algorithms, a pen for
+each, and the view. Change anything afterwards; the region, paper and text
+are left as they are.
+
+| Preset | Pens | View |
+|---|---|---|
+| **Engraving 3D** | 0.3 grey shading, 0.4 black ridge lines, 1.0 black skyline | 20° down, low enough for sky above the hills |
+| **Topographic 3D** | 0.3 grey shading, 0.4 brown contours with heavier index contours | 50° down |
+| **Swiss (flat)** | 0.3 grey shading, 0.4 blue rivers and lakes, 0.4 brown contours | straight down |
+| **Stipple accent** | 0.4 grey dots, 0.4 blue rivers, 0.4 black contours | straight down; slow, every dot is a pen lift |
+
+The tilted presets name a lens rather than an altitude, and the altitude
+that gives that lens over the ground you have framed is worked out when you
+pick them. Every preset joins or drops strokes shorter than 1 mm, which would
+otherwise print as blots.
+
+### The view
+
+**Look down** is the angle below level, from 90 (straight down, a map) to 1
+(level, the horizon across the sheet). The map tilts with it. Below 90 the
+sheet is drawn through a real camera aimed at the map centre:
+
+- the map's **zoom** sets the framing, how much ground the sheet spans at the
+  map centre;
+- **Camera altitude** sets only how strong the perspective is: low and close
+  through a wide lens, or high and far through a long one. The lens is worked
+  out from the two, and the panel says when it hits its limits;
+- **Exaggeration**, **Max distance**, **Distant detail**, **Depth bands** and
+  **Skyline** shape what the camera sees.
+
+The two halves meet without a seam: the relief lift of the flat map fades out
+as the real perspective takes over, from full at 90° to none at 30°.
 
 ### Terrain
 
@@ -67,14 +114,25 @@ On a phone, two fingers turn the map and two fingers dragged up or down tilt it.
 | [Streamlines](docs/algorithms/streamlines.md) | Evenly spaced strokes running downhill. Reads as drainage and spurs. |
 | [Streamlines along the hillside](docs/algorithms/streamlines-contour.md) | The same spacing, following the contour direction instead. |
 | [Hachures](docs/algorithms/hachures.md) | Short downslope strokes, longer and denser where steeper, blank where level. |
-| [Hillshade hatching](docs/algorithms/hillshade-hatching.md) | Parallel rules whose density follows a computed hillshade. Renders tone. |
+| [Hachures, banded (Lehmann)](docs/algorithms/hachures-lehmann.md) | Engraved-map hachures: rows of strokes between auxiliary contours, short on steep ground, long on gentle. |
+| [Hillshade hatching](docs/algorithms/hillshade-hatching.md) | Ink only where the ground is in shadow: rules or dots whose density follows the tone. |
+| [Rivers and lakes](docs/algorithms/drainage.md) | The drainage network, found by letting water run downhill, with level water outlined as lakes. |
 
 Every parameter of every algorithm, illustrated: **[docs/algorithms](docs/algorithms/README.md)**.
 
 Ridge lines are the fastest and the most forgiving. Contours are the most
-plotter-native: closed loops, no overdraw. Hachures and hillshade hatching are the
-two that render *tone*; streamlines deliberately keep an even density, so they show
-direction rather than height.
+plotter-native: closed loops, no overdraw. The two kinds of hachures and the
+shading are the ones that render *tone*; streamlines deliberately keep an even
+density, so they show direction rather than height.
+
+### Light
+
+The shading, Tanaka contours and banded hachures share one light. By default
+it **follows the view**: from the top left of the sheet looking straight down,
+as printed relief maps are lit, swinging round behind your left shoulder as
+the view tilts, so the faces you are looking at are the lit ones. Untick it to
+fix the sun at a **compass bearing** instead, which stays on the same slopes
+however the map is turned.
 
 ### Paper
 
@@ -100,6 +158,14 @@ visible**, or draw it **as dots** — the cartographic convention for an occlude
 line. Dots are real geometry at a pitch you set, never `stroke-dasharray`, which
 plotter toolchains handle inconsistently.
 
+### Text
+
+**Add title** and **add text** put lettering on the sheet, drawn as strokes in
+single-line Hershey fonts (sans, serif, script), so it plots as cleanly as the
+terrain. Each item has its own size (the height of a capital, in mm), place
+on the sheet, nudge, rotation and pen. **Clear** removes the drawing under it,
+padded so a block of text reads as one.
+
 ### Plot optimization
 
 Five passes, in the order vpype recommends:
@@ -122,8 +188,8 @@ further than this app does.
 
 ### Heavier lines
 
-Algorithms that vary line weight (Tanaka, contours by level) can express it two
-ways, and they are not equivalent:
+Algorithms that vary line weight (Tanaka, contours by level, banded hachures,
+rivers) can express it two ways, and they are not equivalent:
 
 - **Drawing them again** — one pen, heavier lines get extra passes. Costs plotting
   time. This is the default, because a sheet that plots unattended with one pen is
@@ -133,6 +199,20 @@ ways, and they are not equivalent:
 
 On one A3 sheet of Tanaka contours: passes gave 77.5 m drawn in 64 minutes,
 pen widths gave 31.8 m in 51 minutes, with identical pen lifts.
+
+### Pen and paper
+
+The time estimate is only as good as the plotter numbers behind it, and how
+fine a line comes out clean depends on the pen and the paper. **Download A4
+test sheet** gives a sheet of spacing ladders, dot grids, short strokes,
+repeated passes and circles, plus three timing blocks: one mostly drawing,
+one mostly travel, one mostly pen lifts. Plot it, time the three blocks, and
+**fit** solves your plotter's draw speed, travel speed and pen-lift time from
+them. **Profiles** keep the results per pen and paper, in this browser.
+
+**Short strokes** sets the shortest stroke worth plotting and what to do with
+shorter ones (join them to a neighbour, drop them, or lengthen them). The
+panel warns when more than 5% of strokes are under that length.
 
 ---
 
@@ -146,6 +226,11 @@ By default they are stacked flat, each in plan view. **Drape onto the relief**
 changes that: the flat drawings are lifted onto the same displaced surface the
 ridge lines are drawn on, and cut where the ground hides them, so a contour wraps
 over the near face of a ridge and stops at its edge instead of running across it.
+
+Drape turns itself on when ridge lines and another algorithm are first
+selected together, since they cannot line up otherwise; untick it and it
+stays off. The camera view always drapes, since the camera sees the ground
+itself.
 
 Draping works without ridge lines too. The relief is still built and still hides
 what is behind it — it just is not drawn, which gives contours alone with true
@@ -218,6 +303,13 @@ identical viewBox, so one user unit is one millimetre and the paper comes out th
 size it says. Each pen is an Inkscape layer group that also carries plain `id` and
 `stroke`, so tools that ignore the Inkscape namespace still see it. Nothing is
 ever filled and no dash arrays are emitted.
+
+The layers come in **plotting order**: light pens before dark, fine before
+broad, the broadest (0.8 mm and up) last, and layers sharing a pen together, so
+a dark line is never smudged by a lighter pen drawn over it and each pen goes
+in once. **Pens, in order** in the panel lists the steps with a time for each,
+**plan (.txt)** saves it to print beside the plotter, and the same plan is in
+the SVG's description.
 
 Open it in Inkscape and plot layer by layer, or hand it to vpype.
 

@@ -3,7 +3,7 @@
 Every algorithm here is the same shape: it takes a `HeightField` — elevation
 sampled on a grid — and returns one or more groups of polylines, each meant
 for a single pen. This page is a parameter-by-parameter reference for all
-eight, with every parameter swept across its range so you can see what it
+ten, with every parameter swept across its range so you can see what it
 does before you spend a plot on it.
 
 The illustrations were generated straight from the production code
@@ -21,7 +21,9 @@ same code path the app runs, not a mockup of it.
 | [Streamlines](streamlines.md) | Evenly spaced strokes running downhill. Reads as drainage and spurs. |
 | [Streamlines along the hillside](streamlines-contour.md) | The same even spacing, following the contour direction instead. |
 | [Hachures](hachures.md) | Short downslope strokes, longer and denser where steeper, blank where level. |
+| [Hachures, banded (Lehmann)](hachures-lehmann.md) | Engraved-map hachures: rows of strokes between auxiliary contours, short on steep ground, long on gentle. |
 | [Hillshade hatching](hillshade-hatching.md) | Parallel rules whose density follows a computed hillshade. Renders tone. |
+| [Rivers and lakes](drainage.md) | The drainage network found by letting water run downhill, with level water outlined as lakes. |
 
 ## Shared concepts
 
@@ -35,7 +37,7 @@ below suggests, that conversion is usually why. The exact multiplier lives in
 `sizeToSamples` in [`src/core/composite.js`](../../src/core/composite.js).
 
 **Weight.** An algorithm that varies line weight to convey relief — Tanaka,
-contours-by-level — cannot make one pen change width mid-stroke, so it splits
+contours-by-level, banded hachures, rivers — cannot make one pen change width mid-stroke, so it splits
 its output into several groups, each carrying a `weight` in `0..1`. The app
 turns that into either extra plotting passes or a wider pen per layer; see
 "Heavier lines" in the [main README](../../README.md#heavier-lines). In the
@@ -62,6 +64,11 @@ into dashes that tracked the line count instead of the terrain. Draping
 works even with the relief itself not drawn (`emitTerrain: false`): the
 surface is still built and still hides what is behind it, it is just not
 emitted, which is what gives contours alone with true hidden-line removal.
+In the app, drape turns itself on when ridge lines and a planar algorithm are
+first selected together (`drapeAfterSelection` in
+[`src/lighting.js`](../../src/lighting.js)), since the two cannot line up
+otherwise. In the camera view everything is drawn on the ground the camera
+sees, so drape does not apply there.
 
 ![Contours drawn flat, draped with the relief, and draped with the relief hidden](assets/shared-drape.svg)
 
@@ -80,11 +87,14 @@ not count towards the elevation range the others normalise against:
 
 ![Ocean level cutting the low flanks off a contour set](assets/shared-ocean-level.svg)
 
-**Sun azimuth and `zFactor`.** Tanaka and hillshade hatching are both lit by
-the same synthetic sun (`computeHillshade` in
+**Light and `zFactor`.** Tanaka, the shading and the banded hachures are all
+lit by the same synthetic sun, its azimuth measured clockwise from the top of
+the sheet and worked out by the app from the **Light** setting
+([`src/lighting.js`](../../src/lighting.js)): following the view by default,
+or a fixed compass bearing turned to the sheet. They share one hillshade (`computeHillshade` in
 [`src/core/derived.js`](../../src/core/derived.js)), sharing one vertical
 exaggeration constant (`HILLSHADE_Z_FACTOR = 3` in the algorithm registry) so
-that combining both on one sheet gives one consistent relief rather than two
+that combining them on one sheet gives one consistent relief rather than two
 disagreeing ones. `zFactor` is not exposed in the UI; changing it means
 editing that constant.
 
@@ -97,7 +107,7 @@ It is a probe in the shape of `scripts/emitWeight.test.js` and
 `scripts/probeHatchDrape.test.js` — a vitest file gated behind an environment
 variable rather than a real test, so it shares the project's module
 resolution instead of needing its own loader, and `npm test` never runs it.
-Regenerate all twenty-three illustrations with:
+Regenerate all thirty illustrations with:
 
 ```bash
 GENERATE=1 npx vitest run scripts/generateAlgorithmDocs.test.js

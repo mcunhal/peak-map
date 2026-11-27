@@ -20,7 +20,7 @@ which is why occlusion and relief height live here and nowhere else.
 |---|---|---|
 | [`rowCount`](#rowcount) | `60` | Line count |
 | [`heightScale`](#heightscale) | `60` | Relief height (mm) |
-| [`smoothSteps`](#smoothsteps) | `2` | Smoothing (mm) |
+| [`smoothSteps`](#smoothsteps) | `0` | not exposed; see Terrain smoothing |
 | [`occlude`](#occlude) | `true` | Hide what is behind |
 
 ### `rowCount`
@@ -58,7 +58,13 @@ leave as a tangle.
 ### `smoothSteps`
 
 The half-window of a moving average applied to each row's *y* values after
-displacement — `0` disables it. Real elevation data carries per-sample noise
+displacement — `0` disables it, and `0` is now the default with no control
+for it in the app. The app smooths the ground once instead, before anything is
+drawn (**Terrain smoothing**, in millimetres of paper), so the ridge lines,
+everything draped on them and the shading all read the same surface and agree.
+Smoothing each row on its own let a draped contour drift off the ridge line it
+belonged to. The parameter remains for callers of the registry, and is
+illustrated here for what it does. Real elevation data carries per-sample noise
 that a scanline renders as visible jitter; smoothing trades that jitter for
 softer, calmer curves. Too much washes out real ridges along with the noise.
 
