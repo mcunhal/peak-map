@@ -21,10 +21,23 @@ import { writeSvg } from '../core/svgWriter';
 import { optimizeLayers, measurePlot, compareMetrics, vpypeRecipe } from '../core/optimize';
 import { compassForPage, compassCutout } from '../core/compass';
 import { clipToBounds, subtractPolygon } from '../core/clip';
-import { createHorizonRegion } from '../dem/horizonRegion';
+import { createHorizonRegion, liftWeight } from '../dem/horizonRegion';
+import { getAlgorithm } from '../core/algorithms/index';
 import { buildHorizonLayers, HORIZON_DEFAULTS } from '../core/horizon';
+import { addTextToLayers, FONT_ACKNOWLEDGEMENT } from '../core/text';
+import { orderForPlotting, penPlan, shortStrokeShare, planText } from '../core/penPlan';
 
 let currentJob = 0;
+
+/**
+ * The pen plan for a finished plot: one step per pen in plotting order, with
+ * its time, and the short-stroke share, for the panel and the SVG's <desc>.
+ */
+function planFor(layers, measure, after, title) {
+  const plan = penPlan(layers, measure);
+  const shortStrokes = { ...shortStrokeShare(after), minStrokeLength: after.minStrokeLength };
+  return { plan, shortStrokes, text: planText(plan, { title, shortStrokes }) };
+}
 
 self.onmessage = async (event) => {
   const { id, request } = event.data;
@@ -293,13 +306,21 @@ async function render(request, progress, stillCurrent) {
   // layer is a pen the plotter would be asked to select for nothing.
   layers = layers.filter((layer) => layer.polylines.length > 0);
 
+  // Lettering last, so the paper it clears is cleared of everything, the
+  // compass included, and before the optimizer sorts the path around it.
+  layers = addTextToLayers(layers, request.text, page.drawable);
+
   if (!stillCurrent()) return null;
   progress('Optimizing plot path', 0.85);
 
+  // Light to dark, fine to broad, each pen's layers together: the order a
+  // one-pen plotter should draw them in, swapping pens between.
+  layers = orderForPlotting(layers);
   const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
   const before = measurePlot(layers, measure);
   const optimized = optimizeLayers(layers, optimizeSettings);
   const after = measurePlot(optimized, measure);
+  const penSteps = planFor(optimized, measure, after, request.title || 'peak map');
 
   progress('Writing SVG', 0.95);
   const svg = writeSvg({
@@ -312,7 +333,8 @@ async function render(request, progress, stillCurrent) {
     // CC-BY-4.0 requires the credit to travel with the work, and the SVG is
     // what actually leaves: it gets plotted, shared and filed long after this
     // page is closed.
-    attribution: usingLidar ? LIDAR_ATTRIBUTION.text : null,
+    attribution: attributionFor(usingLidar, request.text),
+    description: penSteps.text,
   });
 
   return {
@@ -328,6 +350,7 @@ async function render(request, progress, stillCurrent) {
     fieldSize: [fieldWidth, fieldHeight],
     elevation: { min: range.minHeight, max: range.maxHeight },
     metrics: compareMetrics(before, after),
+    penPlan: penSteps,
     vpype: vpypeRecipe(optimizeSettings),
   };
 }
@@ -365,6 +388,23 @@ async function renderHorizon(request, progress, stillCurrent) {
   }
   const page = createPage(pageSettings);
   const aspect = page.drawable.width / page.drawable.height;
+
+  // Relief height, carried into the tilted view and faded with the angle (see
+  // `liftWeight`). Only where the map view would lift anything at all: a sheet
+  // of flat contours must stay flat as the camera comes off straight down, or
+  // the switch between the two pipelines at 90 degrees would show.
+  const ids = algorithms && algorithms.length ? algorithms : [algorithm];
+  const lifts = request.drape || ids.some((id) => {
+    try {
+      return !getAlgorithm(id).planar;
+    } catch {
+      return false;
+    }
+  });
+  const liftMm = lifts && Number.isFinite(algorithmOptions.heightScale)
+    ? algorithmOptions.heightScale * liftWeight(camera.pitch)
+    : 0;
+
   const region = createHorizonRegion({
     lng: camera.lng,
     lat: camera.lat,
@@ -375,6 +415,8 @@ async function renderHorizon(request, progress, stillCurrent) {
     aspect,
     maxDistance: camera.maxDistance,
     exaggeration: camera.exaggeration,
+    liftFraction: liftMm / page.drawable.height,
+    targetAhead: Number.isFinite(camera.targetAhead) ? camera.targetAhead : null,
   });
   const { nearDistance, farDistance } = region.camera;
 
@@ -423,27 +465,49 @@ async function renderHorizon(request, progress, stillCurrent) {
   }
   if (!stillCurrent()) return null;
 
-  const range = computeRange(field);
+  const range = computeRange(field, {
+    floor: Number.isFinite(algorithmOptions.oceanLevel) ? algorithmOptions.oceanLevel : undefined,
+  });
+
+  // Terrain smoothing arrives in millimetres of paper, like the map view's, and
+  // is held constant on the ground at the scale of the map centre, where the
+  // camera is aimed. That is what makes the same setting mean the same thing as
+  // the camera comes off straight down.
+  if (Number.isFinite(algorithmOptions.smoothing) && Number.isFinite(camera.frameWidth) && camera.frameWidth > 0) {
+    camera.smoothing = algorithmOptions.smoothing * (camera.frameWidth / page.drawable.width);
+  }
+  if (liftMm > 0 && !range.isEmpty && range.heightRange > 0) {
+    camera.liftMmPerMetre = liftMm / range.heightRange;
+    camera.liftBase = range.minHeight;
+  }
+
   progress('Drawing the view', 0.55);
   let { layers } = buildHorizonLayers({
     field,
     region,
     page,
-    algorithmIds: algorithms && algorithms.length ? algorithms : [algorithm],
+    algorithmIds: ids,
     algorithmOptions,
     camera,
     pens,
     tracks,
     trackMode,
+    weightMode: request.weightMode,
+    weightPasses: request.weightPasses,
   });
   layers = layers.filter((layer) => layer.polylines.length > 0);
+  layers = addTextToLayers(layers, request.text, page.drawable);
   if (!stillCurrent()) return null;
 
   progress('Optimizing plot path', 0.85);
+  // Light to dark, fine to broad, each pen's layers together: the order a
+  // one-pen plotter should draw them in, swapping pens between.
+  layers = orderForPlotting(layers);
   const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
   const before = measurePlot(layers, measure);
   const optimized = optimizeLayers(layers, optimizeSettings);
   const after = measurePlot(optimized, measure);
+  const penSteps = planFor(optimized, measure, after, request.title || 'peak map');
 
   progress('Writing SVG', 0.95);
   const svg = writeSvg({
@@ -451,7 +515,8 @@ async function renderHorizon(request, progress, stillCurrent) {
     layers: optimized,
     title: request.title || 'peak map',
     background,
-    attribution: usingLidar ? LIDAR_ATTRIBUTION.text : null,
+    attribution: attributionFor(usingLidar, request.text),
+    description: penSteps.text,
   });
 
   return {
@@ -465,8 +530,21 @@ async function renderHorizon(request, progress, stillCurrent) {
     fieldSize: [fieldWidth, fieldHeight],
     elevation: { min: range.minHeight, max: range.maxHeight },
     metrics: compareMetrics(before, after),
+    penPlan: penSteps,
     vpype: vpypeRecipe(optimizeSettings),
     // For the map: the ground the view covers, to draw as a wedge.
     horizon: { outline: region.outline, nearDistance, farDistance },
   };
+}
+
+/**
+ * The credits a sheet must carry: the LiDAR's CC-BY-4.0 attribution, and the
+ * Hershey fonts' acknowledgement, which their licence requires to travel with
+ * the font data — and a plotted letter is that data.
+ */
+function attributionFor(usingLidar, text) {
+  const parts = [];
+  if (usingLidar) parts.push(LIDAR_ATTRIBUTION.text);
+  if (Array.isArray(text) && text.some((t) => t && String(t.text || '').trim())) parts.push(FONT_ACKNOWLEDGEMENT);
+  return parts.length ? parts.join(' | ') : null;
 }

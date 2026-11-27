@@ -39,8 +39,87 @@ const METRES_PER_DEGREE_LAT = 110574;
 const METRES_PER_DEGREE_LNG = 111320;
 const DEG = Math.PI / 180;
 
-/** The steepest look down offered: straight down has no "ahead" to order rows by. */
-export const MAX_PITCH = 85;
+/**
+ * The steepest look down this region can describe. Straight down has no
+ * "ahead" to order rows by, and the pivot runs off to infinity; at 89.5 it is
+ * about 115 altitudes behind the camera, which float64 handles comfortably.
+ * Straight down itself is drawn by the map pipeline, which is exact there.
+ */
+export const MAX_PITCH = 89.5;
+
+/** The shallowest look down a target-aimed camera accepts: level has no target. */
+export const MIN_LOOK_DOWN = 1;
+
+/** The widest and narrowest lens a target-aimed camera may be given. */
+export const MAX_FOV = 120;
+export const MIN_FOV = 1.5;
+
+/**
+ * A camera aimed at a point on the map, rather than placed at one.
+ *
+ * The map's own centre and zoom say what you want to see and how much of it;
+ * the look-down angle says from where; the altitude says only how strong the
+ * perspective is. So the camera is put back along the map's bearing until it
+ * is `altitude` above the target at `lookDown`, and given whatever lens frames
+ * `frameWidth` metres of ground across the sheet at the target. High up, that
+ * is a long lens and the view approaches a map; low down, a wide one.
+ *
+ * Returns the camera in the terms `createHorizonRegion` takes, with the foot
+ * (the point under the camera) as `lng`/`lat`, plus `targetAhead`, the target's
+ * distance ahead of the foot, which the renderer uses to set the eye height
+ * from the ground at the target rather than under the camera.
+ *
+ * @param {object} t
+ * @param {number} t.lng         - the target (the map centre), degrees
+ * @param {number} t.lat
+ * @param {number} t.heading     - map bearing, degrees clockwise from north
+ * @param {number} t.lookDown    - degrees below level
+ * @param {number} t.altitude    - metres above the target
+ * @param {number} t.frameWidth  - metres of ground across the sheet, at the target
+ */
+export function cameraForTarget({ lng, lat, heading = 0, lookDown, altitude, frameWidth }) {
+  const pitch = Math.min(MAX_PITCH, Math.max(MIN_LOOK_DOWN, lookDown));
+  const theta = pitch * DEG;
+  const height = Math.max(1, altitude);
+  const distance = height / Math.sin(theta);
+  const wanted = (2 * Math.atan(frameWidth / 2 / distance)) / DEG;
+  const fov = Math.min(MAX_FOV, Math.max(MIN_FOV, wanted));
+  const targetAhead = distance * Math.cos(theta);
+  const h = heading * DEG;
+  const metresPerLng = METRES_PER_DEGREE_LNG * Math.cos(lat * DEG);
+  return {
+    lng: lng - (Math.sin(h) * targetAhead) / metresPerLng,
+    lat: lat - (Math.cos(h) * targetAhead) / METRES_PER_DEGREE_LAT,
+    heading,
+    pitch,
+    altitude: height,
+    fov,
+    distance,
+    targetAhead,
+    targetLng: lng,
+    targetLat: lat,
+    // The lens wanted was outside what is offered, so the sheet frames more
+    // (or less) ground than the map shows.
+    fovClamped: Math.abs(fov - wanted) > 1e-6,
+  };
+}
+
+/**
+ * How much of the map view's Relief height a tilted view keeps.
+ *
+ * Relief height is a drawing convention — heights pushed up the page — and a
+ * real camera shows relief by perspective instead. Full strength straight down,
+ * so a nearly straight-down camera draws what the map view draws; fading to
+ * nothing by 30 degrees, where the perspective has taken over. Fading by 60, as
+ * it first did, left a trough between: at 60 degrees the perspective shows
+ * only about a third of the relief the lift did, so the relief sank as the
+ * camera tilted and only came back lower down. Smoothstep, so it neither jumps
+ * nor kinks on the way.
+ */
+export function liftWeight(lookDown) {
+  const t = Math.min(1, Math.max(0, (lookDown - 30) / 60));
+  return t * t * (3 - 2 * t);
+}
 
 /**
  * How far the ground may plausibly rise above, or fall below, the camera's foot
@@ -61,7 +140,7 @@ const RELIEF = 1000;
  * @returns {{pivot, nearPivot, farPivot, nearDistance, farDistance, slopeMax}}
  *   distances ahead of the camera's foot, and from the pivot, in metres
  */
-export function viewExtent({ altitude, fov = 60, pitch = 0, aspect = 1.5, maxDistance = 40000, exaggeration = 1 }) {
+export function viewExtent({ altitude, fov = 60, pitch = 0, aspect = 1.5, maxDistance = 40000, exaggeration = 1, liftFraction = 0 }) {
   const theta = Math.min(MAX_PITCH, Math.max(0, pitch)) * DEG;
   const sin = Math.sin(theta);
   const cos = Math.cos(theta);
@@ -84,10 +163,6 @@ export function viewExtent({ altitude, fov = 60, pitch = 0, aspect = 1.5, maxDis
    */
   const meets = (t, level) => ((altitude - level) * (cos - t * sin)) / (sin + t * cos) + pivot;
 
-  // The bottom edge meets the ground nearest. Ground that rises towards the
-  // camera meets it nearer still, so start before both.
-  const nearPivot = Math.max(20, Math.min(0.5 * meets(halfTall, 0), 0.9 * meets(halfTall, rise)));
-
   // Looking down steeply enough, the top edge meets the ground too, and nothing
   // much beyond that can show, except ground lower than the camera's foot.
   let farDistance = maxDistance;
@@ -95,7 +170,26 @@ export function viewExtent({ altitude, fov = 60, pitch = 0, aspect = 1.5, maxDis
   if (topDown > 0.02) {
     farDistance = Math.min(maxDistance, (meets(-halfTall, -drop) - pivot) * 1.1 + 500);
   }
-  const farPivot = Math.max(farDistance + pivot, nearPivot * 4);
+
+  // The bottom edge meets the ground nearest. Ground that rises towards the
+  // camera meets it nearer still, so start before both.
+  //
+  // Halving the distance from the pivot is the right margin looking out level,
+  // where the pivot is under the camera. Looking steeply down the pivot is far
+  // behind it, and half that distance would sample kilometres of ground behind
+  // the sheet and leave few rows for the sheet itself; there the margin is a
+  // share of the ground the sheet spans instead. Relief lifted up the page
+  // (`liftFraction` of the sheet's height) brings nearer ground into view, so
+  // the margin grows by as much again.
+  const nearSeen = meets(halfTall, rise);
+  const span = Math.max(1, farDistance + pivot - nearSeen);
+  const level = Math.min(0.5 * meets(halfTall, 0), 0.9 * nearSeen);
+  const steep = nearSeen - span * (0.1 + 1.3 * Math.max(0, liftFraction));
+  const nearPivot = Math.max(20, Math.max(level, steep));
+  // At least three times the near distance beyond it, measured from the foot:
+  // looking level that is the old four-times-the-pivot-distance, and looking
+  // steeply down, where the near edge is behind the foot, it asks nothing.
+  const farPivot = Math.max(farDistance + pivot, nearPivot + 3 * Math.max(0, nearPivot - pivot), nearPivot + 100);
 
   // A pitched column plane leans, so ground lower than the camera's foot at the
   // edge of the drawing falls outside the line it makes on level ground: at
@@ -139,9 +233,11 @@ export function createHorizonRegion({
   nearDistance = null,
   farDistance = null,
   exaggeration = 1,
+  liftFraction = 0,
+  targetAhead = null,
 }) {
-  if (!(fov > 1 && fov < 170)) throw new Error('Field of view must be between 1 and 170 degrees');
-  const extent = viewExtent({ altitude, fov, pitch, aspect, maxDistance, exaggeration });
+  if (!(fov >= 1 && fov < 170)) throw new Error('Field of view must be between 1 and 170 degrees');
+  const extent = viewExtent({ altitude, fov, pitch, aspect, maxDistance, exaggeration, liftFraction });
   const pivot = extent.pivot;
   const nearPivot = nearDistance === null ? extent.nearPivot : nearDistance + pivot;
   const farPivot = farDistance === null ? extent.farPivot : farDistance + pivot;
@@ -212,6 +308,9 @@ export function createHorizonRegion({
       // Whether the far edge is the view's limit or only where the ground stops
       // being visible: the first is a horizon, the second is not.
       farIsLimit: farDistance !== null || extent.farDistance >= maxDistance - 1e-6,
+      // For a camera aimed at a point: its distance ahead of the foot, where the
+      // eye height is measured from. Null measures it from the foot.
+      targetAhead,
     },
     /** The ground outline, near-left, near-right, far-right, far-left: for drawing on a map. */
     outline: [wedge[0], wedge[1], wedge[3], wedge[2]],

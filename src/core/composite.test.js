@@ -499,3 +499,41 @@ describe('the ocean level', () => {
     expect([...new Set(levels.slice(1).map((v, i) => v - levels[i]))]).toEqual([500]);
   });
 });
+
+describe('one smoothed surface', () => {
+  // The ridge lines used to read the raw field while everything else read a
+  // blurred copy, so a draped contour was computed on one surface and lifted
+  // onto another. Terrain smoothing must now reach the relief too.
+  it('smooths the ridge lines with the same setting as the planar algorithms', () => {
+    // Rough terrain plus pixel-scale grain, which is what smoothing is for.
+    const base = roughTerrain(120, 80);
+    const grain = new Float32Array(base.data);
+    for (let i = 0; i < grain.length; ++i) grain[i] += ((i * 7919) % 13) * 6;
+    const f = createHeightField({ width: 120, height: 80, data: grain });
+    const { mapper } = setup(f);
+    const draw = (smoothing) =>
+      buildTerrainLayers({
+        field: f,
+        mapper,
+        algorithmIds: ['ridgeline'],
+        algorithmOptions: { rowCount: 30, heightScale: 20, smoothing },
+      });
+    const sharp = draw(0)[0].polylines;
+    const soft = draw(2)[0].polylines;
+    // Mean bend along the strokes (second difference of height): a blurred
+    // surface bends less. Total travel is the wrong measure, because blurring
+    // also lowers the peaks and so uncovers ground the sharp relief hid.
+    const bend = (lines) => {
+      let s = 0;
+      let n = 0;
+      for (const line of lines) {
+        for (let i = 5; i < line.length; i += 2) {
+          s += Math.abs(line[i] - 2 * line[i - 2] + line[i - 4]);
+          n += 1;
+        }
+      }
+      return s / n;
+    };
+    expect(bend(soft)).toBeLessThan(bend(sharp) * 0.6);
+  });
+});

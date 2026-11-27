@@ -5,6 +5,7 @@
  * line generation, page layout, optimization and SVG — happens in the worker,
  * against a bounding box rather than against the browser window.
  */
+import { sheetAzimuth } from './lighting';
 import appState from './appState';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -15,7 +16,8 @@ import { parseGpx } from './gpx/parse';
 import { makeTrackFile, flattenForRequest } from './gpx/trackFiles';
 import { createPage } from './core/page';
 import { getAlgorithm } from './core/algorithms/index';
-import { createHorizonRegion } from './dem/horizonRegion';
+import { createHorizonRegion, cameraForTarget, liftWeight, MAX_PITCH } from './dem/horizonRegion';
+import { writeSvg } from './core/svgWriter';
 
 
 window.addEventListener('error', logError);
@@ -41,6 +43,10 @@ appState.addGpxFiles = addGpxFiles;
 appState.removeTrackFile = removeTrackFile;
 appState.redrawPreview = redrawPreview;
 appState.updateWedge = updateWedge;
+appState.syncPitchToLookDown = syncPitchToLookDown;
+appState.cameraPreview = cameraPreview;
+appState.testSheetSvg = testSheetSvg;
+appState.frameWidthMetres = () => (map ? frameWidthMetres() : null);
 
 function init() {
   updateSizes();
@@ -53,6 +59,9 @@ function init() {
     center: [-7.6, 40.33], // Serra da Estrela
     zoom: 10.2,
     hash: true,
+    // The map's tilt previews the camera's look-down angle, 90 - pitch, and a
+    // steep look down is a shallow pitch; 85 is as far as the map will lean.
+    maxPitch: 85,
   });
 
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
@@ -65,6 +74,9 @@ function init() {
   });
   // Follows the map live, so the view can be aimed before drawing it.
   map.on('move', updateWedge);
+  // Tilting the map is tilting the camera: one view, one angle.
+  map.on('pitchend', syncLookDownToPitch);
+  map.once('load', syncPitchToLookDown);
 
   // Upstream disabled this. Rotation now changes what is drawn, so a phone needs
   // a way to reach it: two fingers to turn, two fingers dragged up or down to
@@ -125,26 +137,130 @@ function pageSettings() {
  * Zero when nothing lifts anything: a plan-view contour map has no displacement,
  * so the extra ground would be sampled and then thrown away.
  */
+/**
+ * Whether the sheet is drawn by the camera rather than as a map.
+ *
+ * Straight down is the map pipeline, which is exact there and carries the
+ * compass, drape and over-plot; anything tilted is the camera's. Between 89.5
+ * and 90 the camera has no "ahead" to order its rows by, so that half degree
+ * is the map's too.
+ */
 function isHorizon() {
-  return appState.viewMode === 'horizon';
+  return Number(appState.lookDown) < MAX_PITCH + 0.25;
 }
 
-/** Camera settings as sent to the worker. */
+/** Ground metres across the sheet at the map centre: what the zoom frames. */
+function frameWidthMetres() {
+  const { screenRect } = horizonSheet();
+  const cy = screenRect.y + screenRect.height / 2;
+  const a = map.unproject([screenRect.x, cy]);
+  const b = map.unproject([screenRect.x + screenRect.width, cy]);
+  const lat = ((a.lat + b.lat) / 2) * (Math.PI / 180);
+  const dx = (b.lng - a.lng) * 111320 * Math.cos(lat);
+  const dy = (b.lat - a.lat) * 110574;
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Camera settings as sent to the worker.
+ *
+ * The camera is aimed at the map centre, frames what the map's zoom frames, and
+ * stands `cameraAltitude` above it at the look-down angle; see `cameraForTarget`.
+ * The worker gets it in its own terms, the point under the camera and a lens.
+ */
 function cameraSettings() {
   const center = map.getCenter();
-  return {
+  const frameWidth = frameWidthMetres();
+  const cam = cameraForTarget({
     lng: center.lng,
     lat: center.lat,
     heading: map.getBearing(),
+    lookDown: Number(appState.lookDown),
     altitude: Number(appState.cameraAltitude),
-    fov: Number(appState.cameraFov),
-    pitch: Number(appState.cameraPitch),
-    maxDistance: Number(appState.cameraMaxDistanceKm) * 1000,
+    frameWidth,
+  });
+  return {
+    lng: cam.lng,
+    lat: cam.lat,
+    heading: cam.heading,
+    altitude: cam.altitude,
+    fov: cam.fov,
+    pitch: cam.pitch,
+    targetAhead: cam.targetAhead,
+    frameWidth,
+    // Never stop short of what the camera is aimed at.
+    maxDistance: Math.max(Number(appState.cameraMaxDistanceKm) * 1000, cam.targetAhead * 1.6 + frameWidth),
     exaggeration: Number(appState.cameraExaggeration),
     distantDetail: Number(appState.distantDetail),
     skyline: !!appState.showSkyline,
     depthBands: Number(appState.depthBands),
-    smoothing: Number(appState.horizonSmoothing),
+    fovClamped: cam.fovClamped,
+    distance: cam.distance,
+  };
+}
+
+/** What the panel says about the camera it would draw with, live. */
+function cameraPreview() {
+  if (!map || !isHorizon()) return null;
+  try {
+    const cam = cameraSettings();
+    return {
+      fov: cam.fov,
+      fovClamped: cam.fovClamped,
+      distanceKm: cam.distance / 1000,
+      frameKm: cam.frameWidth / 1000,
+      lift: liftWeight(Number(appState.lookDown)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+let syncingPitch = false;
+
+/** Lean the map to preview the look-down angle. */
+function syncPitchToLookDown() {
+  if (!map) return;
+  const pitch = Math.min(85, Math.max(0, 90 - Number(appState.lookDown)));
+  if (Math.abs(map.getPitch() - pitch) < 0.05) return;
+  syncingPitch = true;
+  map.easeTo({ pitch, duration: 300 });
+  map.once('moveend', () => {
+    syncingPitch = false;
+  });
+}
+
+/** The map was tilted by hand: that is the camera's angle now. */
+function syncLookDownToPitch() {
+  if (!map || syncingPitch) return;
+  const pitch = map.getPitch();
+  // The map leans no further than 85; a shallower look down stays as it was.
+  if (pitch >= 84.9 && Number(appState.lookDown) < 5) return;
+  const lookDown = Math.round((90 - pitch) * 2) / 2;
+  if (Number(appState.lookDown) !== lookDown) appState.lookDown = lookDown;
+}
+
+/**
+ * The pen and paper test sheet, as a plot-ready SVG, and the fit for its timing
+ * blocks. Loaded on first use: its labels bring the stroke fonts, which the
+ * page otherwise leaves to the worker.
+ */
+async function testSheetSvg({ color, penWidth } = {}) {
+  const [{ buildTestSheet, fitMachine }, { FONT_ACKNOWLEDGEMENT }] = await Promise.all([
+    import('./core/calibration'),
+    import('./core/text'),
+  ]);
+  const sheet = buildTestSheet({ color, penWidth });
+  return {
+    svg: writeSvg({
+      page: sheet.page,
+      layers: sheet.layers,
+      title: 'pen and paper test',
+      background: '#ffffff',
+      attribution: FONT_ACKNOWLEDGEMENT,
+    }),
+    blocks: sheet.blocks,
+    fit: (seconds) => fitMachine(sheet.blocks, seconds),
   };
 }
 
@@ -166,15 +282,17 @@ function wedgeGeometry() {
     aspect,
     maxDistance: cam.maxDistance,
     exaggeration: cam.exaggeration,
+    targetAhead: cam.targetAhead,
   });
   const ring = region.outline.map((p) => [p.lng, p.lat]);
   ring.push(ring[0]);
-  const nearMid = [(ring[0][0] + ring[1][0]) / 2, (ring[0][1] + ring[1][1]) / 2];
+  const center = map.getCenter();
   return {
     type: 'FeatureCollection',
     features: [
       { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } },
-      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[cam.lng, cam.lat], nearMid] } },
+      // From the point under the camera to the point it is aimed at.
+      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[cam.lng, cam.lat], [center.lng, center.lat]] } },
     ],
   };
 }
@@ -194,6 +312,7 @@ function ensureWedgeLayers() {
 }
 
 function updateWedge() {
+  appState.cameraInfo = cameraPreview();
   if (!map || !map.getSource('horizon-wedge')) return;
   let data = EMPTY_COLLECTION;
   if (isHorizon()) {
@@ -368,7 +487,6 @@ function buildRequest(corners, overplot) {
     algorithmOptions: {
       rowCount: Number(appState.lineDensity),
       heightScale: Number(appState.heightScale),
-      smoothSteps: Number(appState.smoothSteps),
       oceanLevel: Number(appState.oceanLevel),
       occlude: appState.occlude,
       separation: Number(appState.separation),
@@ -377,7 +495,13 @@ function buildRequest(corners, overplot) {
       gap: Number(appState.hachureGap),
       interval: appState.contourInterval ? Number(appState.contourInterval) : null,
       count: Number(appState.contourCount),
-      azimuth: Number(appState.sunAzimuth),
+      // Every pipeline wants it from the top of the sheet; see lighting.js.
+      azimuth: sheetAzimuth({
+        followsView: appState.sunFollowsView,
+        bearing: Number(appState.sunAzimuth),
+        lookDown: Number(appState.lookDown),
+        mapBearing: map.getBearing(),
+      }),
       classes: Number(appState.tanakaClasses),
       angle: Number(appState.hatchAngle),
       spacing: Number(appState.hatchSpacing),
@@ -388,6 +512,10 @@ function buildRequest(corners, overplot) {
       dotLength: Number(appState.dotLength),
       toneThreshold: Number(appState.toneThreshold),
       smoothing: Number(appState.terrainSmoothing),
+      riverCatchment: Number(appState.riverCatchment),
+      lakes: !!appState.showLakes,
+      hachureSpacing: Number(appState.hachureSpacing),
+      bandInterval: appState.bandInterval ? Number(appState.bandInterval) : null,
     },
     tracks: trackList,
     trackMode: appState.trackMode,
@@ -431,6 +559,7 @@ function buildRequest(corners, overplot) {
       bearing: map.getBearing(),
     },
     title: appState.mapName || 'peak map',
+    text: appState.textItems.map((t) => ({ ...t })),
   };
 }
 
@@ -471,6 +600,7 @@ function updateMap() {
       lastResult = result;
       appState.renderProgress = null;
       appState.metrics = formatMetrics(result.metrics);
+      appState.penPlan = result.penPlan || null;
       appState.vpypeRecipe = result.vpype;
       appState.renderInfo = {
         zoom: result.zoom,

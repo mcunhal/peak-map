@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createHorizonRegion, viewExtent } from '../dem/horizonRegion';
+import { createHorizonRegion, viewExtent, cameraForTarget, liftWeight } from '../dem/horizonRegion';
 import { createHeightField, isNoData } from './heightField';
 import { polylineLength } from './optimize';
 import { horizonGradient, rasteriseHorizon, buildHorizonLayers, depthLineDepths } from './horizon';
@@ -248,5 +248,79 @@ describe('buildHorizonLayers', () => {
     // hidden mode draws much less of the track than visible mode does.
     expect(drawn('hidden')).toBeLessThan(drawn('visible') * 0.8);
     expect(drawn('hidden')).toBeGreaterThan(5);
+  });
+});
+
+describe('a camera aimed at the map centre', () => {
+  // The merged view: the map's centre and zoom say what is framed, the look-down
+  // angle says from where, and altitude only how strong the perspective is.
+  const target = { lng: -7.6, lat: 40.3 };
+  const W = 160, H = 240;
+  const flat = () => 700;
+
+  const aimed = (lookDown, altitude, frameWidth = 8000, heading = 25) => {
+    const cam = cameraForTarget({ ...target, heading, lookDown, altitude, frameWidth });
+    const r = createHorizonRegion({ ...cam, aspect: drawable.width / drawable.height, maxDistance: Math.max(40000, cam.targetAhead * 1.5) });
+    return { cam, r };
+  };
+
+  for (const [lookDown, altitude] of [[10, 600], [35, 2000], [70, 5000], [89, 40000]]) {
+    it(`puts the target in the middle of the sheet at ${lookDown} degrees`, () => {
+      const { cam, r } = aimed(lookDown, altitude);
+      const field = fieldOn(r, W, H, flat);
+      const buffers = rasteriseHorizon(field, r, { drawable, altitude: cam.altitude, pitch: cam.pitch });
+      const { x, y } = r.sampleFromLngLat(W, H, target.lng, target.lat);
+      const p = buffers.project(x, y, 700);
+      expect(p.u).toBeCloseTo(buffers.width / 2 - 0.5, 0);
+      expect(Math.abs(p.v - (buffers.height / 2 - 0.5))).toBeLessThan(1.5);
+    });
+  }
+
+  it('frames the map width across the sheet at the target, whatever the altitude', () => {
+    for (const altitude of [3000, 8000, 20000]) {
+      const { cam, r } = aimed(50, altitude, 6000, 0);
+      const field = fieldOn(r, W, H, flat);
+      const buffers = rasteriseHorizon(field, r, { drawable, altitude: cam.altitude, pitch: cam.pitch });
+      // Points 3km either side of the target, across the view (east, heading 0).
+      const metresPerLng = 111320 * Math.cos((target.lat * Math.PI) / 180);
+      const edge = (east) => {
+        const s = r.sampleFromLngLat(W, H, target.lng + east / metresPerLng, target.lat);
+        return buffers.project(s.x, s.y, 700).u;
+      };
+      expect(edge(3000) - edge(-3000)).toBeCloseTo(buffers.width, -1);
+    }
+  });
+
+  it('needs a longer lens the higher it is', () => {
+    expect(aimed(45, 20000).cam.fov).toBeLessThan(aimed(45, 1000).cam.fov);
+  });
+
+  it('keeps the sampled ground close to the sheet when looking nearly straight down', () => {
+    const { cam } = aimed(89, 40000);
+    const extent = viewExtent({ ...cam, aspect: 1.5, maxDistance: 1e6 });
+    // Ahead distances of the sampled band, against the ground the sheet spans.
+    const span = extent.farDistance - extent.nearDistance;
+    expect(span).toBeLessThan(cam.distance * Math.tan((cam.fov * Math.PI) / 180) * 3);
+  });
+});
+
+describe('relief height in tilted views', () => {
+  it('is full straight down and gone by 30 degrees', () => {
+    expect(liftWeight(90)).toBe(1);
+    expect(liftWeight(30)).toBe(0);
+    expect(liftWeight(10)).toBe(0);
+    expect(liftWeight(60)).toBeCloseTo(0.5, 5);
+  });
+
+  it('lifts higher ground further up the page', () => {
+    const r = createHorizonRegion({ lng: -7.6, lat: 40.3, heading: 0, pitch: 85, altitude: 30000, fov: 10, aspect: 1.5 });
+    const field = fieldOn(r, 80, 120, () => 500);
+    const plain = rasteriseHorizon(field, r, { drawable, altitude: 30000, pitch: 85 });
+    const lifted = rasteriseHorizon(field, r, { drawable, altitude: 30000, pitch: 85, liftMmPerMetre: 0.01, liftBase: 0 });
+    const a = plain.project(40, 60, 1000);
+    const b = lifted.project(40, 60, 1000);
+    // 1000 m above the base at 0.01 mm a metre is 10 mm, at 4 px a mm.
+    expect(a.v - b.v).toBeCloseTo(40, 3);
+    expect(b.zc).toBeCloseTo(a.zc, 6);
   });
 });

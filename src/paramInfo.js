@@ -1,0 +1,420 @@
+/**
+ * What every setting in the panel does, in one place.
+ *
+ * Each entry is shown by the (i) button beside the setting. The text is meant
+ * to be exact rather than encouraging: what the number is, in what units, what
+ * it acts on, where it does nothing, and which other settings it trades
+ * against. `related` names other entries by key; the panel links them.
+ *
+ * Keys are the `appState` names, so a test can check that every (i) in the
+ * panel has an entry and every `related` key exists. Keep it that way: a hint
+ * written next to the input it describes drifts the moment the code changes,
+ * which is how "Tonal levels" came to be shown for styles that ignore it.
+ */
+export const PARAM_INFO = {
+  // --- view -----------------------------------------------------------------
+  lookDown: {
+    label: 'Look down',
+    units: 'degrees below level',
+    what:
+      'The angle the camera looks down at the map centre. 90 is straight down: the sheet is a true map, drawn exactly as the plan view always was. Lower tilts the camera back, so you see the land obliquely, as from an aircraft; near 0 you look along the ground at the horizon. The map tilts to match, and the map centre stays the point the camera aims at, so the map zoom still decides how much ground is framed there.',
+    related: ['cameraAltitude', 'cameraExaggeration', 'heightScale', 'cameraMaxDistanceKm'],
+  },
+  cameraAltitude: {
+    label: 'Camera altitude',
+    units: 'metres above the ground the camera aims at',
+    what:
+      'How high the camera is, which sets how strong the perspective is — not how much ground you see; the map zoom sets that. High up, the camera is far from what it frames and needs a long lens, so the view is nearly flat, like a map. Low down it is close and needs a wide lens: near ground looms, far ground shrinks, and peaks lean away from the centre. The lens this needs is shown beneath. Does nothing straight down (90°), where the sheet is drawn as a true map.',
+    related: ['lookDown', 'cameraMaxDistanceKm'],
+  },
+  cameraMaxDistanceKm: {
+    label: 'Max distance',
+    units: 'km from the camera',
+    what:
+      'The farthest ground drawn. Only matters when the camera looks far enough towards the horizon that the view would otherwise run on for ever; looking steeply down, the view ends at the top of the sheet first and this does nothing. The far edge of the drawn ground is drawn as the skyline when it is the view\'s limit.',
+    related: ['lookDown', 'showSkyline', 'distantDetail'],
+  },
+  cameraExaggeration: {
+    label: 'Exaggeration',
+    units: 'times the real height',
+    what:
+      'Stretches the relief vertically in the tilted (camera) views, before the camera sees it, so it changes what hides what as well as how tall things look. Looking steeply down, height is foreshortened by the cosine of the angle, which is why this goes up to 10. Has no effect straight down (90°), where relief is shown by Relief height instead.',
+    related: ['heightScale', 'lookDown', 'sunAzimuth'],
+  },
+  distantDetail: {
+    label: 'Distant detail',
+    units: '0 to 1',
+    what:
+      'How the ridge lines are spaced with distance in tilted views. 0 spaces them evenly on the paper, which packs the foreground and leaves a far range only two or three lines. 1 spaces them in proportion to distance, which gives far ranges their lines but packs flat distant ground into a grey band. 0.5 is between. Straight down (90°) rows are evenly spaced and this does nothing.',
+    related: ['lineDensity', 'depthBands', 'cameraMaxDistanceKm'],
+  },
+  depthBands: {
+    label: 'Depth bands',
+    units: '1, 2 or 3',
+    what:
+      'Splits every layer of a tilted view by distance into near, (middle) and far groups, each its own layer in the SVG. Plot them with different pens — a heavier or darker one in front, a fine or light one behind — to get the plotter\'s version of haze. The split is in proportion to distance, not in equal kilometres. 1 keeps one layer per algorithm.',
+    related: ['distantDetail', 'cameraMaxDistanceKm'],
+  },
+  showSkyline: {
+    label: 'Skyline',
+    units: 'on/off, pen',
+    what:
+      'In tilted views, draws the top edge of the land against the sky as its own layer, twice over by default so it reads heavier. Only real terrain makes a skyline: where the drawn ground simply stops at the side or far edge of the sampled area, no line is drawn.',
+    related: ['cameraMaxDistanceKm'],
+  },
+
+  // --- terrain --------------------------------------------------------------
+  selectedAlgorithms: {
+    label: 'Algorithms',
+    units: 'one or more, each with its own pen',
+    what:
+      'How the terrain is turned into lines. Several can be drawn on one sheet; each gets its own layer and pen (colour and width in mm, which is the pen tip you will plot with, used for the preview). Ridge lines draw the relief as lifted profiles; the others are planar (contours, streamlines, hachures, banded hachures, shading, rivers and lakes) and lie on the ground unless draped.',
+    related: ['drape', 'terrainSmoothing', 'detail'],
+  },
+  drape: {
+    label: 'Drape',
+    units: 'on/off',
+    what:
+      'Straight down (90°), lifts the planar drawings — contours, hachures, shading, streamlines — onto the same relief the ridge lines are lifted by, and cuts them where nearer relief hides them. Off, they lie flat on the sheet under the ridge lines, overlapping as ink does. Works without ridge lines selected: the relief still hides, it is just not drawn. It turns on by itself when ridge lines and a planar layer are first selected together, since the two cannot line up otherwise; untick it after and it stays off. Tilted views are always draped, since the camera sees the ground itself.',
+    related: ['heightScale', 'occlude', 'selectedAlgorithms'],
+  },
+  demSource: {
+    label: 'Elevation data',
+    units: 'source',
+    what:
+      'Where the heights come from. Terrarium is the AWS terrain tiles: worldwide, no key, between about 2 m (UK, parts of Europe) and 30 m (most of the world) per sample at the finest zoom. Portugal LiDAR, below, replaces it entirely when loaded.',
+    related: ['detail'],
+  },
+  detail: {
+    label: 'Detail',
+    units: 'samples across the longer side',
+    what:
+      'How finely the terrain is sampled. Every size on this panel is in millimetres of paper, so raising this resolves more of the data without changing how big anything is drawn. It costs time and, past the data\'s own resolution, adds nothing: the source line under "This plot" shows how much ground a sample covers.',
+    related: ['terrainSmoothing', 'demSource'],
+  },
+  terrainSmoothing: {
+    label: 'Terrain smoothing',
+    units: 'mm of paper (Gaussian sigma)',
+    what:
+      'Blurs the ground once, before anything is drawn. Every algorithm, the ridge lines, the relief that drapes and tracks are lifted onto, and the shading all read this one surface, so they agree with each other. It removes the stair-steps of elevation data sampled finer than it was measured, which otherwise make every line wobble. Raise it for calmer, more generalised lines; 0 draws the raw data. In tilted views it is measured at the map centre and held constant on the ground, so far ground, which is smaller on paper, is smoothed less on paper.',
+    related: ['detail', 'tanakaClasses', 'toneThreshold'],
+  },
+  lineDensity: {
+    label: 'Line count',
+    units: 'ridge lines across the sheet',
+    what:
+      'How many ridge lines are drawn from the near edge of the sheet to the far one. In tilted views these are lines of equal distance from the camera, spaced as Distant detail says. Also sets the base spacing of shading in tilted views, which subdivides the gaps between them.',
+    related: ['heightScale', 'distantDetail', 'hatchLevels'],
+  },
+  heightScale: {
+    label: 'Relief height',
+    units: 'mm up the page for the full elevation range',
+    what:
+      'How far the highest ground is lifted above the lowest on the paper, for the ridge lines and anything draped. This is a drawing convention, not a camera: the sheet stays a map, and heights are pushed up the page. In tilted views it fades out as the real perspective takes over, from full at 90° to half at 60° and none at 30° and below, where Exaggeration is what shapes the relief. The sheet is over-plotted below its near edge by this much so a lifted near peak does not leave blank paper beneath it.',
+    related: ['lineDensity', 'drape', 'cameraExaggeration', 'occlude'],
+  },
+  oceanLevel: {
+    label: 'Ocean level',
+    units: 'metres',
+    what:
+      'Ground at or below this height is treated as water: no algorithm draws on it, and it does not count towards the elevation range the relief and contours are scaled from. Terrarium carries real bathymetry, so on a coastal sheet this is what stops kilometres of seabed being drawn and scaled as if it were land. Raise it to flood a valley or a lake.',
+    related: ['heightScale', 'contourCount'],
+  },
+  occlude: {
+    label: 'Hide what is behind',
+    units: 'on/off',
+    what:
+      'Straight down (90°), cuts each ridge line where a nearer, lifted line passes in front of it, so the relief reads as solid. Off, every profile is drawn in full and they overlap like a wire-frame. Tilted views always hide what is behind.',
+    related: ['heightScale', 'drape'],
+  },
+
+  // --- contours ----------------------------------------------------------------
+  contourInterval: {
+    label: 'Interval',
+    units: 'metres between contours',
+    what:
+      'A fixed vertical spacing between contour lines, measured from sea level. Leave empty to choose one automatically from Contours, if auto. Applies to all three contour algorithms in every view.',
+    related: ['contourCount', 'oceanLevel'],
+  },
+  contourCount: {
+    label: 'Contours, if auto',
+    units: 'roughly how many',
+    what:
+      'With no interval set, the elevation range of the drawn ground is divided by this, and rounded to the nearest interval paper maps actually use (1, 2, 5, 10, 20, 25, 50, 100 m...). So the real count is close to this but not exactly it. Ignored when Interval is set.',
+    related: ['contourInterval', 'oceanLevel'],
+  },
+  sunFollowsView: {
+    label: 'Light',
+    units: 'follows the view, or fixed',
+    what:
+      'Where the light comes from, for the shading, the Tanaka contours and the banded hachures. Following the view, it comes from the top left of the sheet straight down, as every printed relief map is lit (lit from below, the eye reads hills as hollows), and swings round behind your left shoulder as the view tilts, so the faces you are looking at are the lit ones: from the left at 60°, from behind the left shoulder at 30° and below. It turns smoothly, so nothing jumps between the flat map and the camera. Untick it to fix the sun at a compass bearing instead, which stays on the same slopes however the map is turned.',
+    related: ['sunAzimuth', 'lookDown', 'tanakaClasses'],
+  },
+  sunAzimuth: {
+    label: 'Sun bearing',
+    units: 'degrees clockwise from true north',
+    what:
+      'A fixed light, as a compass bearing: 315 is from the north-west. It is tied to the ground, not the sheet, so turning the map turns the light with it. On a north-up map seen from above, 315 is the cartographic convention; on a turned or tilted one, the same bearing may light the faces turned away from you, which reads as flat or inside out. Light that follows the view avoids that.',
+    related: ['sunFollowsView', 'tanakaClasses', 'toneThreshold'],
+  },
+  weightMode: {
+    label: 'Heavier lines by',
+    units: 'passes or pen',
+    what:
+      'For the algorithms that vary line weight (Tanaka, contours by level): either draw the heavier groups several times over with one pen — the number sets how many passes the heaviest group gets — or give each group its own wider pen, which means changing pens between layers. Passes costs plotting time; pens cost your attention.',
+    related: ['tanakaClasses'],
+  },
+  tanakaClasses: {
+    label: 'Weight classes',
+    units: '1 to 6',
+    what:
+      'How many line weights the Tanaka contours use. A contour is heavier where the slope it lies on faces away from the light, so the relief seems to stand out of the paper. Each class is its own layer. The weight is averaged along each line over a short stretch so it changes calmly rather than flickering.',
+    related: ['sunAzimuth', 'weightMode', 'terrainSmoothing'],
+  },
+
+  // --- flow ---------------------------------------------------------------------
+  separation: {
+    label: 'Line spacing',
+    units: 'mm between lines',
+    what:
+      'For streamlines, the distance kept between neighbouring lines everywhere: a new line is started only where there is room, and stops when it comes closer than this to another. The result is even in density by design, so it shows direction, not height. For hachures it is the spacing between the slope lines that are then cut into strokes.',
+    related: ['hachureMinStroke', 'hachureGap'],
+  },
+  hachureMinStroke: {
+    label: 'Stroke length',
+    units: 'mm, shortest and longest',
+    what:
+      'Hachures are short strokes down the slope: shortest on the gentlest ground drawn, longest on the steepest, so length carries steepness. The range is taken from the steepness actually present on the sheet, so contrast is spent where the terrain varies. Strokes shorter than about 1 mm blot with a Cricut pen.',
+    related: ['hachureGap', 'separation', 'minStrokeLength'],
+  },
+  hachureGap: {
+    label: 'Stroke gap',
+    units: 'mm',
+    what:
+      'The break between successive hachure strokes along a slope line: 0.6 times this on the steepest ground drawn, rising to 1.6 times it on the gentlest, so steep ground reads darker. Level ground is left blank, which is the convention.',
+    related: ['hachureMinStroke', 'separation'],
+  },
+  hachureSpacing: {
+    label: 'Hachure spacing',
+    units: 'mm',
+    what:
+      'For banded (Lehmann) hachures: the gap between neighbouring strokes along each band. The strokes are evenly spaced whatever the slope, as the engravers drew them, so the tone comes from their length, not their density. Strokes from small summit rings are left out, so a peak shows as a white cap rather than a starburst. Shadowed strokes go to a second layer, drawn heavier: see Heavier lines by.',
+    related: ['bandInterval', 'weightMode', 'sunAzimuth'],
+  },
+  bandInterval: {
+    label: 'Band interval',
+    units: 'metres; blank picks one',
+    what:
+      'For banded hachures: the height between the auxiliary contours that cut the slope into rows. Each stroke runs from one to the next, so its length is the horizontal distance between them, short on steep ground and long on gentle. Blank chooses the interval that makes a stroke on the median slope about three spacings long. Nothing on level ground: flatter than 3° is left white.',
+    related: ['hachureSpacing', 'contourInterval'],
+  },
+  riverCatchment: {
+    label: 'Rivers from',
+    units: 'percent of the ground on the sheet',
+    what:
+      'For rivers and lakes: how much ground must drain through a point before a river is drawn there, as a share of all the ground on the sheet, so the same value gives a similar density of streams on any zoom. Lower draws more, smaller streams. Rivers draining fifteen times as much are drawn heavier as major rivers. Found from the elevation alone: hollows in the data are filled so rivers run on to the sea or the sheet edge instead of stopping. It cannot see culverts or canals, and on very flat ground the course is a guess.',
+    related: ['showLakes', 'terrainSmoothing', 'weightMode'],
+  },
+  showLakes: {
+    label: 'Lakes',
+    units: 'on/off',
+    what:
+      'For rivers and lakes: outline water surfaces, found as patches where the elevation data is exactly level (a lake surface is stored flat), larger than a fiftieth of a percent of the sheet. Rivers stop at the shore. Large perfectly flat land, such as reclaimed polders, can be mistaken for a lake; turn this off there. The sea is not a lake: set Sea level for that.',
+    related: ['riverCatchment', 'oceanLevel'],
+  },
+
+  // --- shading ----------------------------------------------------------------------
+  toneStyle: {
+    label: 'Style',
+    units: 'hatching or dots',
+    what:
+      'How the shading lays down tone. Hatching draws lines, closer together where it is darker. Dots places short marks (a stipple), more of them where it is darker, never closer than the dot spacing. Both read the same darkness and threshold.',
+    related: ['toneThreshold', 'hatchSpacing', 'dotSpacing'],
+  },
+  hatchDirection: {
+    label: 'Direction',
+    units: 'along contours, down the slope, or a fixed angle',
+    what:
+      'Straight down (90°): which way the hatching runs. Along contours and down the slope follow the terrain, and their spacing varies smoothly with darkness. A fixed angle draws straight etched-plate rules, in stepped shades (see Tonal levels). Tilted views always hatch with lines of equal distance between the ridge lines, so this does nothing there.',
+    related: ['hatchAngle', 'hatchLevels', 'hatchSpacing'],
+  },
+  hatchAngle: {
+    label: 'Hatch angle',
+    units: 'degrees',
+    what: 'The direction of the rules when hatching at a fixed angle, measured on the paper.',
+    related: ['hatchDirection'],
+  },
+  hatchSpacing: {
+    label: 'Hatch spacing',
+    units: 'mm',
+    what:
+      'The closest the hatching lines come, in the deepest shadow. Along contours or down the slope, the spacing then opens smoothly to four times this in the faintest shadow. At a fixed angle it is the spacing of the darkest shade. In tilted views it is the minimum gap a shading tier may have on paper; a tier that would be closer is not drawn, so the shading never fills solid. Set it from the test sheet: the smallest spacing whose lines stay separate with your pen and paper.',
+    related: ['hatchLevels', 'toneThreshold', 'hatchDirection'],
+  },
+  dotSpacing: {
+    label: 'Dot spacing',
+    units: 'mm',
+    what:
+      'The closest two dots may be, reached in the deepest shadow; fainter ground gets fewer dots, spread further apart. Set it from the test sheet: below a certain spacing dots merge into a blot.',
+    related: ['dotLength', 'toneThreshold'],
+  },
+  dotLength: {
+    label: 'Dot length',
+    units: 'mm',
+    what:
+      'Each dot is drawn as a tiny stroke this long, because a pen that lowers and lifts without moving can skip. Dots are exempt from the short-stroke filter, since they are short on purpose.',
+    related: ['dotSpacing', 'minStrokeLength'],
+  },
+  hatchLevels: {
+    label: 'Tonal levels',
+    units: 'number of shades',
+    what:
+      'How many distinct shades the hatching can show. Straight down at a fixed angle, the rules are split into this many interleaved sets, each switching on at a deeper darkness: with 4, a faint shadow gets one rule in four and the deepest gets every rule. In tilted views each level adds lines halfway, then a quarter of the way, between the ridge lines, at deeper darkness each time, and only where they stay at least the hatch spacing apart. Hatching along contours or down the slope varies smoothly instead, and dots vary continuously, so it is not shown for them.',
+    related: ['toneThreshold', 'hatchSpacing', 'lineDensity'],
+  },
+  toneThreshold: {
+    label: 'Threshold',
+    units: 'darkness, 0 to 1',
+    what:
+      'The darkness below which nothing is shaded. Darkness is 0 on level ground and on slopes facing the light, rising towards 1 on slopes turned fully away from it. Raise the threshold and only deep shadow gets ink, leaving more white paper; lower it and shading spreads onto gentle slopes. Applies to hatching and dots in every view.',
+    related: ['hatchLevels', 'sunAzimuth', 'terrainSmoothing'],
+  },
+
+  // --- paper -----------------------------------------------------------------------
+  paper: {
+    label: 'Size',
+    units: 'ISO sheet, orientation',
+    what:
+      'The sheet the SVG is laid out on, in millimetres. The map on screen is framed to its proportions. Every millimetre setting on this panel is measured on this sheet.',
+    related: ['margin'],
+  },
+  margin: {
+    label: 'Margin',
+    units: 'mm',
+    what:
+      'Blank paper kept around every edge. Nothing is drawn in it, so the drawable area is the sheet less twice this in each direction. Text placed at an edge sits inside it.',
+    related: ['paper', 'textItems'],
+  },
+  includeBackground: {
+    label: 'Sheet background',
+    units: 'on/off, colour',
+    what:
+      'Puts a filled rectangle of the paper colour behind the drawing in the SVG, so file viewers do not show black lines on a black or transparent page. A plotter ignores fills, but turn it off for a bare plot file if your software tries to draw it.',
+    related: ['paperOpacity'],
+  },
+  paperOpacity: {
+    label: 'Paper opacity',
+    units: 'percent, preview only',
+    what:
+      'How opaque the paper is in the preview here. Turn it down to see the lines against the map beneath. The exported SVG is unaffected.',
+    related: ['includeBackground'],
+  },
+  showCompass: {
+    label: 'Compass',
+    units: 'on/off, corner, radius in mm',
+    what:
+      'A compass rose drawn as strokes in one corner, on its own layer. It turns with the map so north stays north, and the map is cut away beneath it, since a plotter cannot fill a disc. Straight-down views only: a tilted view has no single north on the paper.',
+    related: ['margin'],
+  },
+
+  // --- tracks --------------------------------------------------------------------------
+  trackFiles: {
+    label: 'GPX routes',
+    units: 'files, pen, line style',
+    what:
+      'Routes drawn on the terrain, one pen per file by default. A file\'s sections inherit its colour, width and line style until you change one by hand. Routes ride the same smoothed relief as the ridge lines, so they sit on the ground the lines describe. In the SVG, sections sharing a colour and width are one layer, since that is one pen.',
+    related: ['trackMode', 'terrainSmoothing'],
+  },
+  trackMode: {
+    label: 'Behind a ridge',
+    units: 'dots, hide, or always show',
+    what:
+      'What a route does where nearer relief hides it: drawn as dots, left out, or drawn solid anyway. Only ground nearer than the route hides it.',
+    related: ['trackFiles', 'occlude'],
+  },
+
+  // --- text -------------------------------------------------------------------------------
+  textItems: {
+    label: 'Text',
+    units: 'lines of single-stroke lettering',
+    what:
+      'Lettering drawn as pen strokes, in a single-stroke (Hershey) font, so a plotter draws each letter once rather than its outline. Each item is placed against one of nine points of the drawable area and nudged by an offset in mm, with a size (the height of a capital letter, in mm), its own pen, and optionally clear paper cut out beneath it. Several lines are written one per line of the box. Items sharing a pen are one layer.',
+    related: ['margin', 'minStrokeLength'],
+  },
+
+  // --- optimization -----------------------------------------------------------------------
+  optimizePasses: {
+    label: 'Passes',
+    units: 'switches',
+    what:
+      'Clean-ups applied to the finished lines, in this order. Dedup removes segments drawn twice (contours and hatching produce many). Merge joins strokes whose ends meet, saving a pen lift. Sort reorders the drawing so the pen travels less between strokes, reversing strokes where that helps. Reloop moves where closed loops start so their seams do not line up. Simplify drops points that change the line by less than its tolerance. None of them moves a line by more than its tolerance.',
+    related: ['tolerances', 'minStrokeLength'],
+  },
+  tolerances: {
+    label: 'Tolerances',
+    units: 'mm: dedup, merge, simplify',
+    what:
+      'How close counts as the same. Dedup: segments within this of each other are one segment. Merge: stroke ends within this are joined; keep it well under the gaps of dashed line styles (0.8 mm at their smallest), or dashes are joined back into a solid line. Simplify: points the line passes within this of are dropped; keep it under your pen width.',
+    related: ['optimizePasses'],
+  },
+  minStrokeLength: {
+    label: 'Short strokes',
+    units: 'mm (0 = off), and what to do',
+    what:
+      'Strokes shorter than this length are dealt with as chosen: left, joined to the nearest stroke end, joined and then dropped if still short, removed, or lengthened to the minimum along their own direction. A pen pools ink each time it lowers, so very short strokes print as blots; the test sheet shows the length where your pen stops blotting. Layers of dots are exempt.',
+    related: ['shortJoinDistance', 'hachureMinStroke', 'dotLength'],
+  },
+  shortJoinDistance: {
+    label: 'Join distance',
+    units: 'mm (empty = the minimum length)',
+    what:
+      'The longest bridge a short stroke may be joined across. Joining draws a line where there was a gap; across the sub-millimetre gaps left by thresholds and hidden lines that is invisible.',
+    related: ['minStrokeLength'],
+  },
+
+  // --- machine --------------------------------------------------------------------------------
+  drawSpeed: {
+    label: 'Draw speed',
+    units: 'mm per second, pen down',
+    what:
+      'How fast your plotter draws. Used only for the time estimate. Measure it with the test sheet\'s timing blocks rather than trusting the machine\'s rated speed, which ignores acceleration on short strokes.',
+    related: ['travelSpeed', 'penLiftTime'],
+  },
+  travelSpeed: {
+    label: 'Travel speed',
+    units: 'mm per second, pen up',
+    what: 'How fast the pen moves between strokes. Used only for the time estimate; measure it with the test sheet.',
+    related: ['drawSpeed', 'penLiftTime'],
+  },
+  penLiftTime: {
+    label: 'Pen lift time',
+    units: 'seconds per lift and drop',
+    what:
+      'The time one pen lift and drop costs. On a sheet of many short strokes it is most of the plot. Used only for the time estimate; measure it with the test sheet.',
+    related: ['drawSpeed', 'travelSpeed', 'minStrokeLength'],
+  },
+  presetId: {
+    label: 'Preset',
+    units: 'a whole look, in one step',
+    what:
+      'Sets the algorithms, a pen for each, and the settings that make them work together, for a plotter that holds one pen at a time. Engraving 3D and Topographic 3D also tilt the camera and choose an altitude for a natural lens at the current zoom. Region, paper, text and detail are left alone, and everything can be changed afterwards. The estimates are for A3; the plan under This plot gives the real one.',
+    related: ['selectedAlgorithms', 'lookDown', 'penPlan'],
+  },
+  penPlan: {
+    label: 'Pens, in order',
+    units: 'one step per pen',
+    what:
+      'The order to plot the layers in, with a pen swap between steps: light colours before dark and fine pens before broad, with broad pens (0.8 mm and up) last whatever their colour, so a marker never smears the fine work and a slip in a light layer is hidden under the dark ones. Layers sharing a pen are one step. The exported SVG has its layers in this order and the plan in its description; the .txt is the same plan to print. Times use the draw speed, travel speed and lift time below.',
+    related: ['drawSpeed', 'minStrokeLength', 'presetId'],
+  },
+  penProfile: {
+    label: 'Pen and paper',
+    units: 'saved settings',
+    what:
+      'A named set of the settings that depend on your pen and paper rather than the map: pen width, the closest line and dot spacings that stay separate, dot length, shortest clean stroke, passes for heavier lines, and the three machine timings. Fill them in from a plotted test sheet, save, and apply later. Saved in this browser only.',
+    related: ['hatchSpacing', 'dotSpacing', 'minStrokeLength', 'drawSpeed'],
+  },
+};
+
+/** Every key the panel may ask about. */
+export const PARAM_KEYS = Object.keys(PARAM_INFO);

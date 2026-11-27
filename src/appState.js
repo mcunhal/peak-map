@@ -61,12 +61,15 @@ const appState = {
   // Sizes are in millimetres on the paper, so changing detail does not change
   // how the map looks.
   heightScale: 26,
-  smoothSteps: 0.9,
   oceanLevel: 0,
   occlude: true,
   separation: 4,
   contourInterval: '',
   contourCount: 25,
+  // The light: following the view (top left from above, behind the left
+  // shoulder tilted; see lighting.js), or fixed at sunAzimuth, a compass
+  // bearing from true north.
+  sunFollowsView: true,
   sunAzimuth: 315,
   weightMode: 'passes',
   weightPasses: 3,
@@ -83,21 +86,22 @@ const appState = {
   dotSpacing: 0.85,
   dotLength: 0.2,
   toneThreshold: 0.06,
-  // Terrain smoothing before the planar algorithms in the map view, in mm.
+  // Terrain smoothing, in mm of paper: one blur of the ground that every
+  // algorithm, the relief and the tracks all read, in every view.
   terrainSmoothing: 0.5,
 
-  // --- view: map from above, or a low aircraft looking to the horizon -------
-  viewMode: 'map',
-  cameraAltitude: 300,
-  cameraFov: 60,
-  // Degrees below level: 0 looks at the horizon, 85 nearly straight down.
-  cameraPitch: 10,
+  // --- view: one camera, aimed at the map centre ---------------------------
+  // Degrees below level. 90 is straight down, the classic map; anything less
+  // is drawn by the camera. The map's tilt follows it, and the other way round.
+  lookDown: 90,
+  // Metres above the ground the camera is aimed at. Sets how strong the
+  // perspective is; the map zoom sets how much is framed.
+  cameraAltitude: 8000,
   cameraMaxDistanceKm: 40,
   cameraExaggeration: 1.5,
   distantDetail: 0.5,
   showSkyline: true,
   depthBands: 1,
-  horizonSmoothing: 15,
 
   // --- page --------------------------------------------------------------
   paper: 'A3',
@@ -110,6 +114,23 @@ const appState = {
   paperOpacity: 100,
   terrainPenColor: '#161616',
   terrainPenWidth: 0.25,
+
+  // The pen preset last applied ('' once nothing has been, or for your own).
+  presetId: '',
+
+  // --- rivers and banded hachures --------------------------------------------
+  // Smallest catchment drawn as a river, as a percentage of the sheet's ground.
+  riverCatchment: 0.1,
+  showLakes: true,
+  // Banded (Lehmann) hachures: mm between strokes along a band, and metres
+  // between bands ('' picks one from the terrain).
+  hachureSpacing: 1.1,
+  bandInterval: '',
+
+  // --- text ----------------------------------------------------------------
+  // Plotted lettering, in a single-stroke font. Each item:
+  // {id, text, font, size (cap height, mm), anchor, dx, dy, rotation, color, width, clear}
+  textItems: [],
 
   // --- compass -----------------------------------------------------------
   showCompass: true,
@@ -151,9 +172,18 @@ const appState = {
   dedupTolerance: 0.05,
   mergeTolerance: 0.15,
   simplifyTolerance: 0.08,
+  // The machine, for the time estimate only. Measure them with the test sheet.
   drawSpeed: 60,
   travelSpeed: 150,
   penLiftTime: 0.2,
+  // Measured times of the test sheet's three blocks, seconds; and its fit.
+  timingT1: '',
+  timingT2: '',
+  timingT3: '',
+  timingFit: null,
+  // Pen and paper profiles, kept in this browser (see penProfiles.js).
+  penProfiles: [],
+  penProfileName: '',
   // Short strokes. 0 = off; about 1 mm suits a Cricut pen.
   minStrokeLength: 0,
   shortStrokeAction: 'join',
@@ -168,6 +198,12 @@ const appState = {
   shortJoinDistance: '',
 
   // --- results and ui ----------------------------------------------------
+  // The last plot as pens: steps in plotting order, times, short-stroke share.
+  penPlan: null,
+  // Which setting's (i) is open, if any.
+  infoKey: null,
+  // What the camera would draw with, refreshed as the map moves.
+  cameraInfo: null,
   metrics: null,
   vpypeRecipe: null,
   renderInfo: null,

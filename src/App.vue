@@ -19,66 +19,71 @@
       <div class='settings-form' v-if='settingsOpen && shouldDraw'>
         <find-bounds></find-bounds>
 
-        <h3>Terrain</h3>
+        <h3>Preset</h3>
         <div class='row'>
-          <div class='col'>View</div>
+          <div class='col'>Start from<param-info k='presetId'></param-info></div>
           <div class='col c-2'>
-            <select v-model='viewMode'>
-              <option value='map'>Map (from above)</option>
-              <option value='horizon'>Aircraft (perspective)</option>
+            <select :value='presetId' @change='onPresetChosen($event.target.value)'>
+              <option value=''>(your own settings)</option>
+              <option v-for='p in presets' :value='p.id' :key='p.id'>{{p.name}}</option>
             </select>
           </div>
         </div>
+        <div class='row' v-if='currentPreset'>
+          <div class='col'></div>
+          <div class='col c-2 hint'>{{currentPreset.description}} {{currentPreset.estimate}}. Change anything after; the plot always goes light pens first.</div>
+        </div>
+
+        <h3>View</h3>
+        <div class='row'>
+          <div class='col'>Look down (&deg;)<param-info k='lookDown'></param-info></div>
+          <div class='col c-2'>
+            <input type='range' min='1' max='90' step='0.5' v-model.number='lookDown'>
+            <input type='number' step='0.5' v-model.number='lookDown' min='1' max='90'>
+          </div>
+        </div>
+        <div class='row' v-if='!isHorizon'>
+          <div class='col'></div>
+          <div class='col c-2 hint'>Straight down: the sheet is a map. Lower this, or tilt the map (right-drag, or two fingers), to look across the land as from an aircraft.</div>
+        </div>
         <template v-if='isHorizon'>
-          <div class='row'><div class='col'></div><div class='col c-2 hint'>Camera stands over the map centre, looking along the map's bearing. Rotate the map to turn it.</div></div>
           <div class='row'>
-            <div class='col'>Camera altitude (m)</div>
+            <div class='col'>Camera altitude (m)<param-info k='cameraAltitude'></param-info></div>
             <div class='col c-2'>
-              <input type='range' min='50' max='15000' step='50' v-model='cameraAltitude'>
-              <input type='number' step='10' v-model='cameraAltitude' min='20' max='50000'>
+              <input type='range' min='0' max='1000' step='1' v-model.number='altitudeSlider'>
+              <input type='number' class='wide-number' step='100' v-model.number='cameraAltitude' min='50' max='200000'>
             </div>
           </div>
-          <div class='row'>
-            <div class='col'>Field of view (&deg;)</div>
-            <div class='col c-2'>
-              <input type='range' min='20' max='120' step='1' v-model='cameraFov'>
-              <input type='number' step='1' v-model='cameraFov' min='20' max='120'>
-            </div>
-          </div>
-          <div class='row'>
-            <div class='col'>Look down (&deg;)</div>
-            <div class='col c-2'>
-              <input type='range' min='0' max='85' step='1' v-model='cameraPitch'>
-              <input type='number' step='1' v-model='cameraPitch' min='0' max='85'>
-            </div>
-          </div>
-          <div class='row'>
+          <div class='row' v-if='cameraInfo'>
             <div class='col'></div>
-            <div class='col c-2 hint'>0&deg; looks level, with the horizon across the middle; about 10&deg; puts it near the top. Go higher and steeper to look down on the land, up to nearly straight down at 85&deg;.</div>
-          </div>
-          <div class='row'>
-            <div class='col'>Max distance (km)</div>
-            <div class='col c-2'>
-              <input type='range' min='5' max='150' step='1' v-model='cameraMaxDistanceKm'>
-              <input type='number' step='1' v-model='cameraMaxDistanceKm' min='5' max='150'>
+            <div class='col c-2 hint'>
+              Aimed at the map centre, {{cameraInfo.distanceKm.toFixed(1)}} km away, through a {{cameraInfo.fov.toFixed(1)}}&deg; lens, framing {{cameraInfo.frameKm.toFixed(1)}} km there.
+              <strong v-if='cameraInfo.fovClamped'>{{cameraInfo.fov >= 100 ? 'Too low for this framing: the sheet shows less than the map. Climb, or zoom the map in.' : 'So high the lens is as long as it goes: the sheet shows more than the map. Descend, or zoom out.'}}</strong>
             </div>
           </div>
           <div class='row'>
-            <div class='col'>Exaggeration</div>
+            <div class='col'>Exaggeration<param-info k='cameraExaggeration'></param-info></div>
             <div class='col c-2'>
               <input type='range' min='1' max='10' step='0.1' v-model='cameraExaggeration'>
               <input type='number' step='0.1' v-model='cameraExaggeration' min='1' max='10'>
             </div>
           </div>
           <div class='row'>
-            <div class='col'>Distant detail</div>
+            <div class='col'>Max distance (km)<param-info k='cameraMaxDistanceKm'></param-info></div>
+            <div class='col c-2'>
+              <input type='range' min='5' max='150' step='1' v-model='cameraMaxDistanceKm'>
+              <input type='number' step='1' v-model='cameraMaxDistanceKm' min='5' max='150'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Distant detail<param-info k='distantDetail'></param-info></div>
             <div class='col c-2'>
               <input type='range' min='0' max='1' step='0.05' v-model='distantDetail'>
               <input type='number' step='0.05' v-model='distantDetail' min='0' max='1'>
             </div>
           </div>
           <div class='row'>
-            <div class='col'>Depth bands</div>
+            <div class='col'>Depth bands<param-info k='depthBands'></param-info></div>
             <div class='col c-2'>
               <select v-model.number='depthBands'>
                 <option :value='1'>1 (one layer)</option>
@@ -88,7 +93,7 @@
             </div>
           </div>
           <div class='row'>
-            <div class='col'>Skyline</div>
+            <div class='col'>Skyline<param-info k='showSkyline'></param-info></div>
             <div class='col c-2'>
               <input type='checkbox' v-model='showSkyline'>
               <template v-if='showSkyline'>
@@ -98,16 +103,11 @@
               </template>
             </div>
           </div>
-          <div class='row'>
-            <div class='col'>Smoothing (m)</div>
-            <div class='col c-2'>
-              <input type='range' min='0' max='60' step='1' v-model='horizonSmoothing'>
-              <input type='number' step='1' v-model='horizonSmoothing' min='0' max='60'>
-            </div>
-          </div>
         </template>
+
+        <h3>Terrain</h3>
         <div class='row'>
-          <div class='col'>Algorithms</div>
+          <div class='col'>Algorithms<param-info k='selectedAlgorithms'></param-info></div>
           <div class='col c-2 algorithm-list'>
             <div class='algorithm' v-for='a in algorithms' :key='a.id'>
               <label class='algorithm-name'>
@@ -127,16 +127,15 @@
 
         <template v-if="canDrape && !isHorizon">
           <div class='row'>
-            <div class='col'>Drape</div>
+            <div class='col'>Drape<param-info k='drape'></param-info></div>
             <div class='col c-2'>
               <label><input type='checkbox' v-model='drape'> onto the relief</label>
             </div>
           </div>
-          <div class='row'><div class='col'></div><div class='col c-2 hint'>Lifts the flat drawings onto the relief and cuts them where it hides them, so they agree with the ridge lines instead of lying over them. Works without ridge lines too: the relief still hides, it just is not drawn.</div></div>
-        </template>
+          </template>
 
         <div class='row'>
-          <div class='col'>Elevation data</div>
+          <div class='col'>Elevation data<param-info k='demSource'></param-info></div>
           <div class='col c-2'>
             <select v-model='demSource'>
               <option v-for='s in demSources' :value='s.id' :key='s.id' :disabled='!s.available'>{{s.name}}</option>
@@ -146,57 +145,59 @@
         <lidar-panel></lidar-panel>
 
         <div class='row'>
-          <div class='col'>Detail</div>
+          <div class='col'>Detail<param-info k='detail'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='200' max='1600' step='50' v-model='detail'>
             <input type='number' step='50' v-model='detail' min='200' max='1600'>
           </div>
         </div>
-        <div class='row'><div class='col'></div><div class='col c-2 hint'>How finely the terrain is sampled. Sizes below are in millimetres on the paper, so this changes how much resolves, not how the map looks.</div></div>
+        <div class='row'>
+          <div class='col'>Terrain smoothing (mm)<param-info k='terrainSmoothing'></param-info></div>
+          <div class='col c-2'>
+            <input type='range' min='0' max='3' step='0.1' v-model='terrainSmoothing'>
+            <input type='number' step='0.1' v-model='terrainSmoothing' min='0' max='3'>
+          </div>
+        </div>
 
-        <div class='row' v-if='drawsRows && !isHorizon'>
-          <div class='col'>Line count</div>
+        <div class='row' v-if='drawsRows'>
+          <div class='col'>Line count<param-info k='lineDensity'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='10' max='200' step='1' v-model='lineDensity'>
             <input type='number' step='1' v-model='lineDensity' min='10' max='200'>
           </div>
         </div>
-        <div class='row' v-if='hasRelief && !isHorizon'>
-          <div class='col'>Relief height (mm)</div>
+        <div class='row' v-if='showsReliefHeight'>
+          <div class='col'>Relief height (mm)<param-info k='heightScale'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='2' max='120' step='1' v-model='heightScale'>
             <input type='number' step='1' v-model='heightScale' min='2' max='120'>
           </div>
         </div>
-        <div class='row' v-if='drawsRows && !isHorizon'>
-          <div class='col'>Smoothing (mm)</div>
-          <div class='col c-2'>
-            <input type='range' min='0' max='6' step='0.1' v-model='smoothSteps'>
-            <input type='number' step='0.1' v-model='smoothSteps' min='0' max='6'>
-          </div>
+        <div class='row' v-if='showsReliefHeight && isHorizon'>
+          <div class='col'></div>
+          <div class='col c-2 hint'>At {{lookDown}}&deg; the camera keeps {{Math.round(reliefShare * 100)}}% of it; the rest of the relief is perspective.</div>
         </div>
         <div class='row'>
-          <div class='col'>Ocean level</div>
+          <div class='col'>Ocean level<param-info k='oceanLevel'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='-20' max='500' step='1' v-model='oceanLevel'>
             <input type='number' step='1' v-model='oceanLevel' min='-20' max='500'>
           </div>
         </div>
-        <div class='row'><div class='col'></div><div class='col c-2 hint'>Ground at or below this is not drawn by any algorithm, and does not count towards the elevation range. Terrarium carries real bathymetry, so on a coastal sheet this is what stops the seabed being drawn and scaled as if it were land.</div></div>
         <div class='row' v-if='hasRelief && !isHorizon'>
-          <div class='col'>Hide what is behind</div>
+          <div class='col'>Hide what is behind<param-info k='occlude'></param-info></div>
           <div class='col c-2'><input type='checkbox' v-model='occlude'></div>
         </div>
 
         <template v-if='isContourFamily'>
           <div class='row'>
-            <div class='col'>Interval (m)</div>
+            <div class='col'>Interval (m)<param-info k='contourInterval'></param-info></div>
             <div class='col c-2'>
               <input type='number' step='10' v-model='contourInterval' placeholder='auto' min='1'>
             </div>
           </div>
           <div class='row'>
-            <div class='col'>Contours, if auto</div>
+            <div class='col'>Contours, if auto<param-info k='contourCount'></param-info></div>
             <div class='col c-2'>
               <input type='range' min='5' max='80' step='1' v-model='contourCount'>
               <input type='number' step='1' v-model='contourCount' min='5' max='80'>
@@ -205,15 +206,19 @@
         </template>
 
         <div class='row' v-if='isLit'>
-          <div class='col'>Sun azimuth</div>
+          <div class='col'>Light<param-info k='sunFollowsView'></param-info></div>
+          <div class='col c-2'><label><input type='checkbox' v-model='sunFollowsView'> follows the view</label></div>
+        </div>
+        <div class='row' v-if='isLit && sunFollowsView'><div class='col'></div><div class='col c-2 hint'>From {{lightDescription}}.</div></div>
+        <div class='row' v-if='isLit && !sunFollowsView'>
+          <div class='col'>Sun bearing<param-info k='sunAzimuth'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='0' max='359' step='1' v-model='sunAzimuth'>
             <input type='number' step='1' v-model='sunAzimuth' min='0' max='359'>
           </div>
         </div>
-        <div class='row' v-if='isLit && isHorizon'><div class='col'></div><div class='col c-2 hint'>Light at about 225&deg; (behind your left shoulder) suits this view.</div></div>
         <div class='row' v-if='variesWeight'>
-          <div class='col'>Heavier lines by</div>
+          <div class='col'>Heavier lines by<param-info k='weightMode'></param-info></div>
           <div class='col c-2'>
             <select v-model='weightMode'>
               <option value='passes'>drawing them again (one pen)</option>
@@ -223,7 +228,7 @@
           </div>
         </div>
         <div class='row' v-if="selectedAlgorithms.includes('tanaka')">
-          <div class='col'>Weight classes</div>
+          <div class='col'>Weight classes<param-info k='tanakaClasses'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='1' max='6' step='1' v-model='tanakaClasses'>
             <input type='number' step='1' v-model='tanakaClasses' min='1' max='6'>
@@ -231,7 +236,7 @@
         </div>
 
         <div class='row' v-if='isFlowFamily'>
-          <div class='col'>Line spacing (mm)</div>
+          <div class='col'>Line spacing (mm)<param-info k='separation'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='0.8' max='15' step='0.1' v-model='separation'>
             <input type='number' step='0.1' v-model='separation' min='0.8' max='15'>
@@ -239,25 +244,54 @@
         </div>
         <template v-if="selectedAlgorithms.includes('hachures')">
           <div class='row'>
-            <div class='col'>Stroke length (mm)</div>
+            <div class='col'>Stroke length (mm)<param-info k='hachureMinStroke'></param-info></div>
             <div class='col c-2'>
               <input type='number' step='0.1' min='0.2' max='10' v-model='hachureMinStroke'>
               <input type='number' step='0.1' min='0.4' max='20' v-model='hachureMaxStroke'>
             </div>
           </div>
           <div class='row'>
-            <div class='col'>Stroke gap (mm)</div>
+            <div class='col'>Stroke gap (mm)<param-info k='hachureGap'></param-info></div>
             <div class='col c-2'>
               <input type='range' min='0.2' max='8' step='0.1' v-model='hachureGap'>
               <input type='number' step='0.1' min='0.2' max='8' v-model='hachureGap'>
             </div>
           </div>
-          <div class='row'><div class='col'></div><div class='col c-2 hint'>Short on gentle ground, long on steep, blank where level.</div></div>
+          </template>
+
+        <template v-if="selectedAlgorithms.includes('hachures-lehmann')">
+          <div class='row'>
+            <div class='col'>Hachure spacing (mm)<param-info k='hachureSpacing'></param-info></div>
+            <div class='col c-2'>
+              <input type='range' min='0.5' max='4' step='0.1' v-model='hachureSpacing'>
+              <input type='number' step='0.1' min='0.5' max='4' v-model='hachureSpacing'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Band interval (m)<param-info k='bandInterval'></param-info></div>
+            <div class='col c-2'>
+              <input type='number' step='5' min='5' v-model='bandInterval' placeholder='auto'>
+            </div>
+          </div>
+        </template>
+
+        <template v-if="selectedAlgorithms.includes('drainage')">
+          <div class='row'>
+            <div class='col'>Rivers from (% of sheet)<param-info k='riverCatchment'></param-info></div>
+            <div class='col c-2'>
+              <input type='range' min='0.01' max='2' step='0.01' v-model='riverCatchment'>
+              <input type='number' class='wide-number' step='0.01' min='0.005' max='5' v-model='riverCatchment'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Lakes<param-info k='showLakes'></param-info></div>
+            <div class='col c-2'><label><input type='checkbox' v-model='showLakes'> outline level water</label></div>
+          </div>
         </template>
 
         <template v-if="selectedAlgorithms.includes('hillshade-hatching')">
           <div class='row'>
-            <div class='col'>Style</div>
+            <div class='col'>Style<param-info k='toneStyle'></param-info></div>
             <div class='col c-2'>
               <select v-model='toneStyle'>
                 <option value='hatch'>Hatching</option>
@@ -266,8 +300,8 @@
             </div>
           </div>
           <template v-if="toneStyle === 'hatch'">
-            <div class='row'>
-              <div class='col'>Direction</div>
+            <div class='row' v-if='!isHorizon'>
+              <div class='col'>Direction<param-info k='hatchDirection'></param-info></div>
               <div class='col c-2'>
                 <select v-model='hatchDirection'>
                   <option value='contour'>Along contours</option>
@@ -276,15 +310,15 @@
                 </select>
               </div>
             </div>
-            <div class='row' v-if="hatchDirection === 'angle'">
-              <div class='col'>Hatch angle</div>
+            <div class='row' v-if="hatchDirection === 'angle' && !isHorizon">
+              <div class='col'>Hatch angle<param-info k='hatchAngle'></param-info></div>
               <div class='col c-2'>
                 <input type='range' min='0' max='179' step='1' v-model='hatchAngle'>
                 <input type='number' step='1' v-model='hatchAngle' min='0' max='179'>
               </div>
             </div>
             <div class='row'>
-              <div class='col'>Hatch spacing (mm)</div>
+              <div class='col'>Hatch spacing (mm)<param-info k='hatchSpacing'></param-info></div>
               <div class='col c-2'>
                 <input type='range' min='0.2' max='4' step='0.1' v-model='hatchSpacing'>
                 <input type='number' step='0.1' v-model='hatchSpacing' min='0.2' max='4'>
@@ -293,46 +327,39 @@
           </template>
           <template v-else>
             <div class='row'>
-              <div class='col'>Dot spacing (mm)</div>
+              <div class='col'>Dot spacing (mm)<param-info k='dotSpacing'></param-info></div>
               <div class='col c-2'>
                 <input type='range' min='0.3' max='4' step='0.05' v-model='dotSpacing'>
                 <input type='number' step='0.05' v-model='dotSpacing' min='0.3' max='4'>
               </div>
             </div>
             <div class='row'>
-              <div class='col'>Dot length (mm)</div>
+              <div class='col'>Dot length (mm)<param-info k='dotLength'></param-info></div>
               <div class='col c-2'>
                 <input type='range' min='0.05' max='1' step='0.05' v-model='dotLength'>
                 <input type='number' step='0.05' v-model='dotLength' min='0.05' max='1'>
               </div>
             </div>
           </template>
-          <div class='row'>
-            <div class='col'>Tonal levels</div>
+          <div class='row' v-if='usesTonalLevels'>
+            <div class='col'>Tonal levels<param-info k='hatchLevels'></param-info></div>
             <div class='col c-2'>
               <input type='range' min='1' max='8' step='1' v-model='hatchLevels'>
               <input type='number' step='1' v-model='hatchLevels' min='1' max='8'>
             </div>
           </div>
           <div class='row'>
-            <div class='col'>Threshold</div>
+            <div class='col'>Threshold<param-info k='toneThreshold'></param-info></div>
             <div class='col c-2'>
               <input type='range' min='0' max='0.5' step='0.01' v-model='toneThreshold'>
               <input type='number' step='0.01' v-model='toneThreshold' min='0' max='0.5'>
-            </div>
-          </div>
-          <div class='row' v-if='!isHorizon'>
-            <div class='col'>Terrain smoothing (mm)</div>
-            <div class='col c-2'>
-              <input type='range' min='0' max='3' step='0.1' v-model='terrainSmoothing'>
-              <input type='number' step='0.1' v-model='terrainSmoothing' min='0' max='3'>
             </div>
           </div>
         </template>
 
         <h3>Paper</h3>
         <div class='row'>
-          <div class='col'>Size</div>
+          <div class='col'>Size<param-info k='paper'></param-info></div>
           <div class='col c-2'>
             <select v-model='paper'>
               <option v-for='p in papers' :value='p' :key='p'>{{p}}</option>
@@ -344,14 +371,14 @@
           </div>
         </div>
         <div class='row'>
-          <div class='col'>Margin (mm)</div>
+          <div class='col'>Margin (mm)<param-info k='margin'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='0' max='60' step='1' v-model='margin'>
             <input type='number' step='1' v-model='margin' min='0' max='60'>
           </div>
         </div>
         <div class='row'>
-          <div class='col'>Sheet background</div>
+          <div class='col'>Sheet background<param-info k='includeBackground'></param-info></div>
           <div class='col c-2'>
             <input type='checkbox' v-model='includeBackground'>
             <input type='color' v-model='paperColor' :disabled='!includeBackground'>
@@ -359,23 +386,15 @@
           </div>
         </div>
         <div class='row'>
-          <div class='col'>Paper opacity</div>
+          <div class='col'>Paper opacity<param-info k='paperOpacity'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='0' max='100' step='1' v-model='paperOpacity'>
             <input type='number' step='1' min='0' max='100' v-model='paperOpacity'>
           </div>
         </div>
-        <div class='row'><div class='col'></div><div class='col c-2 hint'>Preview only. Turn it down to see the lines against the map; the exported file is unaffected.</div></div>
-        <div class='row'>
-          <div class='col'>Terrain pen</div>
-          <div class='col c-2'>
-            <input type='color' v-model='terrainPenColor'>
-            <input type='number' step='0.05' v-model='terrainPenWidth' min='0.05' max='2'>
-          </div>
-        </div>
 
         <div class='row' v-if='!isHorizon'>
-          <div class='col'>Compass</div>
+          <div class='col'>Compass<param-info k='showCompass'></param-info></div>
           <div class='col c-2'>
             <input type='checkbox' v-model='showCompass'>
             <select v-model='compassCorner' :disabled='!showCompass'>
@@ -384,14 +403,10 @@
             <input type='number' step='1' min='4' max='40' v-model='compassRadius' :disabled='!showCompass'>
           </div>
         </div>
-        <div class='row' v-if='showCompass && !isHorizon'>
-          <div class='col'></div>
-          <div class='col c-2 hint'>Drawn as strokes, and turns with the map so north stays north.</div>
-        </div>
 
         <h3>GPX routes</h3>
         <div class='row'>
-          <div class='col'>Add files</div>
+          <div class='col'>Add files<param-info k='trackFiles'></param-info></div>
           <div class='col c-2'><input type='file' accept='.gpx' multiple @change='onGpxChosen'></div>
         </div>
         <template v-for='file in trackFiles'>
@@ -429,7 +444,7 @@
         </template>
 
         <div class='row' v-if='trackFiles.length'>
-          <div class='col'>Behind a ridge</div>
+          <div class='col'>Behind a ridge<param-info k='trackMode'></param-info></div>
           <div class='col c-2'>
             <select v-model='trackMode'>
               <option value='dotted'>draw as dots</option>
@@ -439,9 +454,39 @@
           </div>
         </div>
 
+        <h3>Text</h3>
+        <div class='row'>
+          <div class='col'>Lettering<param-info k='textItems'></param-info></div>
+          <div class='col c-2'>
+            <a href='#' @click.prevent='addText(true)'>add title</a>&nbsp;&nbsp;
+            <a href='#' @click.prevent='addText(false)'>add text</a>
+          </div>
+        </div>
+        <div class='text-item' v-for='item in textItems' :key='item.id'>
+          <textarea v-model='item.text' rows='2' placeholder='Text; a new line for each line'></textarea>
+          <div class='text-controls'>
+            <select v-model='item.font' title='font'>
+              <option v-for='f in textFonts' :value='f.id' :key='f.id'>{{f.name}}</option>
+            </select>
+            <label title='height of a capital letter, mm'>size <input type='number' step='0.5' min='1' max='60' v-model.number='item.size'></label>
+            <select v-model='item.anchor' title='where on the sheet'>
+              <option v-for='a in textAnchors' :value='a' :key='a'>{{a}}</option>
+            </select>
+          </div>
+          <div class='text-controls'>
+            <label title='nudge right, mm'>x <input type='number' step='1' v-model.number='item.dx'></label>
+            <label title='nudge down, mm'>y <input type='number' step='1' v-model.number='item.dy'></label>
+            <label title='degrees clockwise'>turn <input type='number' step='5' v-model.number='item.rotation'></label>
+            <input type='color' v-model='item.color' title='pen colour'>
+            <input type='number' step='0.05' min='0.05' max='2' v-model.number='item.width' title='pen width, mm'>
+            <label title='clear the drawing under the text'><input type='checkbox' v-model='item.clear'> clear</label>
+            <a href='#' @click.prevent='removeText(item.id)'>remove</a>
+          </div>
+        </div>
+
         <h3>Plot optimization</h3>
         <div class='row'>
-          <div class='col'>Passes</div>
+          <div class='col'>Passes<param-info k='optimizePasses'></param-info></div>
           <div class='col c-2 passes'>
             <label><input type='checkbox' v-model='optimizeDedup'> dedup</label>
             <label><input type='checkbox' v-model='optimizeMerge'> merge</label>
@@ -451,7 +496,7 @@
           </div>
         </div>
         <div class='row'>
-          <div class='col'>Tolerances (mm)</div>
+          <div class='col'>Tolerances (mm)<param-info k='tolerances'></param-info></div>
           <div class='col c-2'>
             <input type='number' step='0.01' v-model='dedupTolerance' min='0' title='deduplicate'>
             <input type='number' step='0.01' v-model='mergeTolerance' min='0' title='merge'>
@@ -459,7 +504,7 @@
           </div>
         </div>
         <div class='row'>
-          <div class='col'>Short strokes</div>
+          <div class='col'>Short strokes<param-info k='minStrokeLength'></param-info></div>
           <div class='col c-2'>
             <input type='number' step='0.1' min='0' v-model='minStrokeLength' title='minimum length, mm (0 = off)'>
             <span class='unit'>mm min</span>
@@ -469,29 +514,96 @@
           </div>
         </div>
         <div class='row' v-if="Number(minStrokeLength) > 0 && (shortStrokeAction === 'join' || shortStrokeAction === 'join-or-drop')">
-          <div class='col'>Join distance (mm)</div>
+          <div class='col'>Join distance (mm)<param-info k='shortJoinDistance'></param-info></div>
           <div class='col c-2'>
             <input type='number' step='0.1' min='0' v-model='shortJoinDistance' placeholder='same'>
           </div>
         </div>
-        <div class='row'><div class='col'></div><div class='col c-2 hint'>0 turns it off; about 1 mm suits a Cricut pen. Layers of dots are exempt.</div></div>
+
+        <h3>Pen and paper</h3>
+        <div class='row'>
+          <div class='col'>Test sheet</div>
+          <div class='col c-2'>
+            <a href='#' @click.prevent='doExportTestSheet'>download A4 test sheet (.svg)</a>
+          </div>
+        </div>
+        <div class='row'><div class='col'></div><div class='col c-2 hint'>Plot it with the pen and paper you mean to use. Read off the finest spacings and shortest stroke that come out clean, set them below, and time its three blocks.</div></div>
+        <div class='row'>
+          <div class='col'>Measured (s)</div>
+          <div class='col c-2'>
+            <input type='number' step='0.1' min='0' v-model='timingT1' placeholder='T1' title='T1, drawing'>
+            <input type='number' step='0.1' min='0' v-model='timingT2' placeholder='T2' title='T2, travel'>
+            <input type='number' step='0.1' min='0' v-model='timingT3' placeholder='T3' title='T3, lifts'>
+            <a href='#' @click.prevent='fitTiming'>fit</a>
+          </div>
+        </div>
+        <div class='row' v-if='timingFit'>
+          <div class='col'></div>
+          <div class='col c-2 hint'>
+            <template v-if='timingFit.error'>{{timingFit.error}}</template>
+            <template v-else>
+              draws {{timingFit.drawSpeed.toFixed(1)}} mm/s, travels {{timingFit.travelSpeed.toFixed(1)}} mm/s, {{timingFit.penLiftTime.toFixed(2)}} s a lift.
+              <a href='#' @click.prevent='useTiming'>use these</a>
+            </template>
+          </div>
+        </div>
+        <div class='row'>
+          <div class='col'>Draw speed (mm/s)<param-info k='drawSpeed'></param-info></div>
+          <div class='col c-2'><input type='number' step='1' min='1' v-model='drawSpeed'></div>
+        </div>
+        <div class='row'>
+          <div class='col'>Travel speed (mm/s)<param-info k='travelSpeed'></param-info></div>
+          <div class='col c-2'><input type='number' step='1' min='1' v-model='travelSpeed'></div>
+        </div>
+        <div class='row'>
+          <div class='col'>Pen lift time (s)<param-info k='penLiftTime'></param-info></div>
+          <div class='col c-2'><input type='number' step='0.01' min='0' v-model='penLiftTime'></div>
+        </div>
+        <div class='row'>
+          <div class='col'>Profiles<param-info k='penProfile'></param-info></div>
+          <div class='col c-2'>
+            <input type='text' class='profile-name' v-model='penProfileName' placeholder='e.g. 0.4 fineliner, cartridge'>
+            <a href='#' @click.prevent='saveProfile'>save</a>
+          </div>
+        </div>
+        <div class='row' v-for='p in penProfiles' :key='p.name'>
+          <div class='col track-name'>{{p.name}}</div>
+          <div class='col c-2'>
+            <a href='#' @click.prevent='applyProfile(p)'>apply</a>&nbsp;&nbsp;
+            <a href='#' @click.prevent='deleteProfile(p)'>delete</a>
+            <span class='hint'>&nbsp;pen {{p.values.penWidth}} mm, lines {{p.values.hatchSpacing}}, dots {{p.values.dotSpacing}}</span>
+          </div>
+        </div>
 
         <div v-if='metrics'>
           <h3>This plot</h3>
-          <div class='row'><div class='col'>Estimated time</div><div class='col c-2'>{{metrics.time}}</div></div>
+          <div class='row'><div class='col'>Estimated time<param-info k='drawSpeed'></param-info></div><div class='col c-2'>{{metrics.time}}</div></div>
           <div class='row'><div class='col'>Pen down</div><div class='col c-2'>{{metrics.penDown}}</div></div>
           <div class='row'><div class='col'>Pen up</div><div class='col c-2'>{{metrics.penUp}}</div></div>
           <div class='row'><div class='col'>Pen lifts</div><div class='col c-2'>{{metrics.lifts}} over {{metrics.paths}} paths</div></div>
-          <div class='row' v-if='metrics.shortStrokes'><div class='col'>Short strokes</div><div class='col c-2'>{{metrics.shortStrokes}}</div></div>
-          <div class='row' v-if='metrics.dots'><div class='col'>Dots</div><div class='col c-2'>{{metrics.dots}}</div></div>
-          <div class='row' v-if='metrics.saved'><div class='col'>Optimizer</div><div class='col c-2'>{{metrics.saved}}</div></div>
-          <div class='row' v-if='sheetPitch > 0'>
-            <div class='col'>Tilt</div>
+          <div class='row' v-if='metrics.shortStrokes'>
+            <div class='col'>Short strokes</div>
             <div class='col c-2'>
-              {{sheetPitch}}&deg; &mdash; drawn in perspective, far ground compressed
-              <span v-if='sheetClamped'> (limited, to keep the horizon off the sheet)</span>
+              {{metrics.shortStrokes}}
+              <template v-if='penPlan && penPlan.shortStrokes'>({{(penPlan.shortStrokes.share * 100).toFixed(1)}}%)</template>
             </div>
           </div>
+          <div class='row' v-if='penPlan && penPlan.shortStrokes && penPlan.shortStrokes.warn'>
+            <div class='col'></div>
+            <div class='col c-2 warning'>More than 5% of strokes are under {{penPlan.shortStrokes.minStrokeLength}} mm, and will print as blots on a plotter that pools ink at each pen-down. Set Short strokes to join or drop them, or widen the spacing.</div>
+          </div>
+          <div class='row' v-if='metrics.dots'><div class='col'>Dots</div><div class='col c-2'>{{metrics.dots}}</div></div>
+          <div class='row' v-if='metrics.saved'><div class='col'>Optimizer</div><div class='col c-2'>{{metrics.saved}}</div></div>
+          <template v-if='penPlan && penPlan.plan.steps.length'>
+            <div class='row'>
+              <div class='col'>Pens, in order<param-info k='penPlan'></param-info></div>
+              <div class='col c-2'>{{penPlan.plan.steps.length}} pen{{penPlan.plan.steps.length === 1 ? '' : 's'}}, {{penPlan.plan.penChanges}} change{{penPlan.plan.penChanges === 1 ? '' : 's'}}&nbsp;<a href='#' @click.prevent='doExportPenPlan'>plan (.txt)</a></div>
+            </div>
+            <div class='row pen-step' v-for='step in penPlan.plan.steps' :key='step.step'>
+              <div class='col'><span class='pen-swatch' :style="{background: step.color, height: Math.max(2, Math.min(8, step.width * 6)) + 'px'}"></span>{{step.step}}. {{step.width}} mm</div>
+              <div class='col c-2'>{{step.layers.map(l => l.label + (l.passes > 1 ? ' x' + l.passes : '')).join(', ')}} &middot; {{formatSeconds(step.seconds)}}</div>
+            </div>
+          </template>
           <div class='row' v-if='renderInfo'>
             <div class='col'>Source</div>
             <div class='col c-2'>zoom {{renderInfo.zoom}}, {{renderInfo.tiles}} tiles, {{renderInfo.field}} samples, {{renderInfo.minElevation}} to {{renderInfo.maxElevation}} m</div>
@@ -508,7 +620,7 @@
 
           <div class='row'>
             <a href='#' @click.prevent='doExportToSVG' class='col export'>Plot-ready SVG</a>
-            <span class='col c-2'>Layered, in millimetres, one layer per pen.</span>
+            <span class='col c-2'>Layered, in millimetres, light pens first; the pen plan is in its description.</span>
           </div>
           <div class='row'>
             <a href='#' @click.prevent='doExportToPNG' class='col export'>Preview image (.png)</a>
@@ -538,6 +650,19 @@
           <a href="#" @click.prevent='showLess = !showLess'>{{showLess ? 'show more' : 'show less'}}</a>
           <a href="#" @click.prevent='settingsOpen = false'>close</a>
         </div>
+
+        <div class='info-panel' v-if='infoEntry'>
+          <div class='info-head'>
+            <strong>{{infoEntry.label}}</strong>
+            <span class='info-units'>{{infoEntry.units}}</span>
+            <a href='#' class='info-close' @click.prevent='infoKey = null' aria-label='Close'>&times;</a>
+          </div>
+          <p>{{infoEntry.what}}</p>
+          <div class='info-related' v-if='infoEntry.related && infoEntry.related.length'>
+            Related:
+            <a href='#' v-for='r in infoEntry.related' :key='r' @click.prevent='openInfo(r)'>{{labelOf(r)}}</a>
+          </div>
+        </div>
       </div>
 
     </div>
@@ -562,22 +687,41 @@ import FindBounds from './components/FindBounds.vue';
 import EditableLabel from './components/EditableLabel.vue';
 import About from './components/About.vue';
 import LidarPanel from './components/LidarPanel.vue';
+import ParamInfo from './components/ParamInfo.vue';
+import { PARAM_INFO } from './paramInfo';
+import { liftWeight, MAX_PITCH } from './dem/horizonRegion';
+// Not imported from core/text: that pulls in the glyphs, which only the worker needs.
+const TEXT_FONTS = [{ id: 'sans', name: 'Sans' }, { id: 'serif', name: 'Serif' }, { id: 'script', name: 'Script' }];
+const TEXT_ANCHORS = [
+  'top-left', 'top', 'top-right', 'left', 'centre', 'right', 'bottom-left', 'bottom', 'bottom-right',
+];
+import { loadProfiles, storeProfiles, captureProfile, applyProfile, currentPenWidth } from './penProfiles';
+import { PRESETS, getPreset, applyPreset } from './presets';
+import { viewLightAzimuth, drapeAfterSelection } from './lighting';
+
+// Altitude is set on a log slider, 100 m to 100 km: the difference between
+// 200 and 400 m matters as much as between 20 and 40 km.
+const ALT_MIN = 100;
+const ALT_DECADES = 3;
+
+let nextTextId = 1;
 
 /** Settings that change the drawing, and so should trigger a re-render. */
 const RENDER_INPUTS = [
   'algorithmPens', 'demSource', 'detail', 'drape',
   'lidarEnabled', 'lidarLoaded',
-  'lineDensity', 'heightScale', 'smoothSteps', 'oceanLevel', 'occlude',
-  'separation', 'contourInterval', 'contourCount', 'sunAzimuth', 'tanakaClasses',
+  'lineDensity', 'heightScale', 'oceanLevel', 'occlude',
+  'separation', 'contourInterval', 'contourCount', 'sunAzimuth', 'sunFollowsView', 'tanakaClasses',
   'hatchAngle', 'hatchSpacing', 'hatchLevels',
   'toneStyle', 'hatchDirection', 'dotSpacing', 'dotLength', 'toneThreshold', 'terrainSmoothing',
-  'viewMode', 'cameraAltitude', 'cameraFov', 'cameraPitch', 'cameraMaxDistanceKm',
-  'cameraExaggeration', 'distantDetail', 'showSkyline', 'depthBands', 'horizonSmoothing',
+  'lookDown', 'cameraAltitude', 'cameraMaxDistanceKm',
+  'cameraExaggeration', 'distantDetail', 'showSkyline', 'depthBands',
   'minStrokeLength', 'shortStrokeAction', 'shortJoinDistance',
-  'paper', 'orientation', 'margin', 'terrainPenColor', 'terrainPenWidth',
+  'paper', 'orientation', 'margin',
   'includeBackground', 'paperColor',
   'hachureMinStroke', 'hachureMaxStroke', 'hachureGap',
   'weightMode', 'weightPasses',
+  'riverCatchment', 'showLakes', 'hachureSpacing', 'bandInterval',
   'showCompass', 'compassRadius', 'compassCorner', 'compassColor', 'compassPenWidth',
   'angle',
   'trackMode',
@@ -599,12 +743,13 @@ export default {
   data() {
     return appState;
   },
-  components: { Loading, About, EditableLabel, FindBounds, LidarPanel },
+  components: { Loading, About, EditableLabel, FindBounds, LidarPanel, ParamInfo },
 
   mounted() {
     this.onResize = () => { appState.sizeDirty = true; };
     window.addEventListener('resize', this.onResize, true);
     appState.init();
+    appState.penProfiles = loadProfiles();
 
     // Re-render on any setting that changes the drawing. Doing this by list
     // rather than a deep watcher keeps typing in a number field from firing a
@@ -623,13 +768,20 @@ export default {
     this.unwatch.push(
       this.$watch('selectedAlgorithms', () => { if (this.shouldDraw) this.scheduleRender(); }, { deep: true })
     );
+    this.unwatch.push(
+      this.$watch('textItems', () => { if (this.shouldDraw) this.scheduleRender(); }, { deep: true })
+    );
     // Display-only, so repaint from the last render rather than making a new one.
     // The aiming wedge on the map follows the camera settings immediately; it
     // is cheap, so it is not debounced like a render.
-    ['viewMode', 'cameraAltitude', 'cameraFov', 'cameraPitch', 'cameraMaxDistanceKm', 'cameraExaggeration',
+    ['lookDown', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraExaggeration',
      'paper', 'orientation', 'margin'].forEach((key) => {
       this.unwatch.push(this.$watch(key, () => appState.updateWedge && appState.updateWedge()));
     });
+    // The map leans to preview the look-down angle.
+    this.unwatch.push(
+      this.$watch('lookDown', () => appState.syncPitchToLookDown && appState.syncPitchToLookDown())
+    );
     this.unwatch.push(
       this.$watch('paperOpacity', () => appState.redrawPreview && appState.redrawPreview())
     );
@@ -642,8 +794,49 @@ export default {
   },
 
   computed: {
+    /** Drawn by the camera rather than as a map; see isHorizon in main.js. */
     isHorizon() {
-      return this.viewMode === 'horizon';
+      return Number(this.lookDown) < MAX_PITCH + 0.25;
+    },
+    altitudeSlider: {
+      get() {
+        const a = Math.max(ALT_MIN, Number(this.cameraAltitude) || ALT_MIN);
+        return Math.round((Math.log10(a / ALT_MIN) / ALT_DECADES) * 1000);
+      },
+      set(t) {
+        const a = ALT_MIN * Math.pow(10, (ALT_DECADES * Number(t)) / 1000);
+        // Round to a sensible number of figures for the box beside it.
+        const step = a < 1000 ? 10 : a < 10000 ? 50 : 500;
+        this.cameraAltitude = Math.round(a / step) * step;
+      },
+    },
+    /** How much of the relief height a tilted camera still draws as lift. */
+    reliefShare() {
+      return liftWeight(Number(this.lookDown));
+    },
+    /**
+     * Relief height does something from above, and in a camera view only while
+     * the lift has not faded out; below 30 degrees the perspective alone shows
+     * the relief, so the setting would be a dead control.
+     */
+    showsReliefHeight() {
+      return this.hasRelief && (!this.isHorizon || this.reliefShare > 0);
+    },
+    /**
+     * Tonal levels quantise hatch spacing into steps. From above that only
+     * applies to fixed-angle hatching; the camera view always hatches by level.
+     */
+    usesTonalLevels() {
+      return this.toneStyle === 'hatch' && (this.isHorizon || this.hatchDirection === 'angle');
+    },
+    infoEntry() {
+      return (this.infoKey && PARAM_INFO[this.infoKey]) || null;
+    },
+    textFonts() {
+      return TEXT_FONTS;
+    },
+    textAnchors() {
+      return TEXT_ANCHORS;
     },
     lineStyles() {
       return LINE_STYLE_IDS;
@@ -690,20 +883,42 @@ export default {
       return this.selectedAlgorithms.some(a => a.indexOf('contours') === 0 || a === 'tanaka');
     },
     isLit() {
-      return this.selectedAlgorithms.some(a => a === 'tanaka' || a === 'hillshade-hatching');
+      return this.selectedAlgorithms.some(a => a === 'tanaka' || a === 'hillshade-hatching' || a === 'hachures-lehmann');
     },
     variesWeight() {
-      return this.selectedAlgorithms.some(a => a === 'tanaka' || a === 'contours-by-level');
+      return this.selectedAlgorithms.some(a => ['tanaka', 'contours-by-level', 'hachures-lehmann', 'drainage'].includes(a));
+    },
+    presets() {
+      return PRESETS;
+    },
+    /** Where the light following the view comes from, in words. */
+    lightDescription() {
+      const a = viewLightAzimuth(Number(this.lookDown));
+      const where = this.isHorizon
+        ? (a < 240 ? 'behind your left shoulder' : a < 300 ? 'your left' : 'ahead and to the left')
+        : 'the top left of the sheet';
+      return `${where} (${Math.round(a)}° from the top of the sheet)`;
+    },
+    currentPreset() {
+      return getPreset(this.presetId);
     },
     isFlowFamily() {
       return this.selectedAlgorithms.some(a => a.indexOf('streamlines') === 0 || a === 'hachures');
     },
+    /** The line pen's colour, for the preview and the test sheet. */
     lineColorHex() {
-      return this.terrainPenColor;
+      const id = this.selectedAlgorithms[0];
+      const pen = id && this.algorithmPens[id];
+      return pen ? pen.color : '#161616';
     },
   },
 
   watch: {
+    selectedAlgorithms(after, before) {
+      // Ridge lines with a planar layer and no drape cannot line up; see lighting.js.
+      const planar = (id) => this.algorithms.some((a) => a.id === id && a.planar);
+      this.drape = drapeAfterSelection(before || [], after, this.drape, planar);
+    },
     angle(newValue) {
       if (window.map) window.map.setBearing(Number.parseFloat(newValue));
     },
@@ -759,6 +974,88 @@ export default {
       download(new Blob([svg], { type: 'image/svg+xml' }), (this.mapName || 'peak-map') + '.svg');
     },
 
+    // --- text -------------------------------------------------------------
+    addText(asTitle) {
+      const id = nextTextId++;
+      this.textItems.push(asTitle
+        ? { id, text: this.mapName || 'Title', font: 'serif', size: 7, anchor: 'bottom', dx: 0, dy: 0,
+            rotation: 0, color: this.lineColorHex, width: currentPenWidth(this), clear: true }
+        : { id, text: 'Text', font: 'sans', size: 4, anchor: 'top-left', dx: 0, dy: 0,
+            rotation: 0, color: this.lineColorHex, width: currentPenWidth(this), clear: true });
+    },
+    removeText(id) {
+      const at = this.textItems.findIndex((t) => t.id === id);
+      if (at >= 0) this.textItems.splice(at, 1);
+    },
+
+    // --- pen and paper ----------------------------------------------------
+    async doExportTestSheet() {
+      const { svg } = await appState.testSheetSvg({ color: this.lineColorHex, penWidth: currentPenWidth(this) });
+      download(new Blob([svg], { type: 'image/svg+xml' }), 'peak-map-pen-test-a4.svg');
+    },
+    async fitTiming() {
+      const sheet = await appState.testSheetSvg();
+      this.timingFit = sheet.fit([this.timingT1, this.timingT2, this.timingT3].map(Number));
+    },
+    useTiming() {
+      const fit = this.timingFit;
+      if (!fit || fit.error) return;
+      this.drawSpeed = Math.round(fit.drawSpeed * 10) / 10;
+      this.travelSpeed = Math.round(fit.travelSpeed * 10) / 10;
+      this.penLiftTime = Math.round(fit.penLiftTime * 100) / 100;
+    },
+    saveProfile() {
+      const name = (this.penProfileName || '').trim();
+      if (!name) {
+        this.error = 'Give the profile a name first.';
+        return;
+      }
+      const list = this.penProfiles.filter((p) => p.name !== name);
+      list.push({ name, values: captureProfile(this) });
+      list.sort((a, b) => a.name.localeCompare(b.name));
+      this.penProfiles = list;
+      if (!storeProfiles(list)) this.error = 'This browser would not store the profile; it lasts until the page closes.';
+    },
+    applyProfile(profile) {
+      applyProfile(this, profile.values);
+      this.penProfileName = profile.name;
+    },
+    deleteProfile(profile) {
+      this.penProfiles = this.penProfiles.filter((p) => p.name !== profile.name);
+      storeProfiles(this.penProfiles);
+    },
+
+    // --- presets and the pen plan ----------------------------------------
+    onPresetChosen(id) {
+      const preset = getPreset(id);
+      if (!preset) {
+        this.presetId = '';
+        return;
+      }
+      const frameWidth = appState.frameWidthMetres ? appState.frameWidthMetres() : null;
+      applyPreset(this, preset, { frameWidth });
+    },
+    formatSeconds(s) {
+      const m = s / 60;
+      return m < 1 ? `${Math.round(s)} s` : m < 60 ? `${m.toFixed(1)} min` : `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`;
+    },
+    doExportPenPlan() {
+      if (!this.penPlan) return;
+      download(new Blob([this.penPlan.text], { type: 'text/plain' }), (this.mapName || 'peak-map') + '-pens.txt');
+    },
+
+    // --- explanations -----------------------------------------------------
+    labelOf(key) {
+      return (PARAM_INFO[key] && PARAM_INFO[key].label) || key;
+    },
+    openInfo(key) {
+      this.infoKey = key;
+      this.$nextTick(() => {
+        const el = this.$el.querySelector(`[data-info="${key}"]`);
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+    },
+
     doExportToPNG() {
       const canvas = this.$refs.heightMap;
       if (!canvas) return;
@@ -774,6 +1071,10 @@ export default {
 .hint
   font-size 12px
   opacity 0.75
+.passes
+  flex-wrap wrap
+  row-gap 2px
+  min-width 0
 .passes label
   margin-right 10px
   white-space nowrap
@@ -1145,4 +1446,58 @@ a {
 .settings-form .row.section { opacity: 0.9; }
 .settings-form .section-name { padding-left: 1.5em; font-size: 0.9em; }
 .settings-form .disclosure { text-decoration: none; margin-right: 0.4em; }
+
+/* Lettering: one block per item, the text above its controls. */
+.settings-form .text-item {
+  margin: 6px 0 10px 0;
+  padding: 6px 0 6px 8px;
+  border-left: 2px solid rgba(0, 0, 0, 0.15);
+}
+.settings-form .text-item textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  resize: vertical;
+}
+.settings-form .text-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.settings-form .text-controls input[type='color'] { width: 28px; height: 20px; padding: 0; }
+.settings-form .profile-name { width: 150px; }
+.settings-form .warning { color: #a4471b; font-size: 12px; }
+.settings-form .pen-step { font-size: 12px; }
+.settings-form .pen-swatch {
+  display: inline-block;
+  width: 18px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 1px;
+}
+.settings-form input[type='number'].wide-number { max-width: 64px; }
+
+/* The open explanation stays in view at the foot of the panel while it scrolls. */
+.settings-form .info-panel {
+  position: sticky;
+  bottom: -8px;
+  margin: 8px 0 0 0;
+  padding: 10px 4px 12px 4px;
+  background: #fff;
+  border-top: 1px solid rgba(0, 0, 0, 0.2);
+  box-shadow: 0 -4px 10px rgba(0, 0, 0, 0.08);
+  font-size: 13px;
+  line-height: 1.45;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.settings-form .info-panel p { margin: 6px 0; }
+.settings-form .info-head { display: flex; align-items: baseline; gap: 8px; }
+.settings-form .info-units { flex: 1; opacity: 0.6; font-size: 12px; }
+.settings-form .info-close { text-decoration: none; font-size: 18px; line-height: 1; }
+.settings-form .info-related { font-size: 12px; }
+.settings-form .info-related a { margin-left: 8px; }
 </style>

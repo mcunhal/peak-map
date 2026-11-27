@@ -32,11 +32,17 @@ it that way — if you need the DOM in `core/`, the design is wrong.
 The whole pipeline runs in `src/worker/render.worker.js`, off the main thread,
 because dense algorithms take seconds.
 
-There are two views. The **map view** above is the sheet seen from above, with
-relief lifted off it. The **horizon view** (`request.view === 'horizon'`) is the
-land seen from an aircraft: anything from low and level, with the horizon on
-the sheet, to high and looking nearly straight down (`pitch` 0–85°, any
-altitude). It runs a different pipeline beside the map view:
+There is one camera, aimed at the map centre, and two pipelines behind it.
+`lookDown` (degrees below level, 1–90) picks between them: at 90 the sheet is
+the **map view** above, the sheet seen from above with relief lifted off it;
+below `MAX_PITCH + 0.25` (89.75) it is the **camera view**, internally still
+"horizon" (`request.view === 'horizon'`), the land seen from an aircraft, from
+nearly straight down to low and level with the horizon on the sheet. The map
+zoom sets the framing (ground metres across the sheet at the map centre),
+`cameraAltitude` sets only how strong the perspective is, and the lens is
+derived from the two (`cameraForTarget`, clamped 1.5–120°; the panel warns when
+it clamps). The MapLibre pitch is the same angle, `90 - lookDown`, synced both
+ways and capped at 85. The camera view runs its own pipeline:
 
 ```
 camera (map centre, map bearing) ──▶ horizonRegion (pivot lines; rows = log distance from the pivot)
@@ -47,12 +53,21 @@ camera (map centre, map bearing) ──▶ horizonRegion (pivot lines; rows = lo
 See `src/dem/horizonRegion.js` and `src/core/horizon.js`. It has no compass
 and no over-plot by design.
 
+**The two pipelines must agree at 90°.** Three things make the switch at 89.75
+invisible, and each must be kept: Relief height carries into the camera view as
+a screen-space lift (`liftMmPerMetre`, `liftBase`) faded by `liftWeight` — full
+at 90, half at 60, none at 30 and below, and only where the map view would lift
+(ridge lines or drape); terrain smoothing is sent in paper millimetres and
+converted to ground metres at the map centre's scale (`frameWidth /
+drawable.width`); and a high camera is near-orthographic. Fading the lift by
+60° instead left a trough of flat-looking relief between 90 and 30.
+
 ## Layout
 
 | Path | What lives there |
 |---|---|
 | `src/core/` | Pure pipeline. Height fields, page, occlusion, layers, optimizer, SVG writer, compass. `dash.js` holds the line-style presets and draws them as geometry. `composite.js` chooses and combines the algorithms, flat or draped. `clip.js` cuts polylines against the page edge and against keep-out shapes. |
-| `src/core/algorithms/` | The eight terrain-to-line algorithms, behind one registry interface. `tone.js` holds tone hatching (Jobard–Lefer, variable density), ruled hatching and stipple, for the shading algorithm. |
+| `src/core/algorithms/` | The ten terrain-to-line algorithms, behind one registry interface. `drainage.js` holds pit filling and rivers and lakes, `lehmann.js` the banded hachures. `tone.js` holds tone hatching (Jobard–Lefer, variable density), ruled hatching and stipple, for the shading algorithm. |
 | `src/core/horizon.js` | The horizon view: screen-buffer renderer and its layers. `smooth.js` holds the nodata-aware Gaussian and Chaikin smoothing. |
 | `src/dem/` | Tile math, elevation source registry, height-field construction. Plus the Portugal LiDAR path: `ptLidarGrid` (grid formula + TM06), `ptLidarCatalog` (public STAC search), `ptLidarRaster` / `rasterMosaic` (GeoTIFF to height field), `lidarCache` (bucket + dropped files), `resolution` (pen-vs-data). |
 | `src/gpx/` | GPX parsing, and `trackFiles.js`: routes grouped by source file, with per-section style overrides. |
@@ -271,11 +286,16 @@ level and on lit faces and rises only on faces turned from the light. Every tone
 — hatching, dots, Tanaka classes, horizon shading — reads it. Do not go back to
 `1 - hillshade` for a tone.
 
-**Planar algorithms run on the smoothed field; the relief does not.**
-`composite.js` blurs the field by `smoothing` millimetres (default 0.5) for the
-planar algorithms only. DEM pixels sampled finer than they are, and terrarium's
-quantisation, otherwise make every contour and stroke wobble at the sample
-pitch. The ridge lines keep the raw field, as they always did.
+**One smoothed surface for everything.** `composite.js` blurs the field once
+by `smoothing` millimetres (default 0.5) and every algorithm, the ridge lines,
+the relief the drapes hang on and the tracks read that one surface. DEM pixels
+sampled finer than they are, and terrarium's quantisation, otherwise make every
+line wobble at the sample pitch. It used to be two — planar algorithms on a
+blurred copy, ridge lines on the raw field with their own per-row
+`smoothSteps` — so a draped contour was computed on one surface and hung on
+another. `smoothSteps` is now 0 by default and has no control; do not bring back
+a second smoothing setting. The camera view's `smoothByDistance` is the same
+setting, converted to ground metres.
 
 **Short strokes are a setting, never a hard-coded cut.** `optimize.js`
 `handleShortStrokes` runs after merging and before sorting, and only when
@@ -316,10 +336,83 @@ the top of real terrain: triangles on the field's side edges, and on its far row
 unless the far edge is the view's limit (`farIsLimit`), are not skyline. Seen
 steeply, relief is foreshortened by cos θ, so exaggeration runs to 10.
 
+**Lettering is plotted, in Hershey single-stroke fonts.** `core/text.js` lays
+out and places text items and clears the paper under them (one cut-out ring per
+line, padded by about a third of the cap height so a block clears as one); it
+runs in both pipelines after everything else and before the optimizer. The
+glyphs in `core/fonts/hershey.js` are generated from Inkscape's SVG fonts by
+`scripts/buildFonts.mjs`; their licence requires the acknowledgement to travel
+with the data, so `FONT_ACKNOWLEDGEMENT` goes into the SVG attribution of any
+sheet that has text, and into the test sheet. The UI must not import
+`core/text.js` statically: it would pull 140 KB of glyphs into the page; the
+test sheet loads it on demand.
+
+**The pen and paper test sheet calibrates the time estimate.**
+`core/calibration.js` builds an A4 sheet of spacing ladders, dot grids, short
+strokes, passes and circles, plus three timing blocks dominated by drawing,
+travel and pen lifts. `fitMachine` solves `drawSpeed`, `travelSpeed` and
+`penLiftTime` from the three measured times exactly (Cramer's rule); a negative
+answer is reported, not used. Pen profiles (`src/penProfiles.js`) keep the
+results per pen and paper in localStorage, guarded, so the app works without it.
+
+**Every setting has an explanation in `src/paramInfo.js`.** `<param-info k>` in
+App.vue opens it in the sticky panel at the foot of the settings.
+`paramInfo.test.js` fails if a button has no entry, an entry has no button, or a
+`related` key dangles: add the entry with the setting. Tonal levels only apply
+to ruled hatching at a fixed angle in the map view (and always in the camera
+view); the panel hides it elsewhere rather than offering a dead control.
+
+**The plot goes light pens first, and the SVG says how.** Both pipelines run
+`orderForPlotting` (`core/penPlan.js`) before measuring and optimising: light
+to dark, fine to broad, broad pens (0.8 mm and up) last whatever their colour,
+and layers that share a pen together. `penPlan` turns the result into steps
+(one per pen, with the time `measurePlot` gives it), which go into the SVG's
+`<desc>` as text and into the panel's "Pens, in order". More than 5% of strokes
+(dots excluded) under the minimum length raises a warning there.
+
+**Presets name pens and settings, never a plot order or a region.**
+`src/presets.js`; camera presets give a look-down angle and a lens, and the
+altitude that gives that lens over the framed ground is worked out when the
+preset is applied (`altitudeForLens`). Every preset sets short strokes to
+join-or-drop at 1 mm (the camera view's occlusion alone leaves a third of its
+strokes shorter), and a flat preset draws its compass with a pen it already
+uses, or the compass costs a pen change of its own. Engraving 3D looks down at
+20°: much steeper and the ground fills the sheet, so there is no skyline for
+its 1.0 pen. `presets.test.js` holds all three.
+
+**The light is given to every pipeline from the top of the sheet.** Straight
+ahead in the camera view, north on a north-up map. `src/lighting.js` makes it:
+following the view (the default), 315 straight down sweeping to 225, behind the
+left shoulder, at 30° and below on `liftWeight`'s curve, so the two pipelines
+agree at the switch; fixed, `sunAzimuth` is a compass bearing and the map
+bearing is subtracted, so the shading stays on the same slopes when the map
+turns. A fixed 315 used to back-light every tilted view, since the UI always
+sent it and the camera pipeline's own 225 default never applied.
+
+**Drape turns itself on when ridge lines and a planar layer are first selected
+together** (`drapeAfterSelection`, a watcher in App.vue). Only on the change that
+forms the combination, and never off: untick it after and it stays unticked.
+
+**Rivers come from a pit-filled surface.** `fillPits` is priority-flood with a
+small epsilon (Barnes 2014), so D8 always finds a way down and a river carries
+through a hollow instead of stopping in it. The catchment threshold is a
+percentage of the sheet's ground, so the same setting gives the same density at
+any scale; that needs `groundCellSize`, which both pipelines pass (the camera
+view's comes from `groundCells()`, metres per sample per row). Lakes are
+exactly level 3×3 regions of the *unfilled* surface above a minimum share of the
+sheet, and rivers stop at them. D8 courses are staircases, so they are
+simplified before Chaikin.
+
+**Lehmann hachures run between auxiliary contours.** Each stroke goes down the
+fall line from one band edge to the next, so steep ground gets short strokes and
+gentle ground long ones. The band interval is picked from the terrain unless
+set. A closed band edge shorter than `minRing` (a small summit) seeds no
+strokes: seeded, every stroke radiates from one point, a starburst.
+
 ## Running things
 
 ```bash
-npm test          # 620 tests, offline, ~3s
+npm test          # about 710 tests, offline, ~20s
 npm run dev
 npm run deploy    # builds and pushes to Cloudflare
 ```
@@ -361,6 +454,13 @@ REVIEW=1 SAMPLE_DIR=/tmp ./node_modules/.bin/vitest run scripts/reviewHorizon.te
 `scripts/pngDecode.js` decodes PNG on `node:zlib`, so the pipeline can be driven
 against real tiles outside a browser. Node has no `createImageBitmap`.
 
+Regenerate the stroke fonts (only if the font set changes):
+
+```bash
+node scripts/buildFonts.mjs "/c/Program Files/Inkscape/share/inkscape/extensions/svg_fonts"
+SAMPLE_DIR=/tmp ./node_modules/.bin/vitest run scripts/emitTestSheet.test.js   # writes the test sheet
+```
+
 To rasterise an SVG for inspection, headless Chrome works and needs no dependency:
 
 ```bash
@@ -384,6 +484,23 @@ looks" to a human. A long `await` loop over rAF will hang the CDP call.
 ## Traps already paid for
 
 Each of these was a real bug that looked like working code.
+
+**Camera view: ground-computed lines converted to millimetres twice.**
+Algorithms the camera view has no special case for (hachures, streamlines,
+Lehmann, drainage) are computed on the field and kept where `seenRuns` says
+they are seen. `seenRuns` returned millimetres, and `toBands` converted them
+again as if they were buffer pixels: every such layer came out a quarter size
+in the sheet's top-left corner, four times too dense, at the wrong depth band.
+It looked like an algorithm that does not suit perspective. The giveaway is a
+bounding box identical across algorithms. `seenRuns` returns pixels;
+`horizonGeneric.test.js` holds it.
+
+**Camera view: margins on pivot distances.** `near`/`far` in the camera view
+are distances from the pivot, which looking nearly straight down is thousands
+of kilometres behind the camera's foot. `far * 0.98` as "a little short of the
+far edge" cut every ridge line off the sheet from 100 km up, and the top
+quarter from 8 km, while the rasteriser covered the whole sheet. Take margins as
+a share of `far - near`. `horizonSteep.test.js` holds it.
 
 **`bitmap.close()` before reading `bitmap.width`.** Closing an `ImageBitmap` sets
 its dimensions to zero, so a tile came back claiming to be empty and every sample

@@ -16,11 +16,21 @@
  */
 import { ridgeline } from './ridgeline';
 import { contours, contourLevels, tanakaClasses, smoothedShadeClasses, chooseLevels } from './contours';
-import { computeGradient, computeSlope, computeDarkness } from '../derived';
+import { computeGradient, computeSlope, computeDarkness, computeSlopeDegrees } from '../derived';
 import { evenlySpacedStreamlines } from './streamlines';
 import { hachures } from './hachures';
 import { toneHatching, ruledHatching, stipple, dotsAsPolylines } from './tone';
 import { chaikin } from '../smooth';
+import { drainage } from './drainage';
+import { lehmannHachures, lehmannInterval } from './lehmann';
+
+/** A typical ground size of one sample, metres, from the per-row table or a number. */
+function metresPerSample(cellSize) {
+  if (!cellSize) return 1;
+  if (typeof cellSize === 'number') return cellSize;
+  const xs = Array.from(cellSize.x || []).filter((v) => v > 0).sort((a, b) => a - b);
+  return xs.length ? xs[xs.length >> 1] : 1;
+}
 
 /**
  * Vertical exaggeration for every algorithm lit by a hillshade.
@@ -73,7 +83,9 @@ export const ALGORITHMS = {
     description:
       'Horizontal scanlines displaced by elevation, with hidden-line removal. The Joy Division look.',
     planar: false,
-    defaults: { rowCount: 60, heightScale: 60, smoothSteps: 2, occlude: true },
+    // Ridge lines read the same smoothed surface as every other algorithm (see
+    // composite.js), so they are not smoothed again along their rows by default.
+    defaults: { rowCount: 60, heightScale: 60, smoothSteps: 0, occlude: true },
     run(field, options) {
       return [{ name: 'terrain', weight: 1, polylines: ridgeline(field, options) }];
     },
@@ -213,6 +225,66 @@ export const ALGORITHMS = {
     },
   },
 
+  'hachures-lehmann': {
+    id: 'hachures-lehmann',
+    name: 'Hachures, banded (Lehmann)',
+    description:
+      'Engraved-map hachures: rows of strokes between auxiliary contours, each running down the slope from one to the next, so steep ground gets short strokes and gentle ground long ones. Shadowed strokes go to a heavier pen.',
+    planar: true,
+    defaults: {
+      // Samples; composite.js converts it from millimetres.
+      hachureSpacing: 1.1,
+      // Metres between the bands; null picks one from the terrain.
+      bandInterval: null,
+      minSlopeDeg: 3,
+      azimuth: 315,
+      zFactor: HILLSHADE_Z_FACTOR,
+      groundCellSize: null,
+    },
+    run(field, options) {
+      const spacing = options.hachureSpacing;
+      const lit = litGradient(field, options);
+      const slopeDeg = computeSlopeDegrees(lit);
+      const interval = Number.isFinite(options.bandInterval) && options.bandInterval > 0
+        ? options.bandInterval
+        // A stroke on the median slope about three spacings long.
+        : lehmannInterval(slopeDeg, metresPerSample(options.groundCellSize), spacing * 3);
+      const { light, shadow } = lehmannHachures(field, computeGradient(field), slopeDeg, litDarkness(field, options), {
+        interval,
+        spacing,
+        minSlopeDeg: options.minSlopeDeg,
+        ...(Number.isFinite(options.minRing) ? { minRing: options.minRing } : {}),
+      });
+      return [
+        { name: 'hachures-light', weight: 1 / 3, polylines: light },
+        { name: 'hachures-shadow', weight: 2 / 3, polylines: shadow },
+      ];
+    },
+  },
+
+  drainage: {
+    id: 'drainage',
+    name: 'Rivers and lakes',
+    description:
+      'The drainage network, found by letting water run downhill over the terrain, with level water surfaces outlined as lakes. Larger rivers are drawn heavier.',
+    planar: true,
+    defaults: {
+      // Percent of the sheet's ground that must drain through a point for a river to be drawn there.
+      riverCatchment: 0.1,
+      majorFactor: 15,
+      lakes: true,
+      groundCellSize: null,
+    },
+    run(field, options) {
+      const { minor, major, lakes } = drainage(field, options);
+      return [
+        { name: 'rivers', weight: 1 / 3, polylines: minor },
+        { name: 'rivers-major', weight: 2 / 3, polylines: major },
+        { name: 'lakes', weight: 1 / 3, polylines: lakes },
+      ];
+    },
+  },
+
   // The id is kept from when this was only ruled hatching, so saved settings and
   // links still find it.
   'hillshade-hatching': {
@@ -227,7 +299,10 @@ export const ALGORITHMS = {
       angle: 45,
       // Samples; composite.js converts these from millimetres.
       spacing: 2,
-      maxSpacing: 8,
+      // Faintest-shadow spacing. Null means four times `spacing`, so it follows
+      // the spacing in millimetres; a fixed default here was 8 *samples*, which
+      // moved with the detail slider.
+      maxSpacing: null,
       dotSpacing: 2,
       dotLength: 0.4,
       toneLevels: 4,
@@ -268,7 +343,7 @@ export const ALGORITHMS = {
             })
           : toneHatching(computeGradient(field), tone, {
               minSpacing: options.spacing,
-              maxSpacing: Math.max(options.spacing, options.maxSpacing),
+              maxSpacing: Math.max(options.spacing, Number.isFinite(options.maxSpacing) ? options.maxSpacing : options.spacing * 4),
               threshold,
               direction: options.hatchDirection === 'fall' ? 'fall' : 'contour',
               minLength: options.spacing * 2,

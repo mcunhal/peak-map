@@ -171,9 +171,11 @@ export function horizonGradient(field, region) {
 function groundUnderCamera(field, region) {
   const W = field.width;
   const H = field.height;
-  // The camera's foot is in the field when it looks down steeply enough;
-  // otherwise the nearest row is the best there is.
-  const footRow = region.rowOfDepth(H, 0);
+  // A camera aimed at a point stands its altitude above the ground *there*;
+  // otherwise above the ground under it. The camera's foot is in the field when
+  // it looks down steeply enough; otherwise the nearest row is the best there is.
+  const ahead = Number.isFinite(region.camera.targetAhead) ? region.camera.targetAhead : 0;
+  const footRow = region.rowOfDepth(H, ahead);
   const row = Number.isFinite(footRow) && footRow >= 0 && footRow <= H - 1 ? Math.round(footRow) : H - 1;
   const values = [];
   for (let x = Math.floor(W * 0.45); x <= Math.ceil(W * 0.55); ++x) {
@@ -219,6 +221,13 @@ export function rasteriseHorizon(field, region, options) {
   const eye = ground + altitude;
   const drop = (1 - REFRACTION) / (2 * EARTH_RADIUS);
   const nearClip = 1;
+  // Relief lifted straight up the page, in buffer pixels per metre above
+  // `liftBase`: the map view's Relief height, carried into tilted views so a
+  // nearly straight-down camera draws what the map view draws. It moves where
+  // things land on the paper but not their distance, so the z-buffer still
+  // decides what hides what.
+  const lift = Number.isFinite(options.liftMmPerMetre) ? options.liftMmPerMetre * pxPerMm : 0;
+  const liftBase = Number.isFinite(options.liftBase) ? options.liftBase : 0;
 
   /**
    * Where a ground point lands: buffer column, row, and distance along the
@@ -235,7 +244,7 @@ export function rasteriseHorizon(field, region, options) {
     const yc = ahead * sin + dz * cos;
     return {
       u: bw / 2 + (focal * across) / zc - 0.5,
-      v: bh / 2 - (focal * yc) / zc - 0.5,
+      v: bh / 2 - (focal * yc) / zc - 0.5 - (lift ? lift * (z - liftBase) : 0),
       zc,
     };
   };
@@ -460,8 +469,18 @@ export function buildHorizonLayers({
   trackMode = 'dotted',
   dotPitch = 0.9,
   dotLength = 0.3,
+  weightMode = 'passes',
+  weightPasses = 3,
 }) {
   const view = { ...HORIZON_DEFAULTS, ...camera };
+  // Heavier lines, as the map view makes them: retraced with one pen, or a
+  // wider pen per layer. See `layersFromGroups` in composite.js.
+  const byPasses = (weightMode || 'passes') === 'passes';
+  const maxPasses = Math.max(1, Math.round(weightPasses || 3));
+  const weighted = (pen, weight) =>
+    byPasses
+      ? { penWidth: Number(pen.width), passes: Math.max(1, Math.round(weight * maxPasses)) }
+      : { penWidth: Number((0.15 + weight * 0.35).toFixed(2)), passes: 1 };
   const ids = algorithmIds && algorithmIds.length ? algorithmIds : ['ridgeline'];
   const drawable = page.drawable;
   // The foreground is sampled far finer than any DEM: a 10 m pixel spans dozens
@@ -555,9 +574,14 @@ export function buildHorizonLayers({
     if (d < nearestSeen) nearestSeen = d;
     if (d > farthestSeen) farthestSeen = d;
   }
-  if (!Number.isFinite(nearestSeen)) nearestSeen = near * 2;
+  if (!Number.isFinite(nearestSeen)) nearestSeen = near + 0.1 * (far - near);
   const lineFrom = Math.max(near, nearestSeen);
-  const lineTo = Math.min(far * 0.98, farthestSeen > lineFrom ? farthestSeen : far * 0.98);
+  // Stop a little short of the sampled ground's far edge, by a share of the
+  // span rather than of the distance: these are distances from the pivot, which
+  // looking nearly straight down is thousands of kilometres behind the camera,
+  // and 2% of that cut every line off the sheet.
+  const farEdge = far - 0.02 * (far - near);
+  const lineTo = Math.min(farEdge, farthestSeen > lineFrom ? farthestSeen : farEdge);
   const depths = depthLineDepths(lineCount, lineFrom, lineTo, view.distantDetail);
   const depthRows = depths.map((e) => region.rowOfPivot(H, e)).filter((r) => r > 0 && r < H - 1);
 
@@ -615,7 +639,7 @@ export function buildHorizonLayers({
         const name = bandName('index-contours', b);
         // Index contours are heavier, as on a printed map: a second pass with one
         // pen, or a wider pen if the plot is set up for swapping.
-        layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), passes: 2, polylines });
+        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(pen, 1), polylines });
       });
       continue;
     }
@@ -636,8 +660,7 @@ export function buildHorizonLayers({
             id: name,
             label: name,
             penColor: pen.color,
-            penWidth: Number(pen.width),
-            passes: Math.max(1, Math.round(group.weight * 3)),
+            ...weighted(pen, group.weight),
             polylines,
           });
         });
@@ -713,11 +736,11 @@ export function buildHorizonLayers({
 
     // Anything else is computed on the ground and kept where it is seen.
     const sized = {};
-    for (const [key, fallback] of Object.entries({ separation: 4, minStroke: 0.8, maxStroke: 3.5, gap: 1.2, spacing: 0.9 })) {
+    for (const [key, fallback] of Object.entries({ separation: 4, minStroke: 0.8, maxStroke: 3.5, gap: 1.2, spacing: 0.9, hachureSpacing: 1.1 })) {
       sized[key] = (Number.isFinite(algorithmOptions[key]) ? algorithmOptions[key] : fallback) * samplesPerMm;
     }
     if (sized.separation) sized.stepSize = Math.max(0.25, sized.separation / 8);
-    const groups = renderTerrain(lit, id, { ...options, ...sized });
+    const groups = renderTerrain(lit, id, { ...options, ...sized, groundCellSize: groundCells() });
     const visible = [];
     for (const group of groups) {
       for (const line of group.polylines) visible.push(...seenRuns(line, field, buffers, region));
@@ -754,6 +777,24 @@ export function buildHorizonLayers({
   }
 
   return { layers, buffers };
+
+  /**
+   * The ground a field sample covers, per row, in metres: across, the distance
+   * from the pivot times the step in slope; down, that distance times the step
+   * in its log. What catchments and slopes in degrees are measured with.
+   */
+  function groundCells() {
+    const slopeStep = (2 * region.slopeMax) / W;
+    const logStep = Math.log(region.camera.farPivot / region.camera.nearPivot) / H;
+    const x = new Float64Array(H);
+    const y = new Float64Array(H);
+    for (let r = 0; r < H; ++r) {
+      const e = region.pivotAt(H, r);
+      x[r] = e * slopeStep;
+      y[r] = e * logStep;
+    }
+    return { x, y };
+  }
 
   function trackRuns(track) {
     const points = [];
@@ -816,14 +857,20 @@ function seenAt(fx, fy, field, buffers) {
   return { u, v, visible };
 }
 
-/** The runs of a field polyline that the camera can see, in millimetres. */
+/**
+ * The runs of a field polyline that the camera can see, in buffer pixels.
+ *
+ * Pixels, not millimetres: they go on to toBands, which sorts them into depth
+ * bands by pixel and converts them itself. Converting here as well once drew
+ * every ground-computed algorithm a quarter size in the sheet's top-left corner.
+ */
 function seenRuns(line, field, buffers) {
   const out = [];
   let run = [];
   for (let i = 0; i < line.length; i += 2) {
     const seen = seenAt(line[i], line[i + 1], field, buffers);
     if (seen && seen.visible) {
-      run.push(...buffers.toMm(seen.u, seen.v));
+      run.push(seen.u, seen.v);
     } else {
       if (run.length >= 4) out.push(run);
       run = [];

@@ -92,7 +92,7 @@ function escapeComment(text) {
   return String(text).replace(/--+/g, '-').replace(/-$/, '');
 }
 
-export function writeSvg({ page, layers = [], background = null, title = null, attribution = null }) {
+export function writeSvg({ page, layers = [], background = null, title = null, attribution = null, description = null }) {
   const width = num(page.widthMm);
   const height = num(page.heightMm);
 
@@ -105,6 +105,9 @@ export function writeSvg({ page, layers = [], background = null, title = null, a
       `viewBox="0 0 ${width} ${height}">`
   );
   if (title) parts.push(`  <title>${escapeAttr(title)}</title>`);
+  // The pen plan travels with the file: which pen goes in at each step. Plain
+  // text in <desc>, which every toolchain ignores for plotting.
+  if (description) parts.push(`  <desc>${escapeAttr(description)}</desc>`);
   // Some data carries an attribution requirement, and a plotted sheet outlives
   // the page that made it. Both a comment and dc:rights, so it survives
   // whichever of the two a downstream tool preserves.

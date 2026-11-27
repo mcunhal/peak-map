@@ -40,6 +40,8 @@ const MILLIMETRE_OPTIONS = {
   maxSpacing: 3.5,
   dotSpacing: 0.85,
   dotLength: 0.2,
+  // Banded hachures: the gap between strokes along a band.
+  hachureSpacing: 1.1,
   // Tanaka: how much arc the shade is averaged over, and the shortest stretch
   // allowed to change weight.
   tanakaWindow: 1.5,
@@ -139,11 +141,13 @@ export function buildTerrainLayers({
   const region = field.region || (field.bbox ? regionFromBbox(field.bbox) : null);
   const groundCellSize = regionCellSizes(region, field.width, field.height);
 
-  // The planar algorithms read a low-passed copy of the ground; the relief
-  // reads the original, since the ridge lines smooth their own rows and the
-  // drapes are lifted onto the surface those rows describe. See smooth.js for
-  // what the filter is for.
-  const planarField = blurField(field, mm(algorithmOptions.smoothing, DEFAULT_SMOOTHING_MM));
+  // One smoothed surface for everything: the planar algorithms, the ridge
+  // lines, the relief the drapes are lifted onto and the tracks ride. It used to
+  // be two — the planar algorithms read a blurred copy while the relief read the
+  // raw field and smoothed each ridge line along its own row — so a draped
+  // contour was computed on one surface and hung on another, and the two
+  // disagreed by as much as the blur. See smooth.js for what the filter is for.
+  const surface = blurField(field, mm(algorithmOptions.smoothing, DEFAULT_SMOOTHING_MM));
 
   const trackDots = { dotPitch: mm(dotPitch, 0.9), dotLength: mm(dotLength, 0.3) };
 
@@ -248,7 +252,7 @@ export function buildTerrainLayers({
       if (!definition.planar && tracks.length > 0) {
         // The ridgeline family needs terrain and tracks rendered together,
         // because a track is only hidden by terrain nearer than it.
-        const scene = renderRidgelineScene(field, {
+        const scene = renderRidgelineScene(surface, {
           ...options,
           tracks: styledTracks,
           trackMode,
@@ -265,7 +269,7 @@ export function buildTerrainLayers({
         continue;
       }
 
-      const groups = renderTerrain(definition.planar ? planarField : field, algorithmId, options);
+      const groups = renderTerrain(surface, algorithmId, options);
       layers.push(
         ...layersFromGroups(algorithmId, groups, (group) => toMm(group.polylines))
       );
@@ -293,7 +297,7 @@ export function buildTerrainLayers({
     const groupsById = new Map();
 
     for (const algorithmId of planarIds) {
-      const groups = renderTerrain(planarField, algorithmId, optionsFor(algorithmId));
+      const groups = renderTerrain(surface, algorithmId, optionsFor(algorithmId));
       groupsById.set(algorithmId, groups);
       for (const group of groups) {
         drapes.push({
@@ -303,7 +307,7 @@ export function buildTerrainLayers({
       }
     }
 
-    const scene = renderRidgelineScene(field, {
+    const scene = renderRidgelineScene(surface, {
       ...optionsFor(reliefId || 'ridgeline'),
       tracks: styledTracks,
       trackMode,
@@ -334,7 +338,7 @@ export function buildTerrainLayers({
 
   /** Tracks with no relief to hide them: laid flat over whatever was drawn. */
   function flatTracks() {
-    const scene = renderRidgelineScene(field, {
+    const scene = renderRidgelineScene(surface, {
       ...optionsFor(ids[0]),
       heightScale: 0,
       rowCount: 1,
