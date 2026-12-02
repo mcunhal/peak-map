@@ -9,7 +9,7 @@
  * It is drawn on the page rather than in the field, because it belongs to the
  * sheet: it should be the same size whatever the map's scale.
  */
-import { convexHull } from './clip';
+import { convexHull, subtractPolygon } from './clip';
 
 /**
  * The rose in its own frame: centred on the origin, radius 1, north towards -y.
@@ -265,4 +265,64 @@ function placeRose(page, options = {}) {
     ring,
     ticks,
   };
+}
+
+/** The most a tilted rose is flattened: flatter and the letter cannot be read. */
+const MIN_SQUASH = 0.35;
+
+/**
+ * The rose for a tilted view: turned so N points where north falls on a view
+ * looking along `heading`, and flattened away from the viewer as ground seen
+ * at `lookDown` degrees below level is. One shape wherever it stands on the
+ * sheet, rather than the true perspective of the ground under that corner,
+ * which near the horizon is a sliver and above it is nothing.
+ *
+ * @returns {(cx, cy, radius) => Function} a `project` for compassForPage
+ */
+export function viewProjection(heading, lookDown) {
+  const turn = (-heading * Math.PI) / 180;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  const squash = Math.max(MIN_SQUASH, Math.sin((lookDown * Math.PI) / 180));
+  return (cx, cy, radius) => (x, y) => [
+    cx + radius * (x * cos - y * sin),
+    cy + radius * (x * sin + y * cos) * squash,
+  ];
+}
+
+/**
+ * Put the compass on a finished set of layers: clear the paper under it and add
+ * it as a layer of its own, so it can be plotted in a different pen or left off
+ * the sheet without touching the map.
+ *
+ * Clean paper because a compass drawn on top of ridge lines is unreadable, and
+ * a plotter cannot fill a disc behind it. The cut-out goes through the same
+ * placement the rose does, which is what keeps the two agreeing on a tilted
+ * sheet where the rose is an ellipse rather than a circle.
+ *
+ * @param {Array} layers
+ * @param {object} page
+ * @param {object} compass - {show, radius, corner, color, width, margin}
+ * @param {Function} [project] - lays the rose on the ground; flat without it
+ */
+export function addCompassToLayers(layers, page, compass, project) {
+  if (!compass || !compass.show) return layers;
+  const placement = { radius: compass.radius, corner: compass.corner, project };
+  const polylines = compassForPage(page, placement);
+  if (!polylines.length) return layers;
+  const cutout = compassCutout(page, {
+    ...placement,
+    margin: Number.isFinite(compass.margin) ? compass.margin : 1.5,
+  });
+  return layers
+    .map((layer) => ({ ...layer, polylines: subtractPolygon(layer.polylines, cutout) }))
+    .concat([
+      {
+        id: 'compass',
+        label: 'compass',
+        penColor: compass.color || '#161616',
+        penWidth: compass.width ?? 0.35,
+        polylines,
+      },
+    ]);
 }

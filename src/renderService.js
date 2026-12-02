@@ -68,6 +68,24 @@ export function requestRender(request, onProgress) {
   return promise;
 }
 
+/**
+ * Optimise the last render and write its SVG, in the worker that holds it.
+ *
+ * Kept apart from `requestRender` because it must not cancel a render, and a
+ * render should not be needed to change an optimiser setting.
+ *
+ * @param {object} optimize - the optimiser settings, as the render request carries them
+ * @returns {Promise<{svg: string, metrics: object, penPlan: object, vpype: string}>}
+ */
+export function requestExport(optimize) {
+  const id = nextId++;
+  const promise = new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject, onProgress: null });
+  });
+  ensureWorker().postMessage({ id, type: 'export', optimize });
+  return promise;
+}
+
 /** Was this rejection just an older render being replaced? */
 export function isCancellation(error) {
   return !!(error && error.cancelled);

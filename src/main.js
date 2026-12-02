@@ -10,13 +10,15 @@ import appState from './appState';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { buildRasterStyle } from './config';
-import { requestRender, isCancellation, cancelPending } from './renderService';
+import { requestRender, requestExport, isCancellation, cancelPending } from './renderService';
 import { drawPreview, formatMetrics } from './preview';
 import { parseGpx } from './gpx/parse';
 import { makeTrackFile, flattenForRequest } from './gpx/trackFiles';
 import { createPage } from './core/page';
+import { MAX_RIDGE_LINES } from './core/horizon';
 import { getAlgorithm } from './core/algorithms/index';
-import { sheetFootprint, cameraForTarget, liftWeight, MAX_PITCH } from './dem/horizonRegion';
+import { sheetFootprint, cameraForTarget, autoAltitude, liftWeight, MAX_PITCH } from './dem/horizonRegion';
+import { parseCoordinates } from './core/coordinates';
 import { writeSvg } from './core/svgWriter';
 
 
@@ -24,6 +26,9 @@ window.addEventListener('error', logError);
 
 // Dev-only handle so the app state can be driven from the console (and from
 // automated checks, where the tab is hidden and the rAF render loop is throttled).
+/** Width of the docked settings column; matches app-width in variables.styl. */
+const SETTINGS_PANEL_WIDTH = 442;
+
 if (import.meta.env.DEV) window.appState = appState;
 
 // Load vue asyncronously
@@ -36,6 +41,8 @@ let isListening = false;
 appState.init = init;
 appState.redraw = redraw;
 appState.updateMap = updateMap;
+appState.updateSizes = updateSizes;
+appState.debugInfo = debugInfo;
 appState.exportToSVG = exportToSVG;
 appState.setBounds = setBounds;
 appState.listenToEvents = listenToEvents;
@@ -43,6 +50,10 @@ appState.addGpxFiles = addGpxFiles;
 appState.removeTrackFile = removeTrackFile;
 appState.redrawPreview = redrawPreview;
 appState.updateFootprint = updateFootprint;
+appState.updateMarkerDots = updateMarkerDots;
+appState.mapCentre = () => (map ? map.getCenter() : null);
+appState.pickPoint = pickPoint;
+appState.cancelPick = cancelPick;
 appState.syncPitchToLookDown = syncPitchToLookDown;
 appState.cameraPreview = cameraPreview;
 appState.testSheetSvg = testSheetSvg;
@@ -71,12 +82,29 @@ function init() {
     appState.angle = map.getBearing();
     ensureFootprintLayers();
     updateFootprint();
+    updateMarkerDots();
   });
   // Follows the map live, so the view can be aimed before drawing it.
   map.on('move', updateFootprint);
   // Tilting the map is tilting the camera: one view, one angle.
   map.on('pitchend', syncLookDownToPitch);
-  map.once('load', syncPitchToLookDown);
+  // A link carries the tilt in its hash. Adopt it as the camera's angle rather
+  // than levelling the map to the default one, or a shared tilted view opens flat.
+  //
+  // Read from the link itself, not from the map: whether the map has applied the
+  // hash's pitch by the time it fires 'load' is a race, and losing it put the
+  // look-down back to 90 with the map tilted to 76.
+  const linkPitch = Number((location.hash.match(/^#[^/]+\/[^/]+\/[^/]+\/[^/]+\/([\d.]+)/) || [])[1]) || 0;
+  map.once('load', () => {
+    if (linkPitch > 0.05) {
+      const lookDown = Math.round((90 - Math.min(85, linkPitch)) * 2) / 2;
+      appState.lookDown = lookDown;
+      // The map may not have the tilt yet; put it there.
+      syncPitchToLookDown();
+    } else {
+      syncPitchToLookDown();
+    }
+  });
 
   // Upstream disabled this. Rotation now changes what is drawn, so a phone needs
   // a way to reach it: two fingers to turn, two fingers dragged up or down to
@@ -141,7 +169,7 @@ function pageSettings() {
  * Whether the sheet is drawn by the camera rather than as a map.
  *
  * Straight down is the map pipeline, which is exact there and carries the
- * compass, drape and over-plot; anything tilted is the camera's. Between 89.5
+ * drape and over-plot; anything tilted is the camera's. Between 89.5
  * and 90 the camera has no "ahead" to order its rows by, so that half degree
  * is the map's too.
  */
@@ -171,15 +199,20 @@ function frameWidthMetres() {
 function cameraSettings() {
   const center = map.getCenter();
   const frameWidth = frameWidthMetres();
+  const lookDown = Number(appState.lookDown);
   const cam = cameraForTarget({
     lng: center.lng,
     lat: center.lat,
     heading: map.getBearing(),
-    lookDown: Number(appState.lookDown),
-    altitude: Number(appState.cameraAltitude),
+    lookDown,
+    altitude: appState.cameraAuto
+      ? autoAltitude(frameWidth, lookDown)
+      : Number(appState.cameraAltitude),
     frameWidth,
   });
   return {
+    targetLng: cam.targetLng,
+    targetLat: cam.targetLat,
     lng: cam.lng,
     lat: cam.lat,
     heading: cam.heading,
@@ -192,6 +225,7 @@ function cameraSettings() {
     maxDistance: Math.max(Number(appState.cameraMaxDistanceKm) * 1000, cam.targetAhead * 1.6 + frameWidth),
     exaggeration: Number(appState.cameraExaggeration),
     distantDetail: Number(appState.distantDetail),
+    curvature: Math.min(1, Math.max(0, Number(appState.cameraCurvature) / 100)),
     skyline: !!appState.showSkyline,
     depthBands: Number(appState.depthBands),
     fovClamped: cam.fovClamped,
@@ -207,6 +241,7 @@ function cameraPreview() {
     return {
       fov: cam.fov,
       fovClamped: cam.fovClamped,
+      altitude: cam.altitude,
       distanceKm: cam.distance / 1000,
       frameKm: cam.frameWidth / 1000,
       lift: liftWeight(Number(appState.lookDown)),
@@ -349,14 +384,15 @@ function updateFootprint() {
 function horizonSheet() {
   const { drawable } = createPage(pageSettings());
   const aspect = drawable.width / drawable.height;
-  let width = window.innerWidth;
+  const view = getCanvasDimensions();
+  let width = view.width;
   let height = width / aspect;
-  if (height > window.innerHeight) {
-    height = window.innerHeight;
+  if (height > view.height) {
+    height = view.height;
     width = height * aspect;
   }
   return {
-    screenRect: { x: (window.innerWidth - width) / 2, y: (window.innerHeight - height) / 2, width, height },
+    screenRect: { x: (view.width - width) / 2, y: (view.height - height) / 2, width, height },
     corners: null,
     overplot: 0,
     pitch: 0,
@@ -397,8 +433,7 @@ function currentSheet() {
   const { drawable } = createPage(pageSettings());
   const aspect = drawable.width / drawable.height;
 
-  const viewWidth = window.innerWidth;
-  const viewHeight = window.innerHeight;
+  const { width: viewWidth, height: viewHeight } = getCanvasDimensions();
 
   // Largest rectangle of the paper's shape that fits the window.
   let width = viewWidth;
@@ -479,6 +514,111 @@ function currentSheet() {
   };
 }
 
+/**
+ * Everything needed to reproduce a drawing somewhere else: the settings, the
+ * exact request the worker was given, the view, and what came back. For pasting
+ * into a bug report, so it is plain JSON and leaves out the bulk (track points,
+ * LiDAR bytes, polylines) in favour of counts.
+ */
+function debugInfo() {
+  const short = (key, value) => {
+    if (typeof value === 'function') return undefined;
+    if (typeof value === 'string' && value.length > 400) return value.slice(0, 400) + `... (${value.length} chars)`;
+    if (ArrayBuffer.isView(value)) return `[${value.constructor.name} ${value.length}]`;
+    if (Array.isArray(value) && value.length > 60 && typeof value[0] === 'number') return `[${value.length} numbers]`;
+    return value;
+  };
+
+  const settings = {};
+  for (const key of Object.keys(appState)) {
+    if (typeof appState[key] === 'function') continue;
+    if (['trackFiles', 'renderProgress', 'metrics', 'penPlan', 'renderInfo', 'markerReport', 'vpypeRecipe'].includes(key)) continue;
+    settings[key] = appState[key];
+  }
+
+  const request = lastRequest ? { ...lastRequest } : null;
+  if (request) {
+    request.tracks = (request.tracks || []).map((t) => ({ name: t.name, points: (t.points || []).length, lineStyle: t.lineStyle }));
+    if (Array.isArray(request.lidarTiles)) request.lidarTiles = `${request.lidarTiles.length} tiles`;
+  }
+
+  const result = lastResult
+    ? {
+        zoom: lastResult.zoom,
+        tiles: lastResult.tileCount,
+        missingTiles: lastResult.missingTiles,
+        fieldSize: lastResult.fieldSize,
+        elevation: lastResult.elevation,
+        lidarCoverage: lastResult.lidarCoverage,
+        optimized: lastResult.optimized,
+        metrics: appState.metrics,
+        layers: (lastResult.layers || []).map((l) => ({
+          id: l.id,
+          pen: l.penColor,
+          width: l.penWidth,
+          passes: l.passes || 1,
+          polylines: l.polylines.length,
+          points: l.polylines.reduce((n, p) => n + p.length / 2, 0),
+        })),
+        markers: appState.markerReport,
+      }
+    : null;
+
+  return JSON.parse(
+    JSON.stringify(
+      {
+        app: 'peak-map-plotter',
+        when: new Date().toISOString(),
+        url: location.href,
+        browser: navigator.userAgent,
+        viewport: { width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
+        map: map
+          ? { center: map.getCenter().toArray(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() }
+          : null,
+        sheet: { settingsDocked: appState.settingsDocked, pitch: appState.sheetPitch, clamped: appState.sheetClamped },
+        error: appState.error,
+        tracks: appState.trackFiles.map((f) => ({ name: f.name, sections: f.sections.length, points: f.sections.reduce((n, s) => n + s.points.length, 0) })),
+        settings,
+        request,
+        result,
+      },
+      short
+    )
+  );
+}
+
+/** The optimiser's settings. They act at export, not at render; see `exportToSVG`. */
+function optimizeRequest() {
+  return {
+    dedupTolerance: appState.optimizeDedup ? Number(appState.dedupTolerance) : 0,
+    mergeTolerance: appState.optimizeMerge ? Number(appState.mergeTolerance) : 0,
+    simplifyTolerance: appState.optimizeSimplify ? Number(appState.simplifyTolerance) : 0,
+    sort: appState.optimizeSort,
+    reloop: appState.optimizeReloop,
+    allowReverse: true,
+    minStrokeLength: Number(appState.minStrokeLength) || 0,
+    minLoopDiameter: Number(appState.minLoopDiameter) || 0,
+    passOffset: Number(appState.passOffset) || 0,
+    shortStrokeAction: appState.shortStrokeAction,
+    shortJoinDistance:
+      appState.shortJoinDistance === '' || appState.shortJoinDistance === null
+        ? null
+        : Number(appState.shortJoinDistance),
+  };
+}
+
+/**
+ * How many ridge lines to ask for: the count, or as many as fit at the distance
+ * set. In the map view the rows are evenly spaced down the sheet, so a distance
+ * is the drawable height over it.
+ */
+function ridgeRowCount() {
+  const spacing = Number(appState.ridgeSpacing);
+  if (!(spacing > 0)) return Number(appState.lineDensity);
+  const { drawable } = createPage(pageSettings());
+  return Math.max(2, Math.min(MAX_RIDGE_LINES, Math.floor(drawable.height / spacing) + 1));
+}
+
 function buildRequest(corners, overplot) {
   // Files carry the styling; the worker takes a flat list and a pen per entry.
   const { tracks: trackList, pens: trackPens } = flattenForRequest(appState.trackFiles);
@@ -501,7 +641,10 @@ function buildRequest(corners, overplot) {
     algorithms: appState.selectedAlgorithms,
     drape: appState.drape,
     algorithmOptions: {
-      rowCount: Number(appState.lineDensity),
+      rowCount: ridgeRowCount(),
+      // In the camera view the distance is measured on the paper down the middle
+      // of the sheet; see `depthLinesBySpacing`.
+      ridgeSpacing: Number(appState.ridgeSpacing) > 0 ? Number(appState.ridgeSpacing) : null,
       heightScale: Number(appState.heightScale),
       oceanLevel: Number(appState.oceanLevel),
       occlude: appState.occlude,
@@ -541,20 +684,7 @@ function buildRequest(corners, overplot) {
       tracks: trackPens,
       algorithmPens: appState.algorithmPens,
     },
-    optimize: {
-      dedupTolerance: appState.optimizeDedup ? Number(appState.dedupTolerance) : 0,
-      mergeTolerance: appState.optimizeMerge ? Number(appState.mergeTolerance) : 0,
-      simplifyTolerance: appState.optimizeSimplify ? Number(appState.simplifyTolerance) : 0,
-      sort: appState.optimizeSort,
-      reloop: appState.optimizeReloop,
-      allowReverse: true,
-      minStrokeLength: minStroke,
-      shortStrokeAction: appState.shortStrokeAction,
-      shortJoinDistance:
-        appState.shortJoinDistance === '' || appState.shortJoinDistance === null
-          ? null
-          : Number(appState.shortJoinDistance),
-    },
+    optimize: optimizeRequest(),
     machine: {
       drawSpeed: Number(appState.drawSpeed),
       travelSpeed: Number(appState.travelSpeed),
@@ -575,11 +705,78 @@ function buildRequest(corners, overplot) {
       bearing: map.getBearing(),
     },
     title: appState.mapName || 'peak map',
+    // Today, where the user is, for the {date} variable.
+    date: new Date().toLocaleDateString('en-CA'),
     text: appState.textItems.map((t) => ({ ...t })),
+    markers: placedMarkers(),
   };
 }
 
+/** The symbols whose coordinates can be read, with them read. */
+function placedMarkers() {
+  return appState.markers.flatMap((marker) => {
+    const at = parseCoordinates(marker.coords);
+    return at ? [{ ...marker, ...at }] : [];
+  });
+}
+
+/** Show where the symbols are on the map, drawn or not. */
+function updateMarkerDots() {
+  if (!map || !map.getSource('sheet-footprint')) return;
+  if (!map.getSource('sheet-markers')) {
+    map.addSource('sheet-markers', { type: 'geojson', data: EMPTY_COLLECTION });
+    map.addLayer({
+      id: 'sheet-markers',
+      type: 'circle',
+      source: 'sheet-markers',
+      paint: {
+        'circle-radius': 5, 'circle-color': FOOTPRINT_COLOR,
+        'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
+      },
+    });
+  }
+  map.getSource('sheet-markers').setData({
+    type: 'FeatureCollection',
+    features: placedMarkers().map((m) => ({
+      type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [m.lng, m.lat] },
+    })),
+  });
+}
+
+let pickHandler = null;
+
+/**
+ * Take the next click on the map as a place. The drawn sheet is lifted out of
+ * the way meanwhile: a click lands on the map beneath it, which in a tilted
+ * view is not what the drawing shows at that spot.
+ */
+function pickPoint(done) {
+  cancelPick();
+  if (!map) return;
+  const canvas = getPreviewCanvas();
+  if (canvas) canvas.style.visibility = 'hidden';
+  map.getCanvas().style.cursor = 'crosshair';
+  pickHandler = (event) => {
+    cancelPick();
+    done(event.lngLat.wrap());
+  };
+  map.once('click', pickHandler);
+}
+
+function cancelPick() {
+  if (map && pickHandler) {
+    map.off('click', pickHandler);
+    map.getCanvas().style.cursor = '';
+  }
+  pickHandler = null;
+  const canvas = getPreviewCanvas();
+  if (canvas) canvas.style.visibility = '';
+  appState.picking = null;
+}
+
 let lastResult = null;
+// The request behind it, kept for the debug report.
+let lastRequest = null;
 let lastTarget = null;
 
 function updateMap() {
@@ -608,15 +805,19 @@ function updateMap() {
   appState.sheetPitch = Math.round(sheet.pitch);
   appState.sheetClamped = sheet.clamped;
 
-  requestRender(buildRequest(sheet.corners, sheet.overplot), (progress) => {
+  lastRequest = buildRequest(sheet.corners, sheet.overplot);
+  requestRender(lastRequest, (progress) => {
     appState.renderProgress = progress;
   })
     .then((result) => {
       if (!result) return;
       lastResult = result;
+      if (import.meta.env.DEV) window.lastResult = result;
+      appState.metricsOptimized = false;
       appState.renderProgress = null;
       appState.metrics = formatMetrics(result.metrics);
       appState.penPlan = result.penPlan || null;
+      appState.markerReport = Object.fromEntries((result.markers || []).map((m) => [m.id, m.status]));
       appState.vpypeRecipe = result.vpype;
       appState.renderInfo = {
         zoom: result.zoom,
@@ -638,8 +839,20 @@ function updateMap() {
     });
 }
 
-function exportToSVG() {
-  return lastResult ? lastResult.svg : null;
+/**
+ * The plot-ready SVG. The optimiser runs here, in the worker that holds the last
+ * render, rather than on every render: nothing on screen needs the optimised
+ * path, and it was the slow part of every slider nudge. The panel's figures
+ * then switch to the optimised plot.
+ */
+async function exportToSVG() {
+  if (!lastResult) return null;
+  const out = await requestExport(optimizeRequest());
+  appState.metrics = formatMetrics(out.metrics);
+  appState.penPlan = out.penPlan || null;
+  appState.vpypeRecipe = out.vpype;
+  appState.metricsOptimized = true;
+  return out.svg;
 }
 
 /**
@@ -655,6 +868,7 @@ function redrawPreview() {
   drawPreview(canvas, lastResult.page, lastResult.layers, {
     background: appState.paperColor,
     backgroundAlpha: Number(appState.paperOpacity) / 100,
+    passOffset: Number(appState.passOffset) || 0,
     target: lastTarget,
   });
 }
@@ -739,7 +953,10 @@ function getPreviewCanvas() {
 }
 
 function getCanvasDimensions() {
-  return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  // With the settings docked, the map and the sheet live in what is left of the
+  // window. Everything on screen is placed relative to this box.
+  const left = appState.settingsDocked ? SETTINGS_PANEL_WIDTH : 0;
+  return { left, top: 0, width: window.innerWidth - left, height: window.innerHeight };
 }
 
 function logError(e) {

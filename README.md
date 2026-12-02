@@ -35,15 +35,19 @@ vpype, or anything else that reads SVG.
 - **A plot-path optimizer** that typically cuts pen-up travel by over 90%, with
   before-and-after numbers and an estimated plot time.
 - **One camera**, from straight down to low over the hills with the skyline on
-  the sheet: the map's zoom frames the sheet, the camera altitude sets how
-  strong the perspective is, and the light follows the view.
+  the sheet: the map's zoom frames the sheet, a normal lens is held for you (or
+  set the camera altitude yourself), and the light follows the view.
 - **Lettering plotted as strokes**, in single-line Hershey fonts, on paper
   cleared of terrain.
 - **Plotted in pen order**, light pens first, with a pen-by-pen plan and time
   estimate in the file, and a printable A4 test sheet that calibrates the
   estimate to your own plotter.
-- **A compass rose** drawn as strokes, which foreshortens with the sheet, and
-  sits on paper cleared of terrain so it stays readable.
+- **A compass rose** drawn as strokes, in every view, on paper cleared of
+  terrain so it stays readable.
+- **Symbols at coordinates** — summit triangles, flags, pins and more — standing
+  on the terrain, with labels.
+- **Lettering that fills itself in** with the view's coordinates, heights,
+  camera and scale.
 - **Portuguese LiDAR** at 50 cm and 2 m for close-ups, sixteen to sixty times
   finer than the global elevation data.
 
@@ -76,9 +80,7 @@ are left as they are.
 | **Swiss (flat)** | 0.3 grey shading, 0.4 blue rivers and lakes, 0.4 brown contours | straight down |
 | **Stipple accent** | 0.4 grey dots, 0.4 blue rivers, 0.4 black contours | straight down; slow, every dot is a pen lift |
 
-The tilted presets name a lens rather than an altitude, and the altitude
-that gives that lens over the ground you have framed is worked out when you
-pick them. Every preset joins or drops strokes shorter than 1 mm, which would
+The tilted presets use the 45° lens of **Match the zoom**. Every preset joins or drops strokes shorter than 1 mm, which would
 otherwise print as blots.
 
 ### The view
@@ -89,9 +91,10 @@ sheet is drawn through a real camera aimed at the map centre:
 
 - the map's **zoom** sets the framing, how much ground the sheet spans at the
   map centre;
-- **Camera altitude** sets only how strong the perspective is: low and close
-  through a wide lens, or high and far through a long one. The lens is worked
-  out from the two, and the panel says when it hits its limits;
+- **Camera altitude** sets only how strong the perspective is. **Match the
+  zoom**, the default, keeps the camera where a 45° lens frames the sheet at any
+  zoom. Untick it to choose: low and close through a wide lens, or high and far
+  through a long one. The panel says when the lens hits its limits;
 - **Exaggeration**, **Max distance**, **Distant detail**, **Depth bands** and
   **Skyline** shape what the camera sees.
 
@@ -168,6 +171,35 @@ single-line Hershey fonts (sans, serif, script), so it plots as cleanly as the
 terrain. Each item has its own size (the height of a capital, in mm), place
 on the sheet, nudge, rotation and pen. **Clear** removes the drawing under it,
 padded so a block of text reads as one.
+
+Words in braces are filled in from the view that is drawn; **insert variable**
+lists them.
+
+| Variable | Gives |
+|---|---|
+| `{lat}` `{lon}` | the centre, as `40.3300° N`; `{lat:dms}` for degrees, minutes, seconds |
+| `{elevation}` `{min}` `{max}` | ground height at the centre, lowest and highest drawn, m |
+| `{altitude}` `{distance}` `{lens}` | camera height (m), distance to the centre (km), field of view (°); tilted views only |
+| `{lookdown}` `{heading}` | degrees below level; direction at the top of the sheet |
+| `{width}` `{scale}` | ground across the sheet at the centre (km); scale there |
+| `{title}` `{date}` | the map name; today |
+
+So `{lat} {lon} · {altitude} m` captions a sheet with where it is and where it
+was seen from. A value the view does not have is written as a dash.
+
+### Symbols
+
+**Add at map centre**, **click on the map**, or paste coordinates (decimal, or
+degrees, minutes and seconds). Choose a cross, circle, dot, summit triangle,
+square, star, flag or pin, its size and pen, and a label if wanted; in a label
+`{lat}`, `{lon}` and `{ele}` mean that place. A symbol stands upright on the
+ground, with the drawing cleared beneath it. Where nearer ground hides the place
+it is left out, and the panel says so, unless **always show** is ticked.
+
+### Compass
+
+A rose in a corner of the sheet, its N pointing to where north falls. Tilted
+views flatten it with the ground, though never so far that it cannot be read.
 
 ### Plot optimization
 

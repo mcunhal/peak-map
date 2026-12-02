@@ -1,5 +1,5 @@
 <template>
-  <div class='app-container'>
+  <div class='app-container' :class='{docked: settingsDocked}'>
     <div id='map' ref='map'></div>
     <canvas class='absolute height-map' ref='heightMap'></canvas>
     <div id='progress' :style="{opacity: renderProgress ? 1 : 0}">
@@ -50,6 +50,12 @@
           <div class='row'>
             <div class='col'>Camera altitude (m)<param-info k='cameraAltitude'></param-info></div>
             <div class='col c-2'>
+              <label><input type='checkbox' :checked='cameraAuto' @change='setCameraAuto($event.target.checked)'> match the zoom</label>
+            </div>
+          </div>
+          <div class='row' v-if='!cameraAuto'>
+            <div class='col'></div>
+            <div class='col c-2'>
               <input type='range' min='0' max='1000' step='1' v-model.number='altitudeSlider'>
               <input type='number' class='wide-number' step='100' v-model.number='cameraAltitude' min='50' max='200000'>
             </div>
@@ -57,7 +63,7 @@
           <div class='row' v-if='cameraInfo'>
             <div class='col'></div>
             <div class='col c-2 hint'>
-              Aimed at the map centre, {{cameraInfo.distanceKm.toFixed(1)}} km away, through a {{cameraInfo.fov.toFixed(1)}}&deg; lens, framing {{cameraInfo.frameKm.toFixed(1)}} km there.
+              {{Math.round(cameraInfo.altitude)}} m up, aimed at the map centre, {{cameraInfo.distanceKm.toFixed(1)}} km away, through a {{cameraInfo.fov.toFixed(1)}}&deg; lens, framing {{cameraInfo.frameKm.toFixed(1)}} km there.
               <strong v-if='cameraInfo.fovClamped'>{{cameraInfo.fov >= 100 ? 'Too low for this framing: the sheet shows less than the map. Climb, or zoom the map in.' : 'So high the lens is as long as it goes: the sheet shows more than the map. Descend, or zoom out.'}}</strong>
             </div>
           </div>
@@ -71,8 +77,15 @@
           <div class='row'>
             <div class='col'>Max distance (km)<param-info k='cameraMaxDistanceKm'></param-info></div>
             <div class='col c-2'>
-              <input type='range' min='5' max='150' step='1' v-model='cameraMaxDistanceKm'>
-              <input type='number' step='1' v-model='cameraMaxDistanceKm' min='5' max='150'>
+              <input type='range' min='0' max='1000' step='1' v-model.number='maxDistanceSlider'>
+              <input type='number' class='wide-number' step='10' v-model='cameraMaxDistanceKm' min='5' max='3000'>
+            </div>
+          </div>
+          <div class='row'>
+            <div class='col'>Earth curvature (%)<param-info k='cameraCurvature'></param-info></div>
+            <div class='col c-2'>
+              <input type='range' min='0' max='100' step='5' v-model.number='cameraCurvature'>
+              <input type='number' step='5' v-model.number='cameraCurvature' min='0' max='100'>
             </div>
           </div>
           <div class='row'>
@@ -166,6 +179,13 @@
             <input type='number' step='1' v-model='lineDensity' min='10' max='200'>
           </div>
         </div>
+        <div class='row' v-if='showsLineCount'>
+          <div class='col'>Line distance (mm)<param-info k='ridgeSpacing'></param-info></div>
+          <div class='col c-2'>
+            <input type='number' step='0.1' min='0.2' v-model='ridgeSpacing' placeholder='use the count'>
+            <span class='hint' v-if='ridgeSpacingLines'>&nbsp;about {{ridgeSpacingLines}} lines</span>
+          </div>
+        </div>
         <div class='row' v-if='showsReliefHeight'>
           <div class='col'>Relief height (mm)<param-info k='heightScale'></param-info></div>
           <div class='col c-2'>
@@ -225,6 +245,7 @@
               <option value='pen'>a wider pen (swap pens per layer)</option>
             </select>
             <input v-if="weightMode === 'passes'" type='number' step='1' min='1' max='6' v-model='weightPasses'>
+            <input v-if="weightMode === 'passes'" type='number' step='0.05' min='0' v-model='passOffset' title='how far apart the passes are drawn, mm (0 = on top of each other)'>
           </div>
         </div>
         <div class='row' v-if="selectedAlgorithms.includes('tanaka')">
@@ -393,7 +414,7 @@
           </div>
         </div>
 
-        <div class='row' v-if='!isHorizon'>
+        <div class='row'>
           <div class='col'>Compass<param-info k='showCompass'></param-info></div>
           <div class='col c-2'>
             <input type='checkbox' v-model='showCompass'>
@@ -482,6 +503,41 @@
             <label title='clear the drawing under the text'><input type='checkbox' v-model='item.clear'> clear</label>
             <a href='#' @click.prevent='removeText(item.id)'>remove</a>
           </div>
+          <div class='text-controls'>
+            <select class='variables' title='add a value from the view that is drawn' @change='insertVariable(item, $event)'>
+              <option value=''>insert variable…</option>
+              <option v-for='v in variables' :value='v.name' :key='v.name' :title='v.hint'>{{'{' + v.name + '}'}} — {{v.hint}}</option>
+            </select>
+          </div>
+        </div>
+
+        <h3>Symbols</h3>
+        <div class='row'>
+          <div class='col'>At a place<param-info k='markers'></param-info></div>
+          <div class='col c-2'>
+            <a href='#' @click.prevent='addMarker()'>add at map centre</a>&nbsp;&nbsp;
+            <a href='#' @click.prevent="pickMarker('new')">{{picking === 'new' ? 'now click the map (cancel)' : 'click on the map'}}</a>
+          </div>
+        </div>
+        <div class='text-item' v-for='m in markers' :key="'marker-' + m.id">
+          <div class='text-controls'>
+            <input type='text' class='coordinates' v-model='m.coords' placeholder='40.3217, -7.6128' title='latitude, longitude'>
+            <a href='#' @click.prevent='pickMarker(m.id)'>{{picking === m.id ? 'now click the map (cancel)' : 'move'}}</a>
+            <a href='#' @click.prevent='removeMarker(m.id)'>remove</a>
+          </div>
+          <div class='text-controls'>
+            <select v-model='m.symbol' title='symbol'>
+              <option v-for='s in symbols' :value='s.id' :key='s.id'>{{s.name}}</option>
+            </select>
+            <label title='millimetres'>size <input type='number' step='0.5' min='1' max='40' v-model.number='m.size'></label>
+            <input type='color' v-model='m.color' title='pen colour'>
+            <input type='number' step='0.05' min='0.05' max='2' v-model.number='m.width' title='pen width, mm'>
+          </div>
+          <div class='text-controls'>
+            <input type='text' class='marker-label' v-model='m.label' placeholder='label, e.g. Torre {ele} m'>
+            <label title='draw it even where nearer ground hides the place'><input type='checkbox' v-model='m.alwaysShow'> always show</label>
+          </div>
+          <div class='warning' v-if='markerHint(m)'>{{markerHint(m)}}</div>
         </div>
 
         <h3>Plot optimization</h3>
@@ -511,6 +567,12 @@
             <select v-model='shortStrokeAction' :disabled='!(Number(minStrokeLength) > 0)'>
               <option v-for='a in shortStrokeActions' :value='a.value' :key='a.value'>{{a.name}}</option>
             </select>
+          </div>
+        </div>
+        <div class='row'>
+          <div class='col'>Smallest loop (mm)<param-info k='minLoopDiameter'></param-info></div>
+          <div class='col c-2'>
+            <input type='number' step='0.1' min='0' v-model='minLoopDiameter' title='smallest closed loop, mm (0 = off)'>
           </div>
         </div>
         <div class='row' v-if="Number(minStrokeLength) > 0 && (shortStrokeAction === 'join' || shortStrokeAction === 'join-or-drop')">
@@ -566,12 +628,13 @@
             <a href='#' @click.prevent='saveProfile'>save</a>
           </div>
         </div>
-        <div class='row' v-for='p in penProfiles' :key='p.name'>
+        <div class='row' v-for='p in allProfiles' :key='p.name'>
           <div class='col track-name'>{{p.name}}</div>
           <div class='col c-2'>
             <a href='#' @click.prevent='applyProfile(p)'>apply</a>&nbsp;&nbsp;
-            <a href='#' @click.prevent='deleteProfile(p)'>delete</a>
-            <span class='hint'>&nbsp;pen {{p.values.penWidth}} mm, lines {{p.values.hatchSpacing}}, dots {{p.values.dotSpacing}}</span>
+            <a href='#' v-if='!p.builtin' @click.prevent='deleteProfile(p)'>delete</a>
+            <span class='hint' v-if='p.builtin'>built in&nbsp;</span>
+            <span class='hint'>&nbsp;<template v-if='p.values.penWidth'>pen {{p.values.penWidth}} mm, </template>lines {{p.values.hatchSpacing}}, dots {{p.values.dotSpacing}}, loops {{p.values.minLoopDiameter}}, strokes {{p.values.minStrokeLength}}</span>
           </div>
         </div>
 
@@ -594,6 +657,7 @@
           </div>
           <div class='row' v-if='metrics.dots'><div class='col'>Dots</div><div class='col c-2'>{{metrics.dots}}</div></div>
           <div class='row' v-if='metrics.saved'><div class='col'>Optimizer</div><div class='col c-2'>{{metrics.saved}}</div></div>
+          <div class='row' v-if='!metricsOptimized'><div class='col'></div><div class='col c-2 hint'>As drawn, before the optimizer. Exporting the SVG sorts, merges and simplifies the paths, which cuts the pen travel; these figures update then.</div></div>
           <template v-if='penPlan && penPlan.plan.steps.length'>
             <div class='row'>
               <div class='col'>Pens, in order<param-info k='penPlan'></param-info></div>
@@ -619,12 +683,16 @@
           </div>
 
           <div class='row'>
-            <a href='#' @click.prevent='doExportToSVG' class='col export'>Plot-ready SVG</a>
+            <a href='#' @click.prevent='doExportToSVG' class='col export'>{{exporting ? 'Optimizing plot path...' : 'Plot-ready SVG'}}</a>
             <span class='col c-2'>Layered, in millimetres, light pens first; the pen plan is in its description.</span>
           </div>
           <div class='row'>
             <a href='#' @click.prevent='doExportToPNG' class='col export'>Preview image (.png)</a>
             <span class='col c-2'>The preview as a raster image.</span>
+          </div>
+          <div class='row'>
+            <a href='#' @click.prevent='copyDebugInfo' class='col export'>{{debugCopied ? 'Copied!' : 'Copy debug info'}}</a>
+            <span class='col c-2'>Your settings, view and what was drawn, as text to paste into a bug report.</span>
           </div>
           <div class='row' v-if='vpypeRecipe'>
             <div class='col'>vpype</div>
@@ -689,13 +757,17 @@ import About from './components/About.vue';
 import LidarPanel from './components/LidarPanel.vue';
 import ParamInfo from './components/ParamInfo.vue';
 import { PARAM_INFO } from './paramInfo';
+import { SYMBOLS } from './core/symbols';
+import { VARIABLES } from './core/variables';
+import { parseCoordinates } from './core/coordinates';
 import { liftWeight, MAX_PITCH } from './dem/horizonRegion';
 // Not imported from core/text: that pulls in the glyphs, which only the worker needs.
 const TEXT_FONTS = [{ id: 'sans', name: 'Sans' }, { id: 'serif', name: 'Serif' }, { id: 'script', name: 'Script' }];
 const TEXT_ANCHORS = [
   'top-left', 'top', 'top-right', 'left', 'centre', 'right', 'bottom-left', 'bottom', 'bottom-right',
 ];
-import { loadProfiles, storeProfiles, captureProfile, applyProfile, currentPenWidth } from './penProfiles';
+import { createPage } from './core/page';
+import { loadProfiles, storeProfiles, captureProfile, applyProfile, currentPenWidth, BUILTIN_PROFILES } from './penProfiles';
 import { PRESETS, getPreset, applyPreset } from './presets';
 import { viewLightAzimuth, drapeAfterSelection } from './lighting';
 
@@ -705,18 +777,18 @@ const ALT_MIN = 100;
 const ALT_DECADES = 3;
 
 let nextTextId = 1;
+let nextMarkerId = 1;
 
 /** Settings that change the drawing, and so should trigger a re-render. */
 const RENDER_INPUTS = [
   'algorithmPens', 'demSource', 'detail', 'drape',
   'lidarEnabled', 'lidarLoaded',
-  'lineDensity', 'heightScale', 'oceanLevel', 'occlude',
+  'lineDensity', 'ridgeSpacing', 'heightScale', 'oceanLevel', 'occlude',
   'separation', 'contourInterval', 'contourCount', 'sunAzimuth', 'sunFollowsView', 'tanakaClasses',
   'hatchAngle', 'hatchSpacing', 'hatchLevels',
   'toneStyle', 'hatchDirection', 'dotSpacing', 'dotLength', 'toneThreshold', 'terrainSmoothing',
-  'lookDown', 'cameraAltitude', 'cameraMaxDistanceKm',
+  'lookDown', 'cameraAuto', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraCurvature', 'mapName',
   'cameraExaggeration', 'distantDetail', 'showSkyline', 'depthBands',
-  'minStrokeLength', 'shortStrokeAction', 'shortJoinDistance',
   'paper', 'orientation', 'margin',
   'includeBackground', 'paperColor',
   'hachureMinStroke', 'hachureMaxStroke', 'hachureGap',
@@ -725,8 +797,10 @@ const RENDER_INPUTS = [
   'showCompass', 'compassRadius', 'compassCorner', 'compassColor', 'compassPenWidth',
   'angle',
   'trackMode',
-  'optimizeDedup', 'optimizeMerge', 'optimizeSimplify', 'optimizeSort', 'optimizeReloop',
-  'dedupTolerance', 'mergeTolerance', 'simplifyTolerance',
+  // Short strokes change what is drawn (they join up the dashes a hidden-line
+  // view leaves), so they redraw. The rest of the optimiser (dedup, sort,
+  // simplify) only acts when the SVG is exported, so it is deliberately not here.
+  'minStrokeLength', 'minLoopDiameter', 'shortStrokeAction', 'shortJoinDistance', 'optimizeMerge', 'mergeTolerance',
 ];
 
 function download(blob, name) {
@@ -738,6 +812,9 @@ function download(blob, name) {
   window.URL.revokeObjectURL(url);
 }
 
+/** Below this the panel stays an overlay: there is no room for a column and a useful map. */
+const DOCK_MIN_WIDTH = 1000;
+
 export default {
   name: 'App',
   data() {
@@ -746,7 +823,7 @@ export default {
   components: { Loading, About, EditableLabel, FindBounds, LidarPanel, ParamInfo },
 
   mounted() {
-    this.onResize = () => { appState.sizeDirty = true; };
+    this.onResize = () => { appState.windowWidth = window.innerWidth; appState.sizeDirty = true; if (appState.settingsDocked) appState.updateSizes(); };
     window.addEventListener('resize', this.onResize, true);
     appState.init();
     appState.penProfiles = loadProfiles();
@@ -771,10 +848,16 @@ export default {
     this.unwatch.push(
       this.$watch('textItems', () => { if (this.shouldDraw) this.scheduleRender(); }, { deep: true })
     );
+    this.unwatch.push(
+      this.$watch('markers', () => {
+        if (appState.updateMarkerDots) appState.updateMarkerDots();
+        if (this.shouldDraw) this.scheduleRender();
+      }, { deep: true })
+    );
     // Display-only, so repaint from the last render rather than making a new one.
     // The sheet outline on the map follows the camera settings immediately; it
     // is cheap, so it is not debounced like a render.
-    ['lookDown', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraExaggeration',
+    ['lookDown', 'cameraAuto', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraExaggeration',
      'paper', 'orientation', 'margin'].forEach((key) => {
       this.unwatch.push(this.$watch(key, () => appState.updateFootprint && appState.updateFootprint()));
     });
@@ -785,6 +868,9 @@ export default {
     this.unwatch.push(
       this.$watch('paperOpacity', () => appState.redrawPreview && appState.redrawPreview())
     );
+    this.unwatch.push(
+      this.$watch('passOffset', () => appState.redrawPreview && appState.redrawPreview())
+    );
   },
 
   beforeDestroy() {
@@ -794,9 +880,23 @@ export default {
   },
 
   computed: {
+    wantsDock() {
+      return this.settingsOpen && this.shouldDraw && this.windowWidth >= DOCK_MIN_WIDTH;
+    },
     /** Drawn by the camera rather than as a map; see isHorizon in main.js. */
     isHorizon() {
       return Number(this.lookDown) < MAX_PITCH + 0.25;
+    },
+    /** Max distance on a log scale: 5 km to 3000 km is too wide a range for a straight slider. */
+    maxDistanceSlider: {
+      get() {
+        const km = Math.max(5, Number(this.cameraMaxDistanceKm) || 5);
+        return Math.round((Math.log10(km / 5) / Math.log10(600)) * 1000);
+      },
+      set(t) {
+        const km = 5 * Math.pow(600, Number(t) / 1000);
+        this.cameraMaxDistanceKm = km < 50 ? Math.round(km) : km < 500 ? Math.round(km / 10) * 10 : Math.round(km / 50) * 50;
+      },
     },
     altitudeSlider: {
       get() {
@@ -835,6 +935,12 @@ export default {
     textFonts() {
       return TEXT_FONTS;
     },
+    symbols() {
+      return SYMBOLS;
+    },
+    variables() {
+      return VARIABLES;
+    },
     textAnchors() {
       return TEXT_ANCHORS;
     },
@@ -868,6 +974,17 @@ export default {
      * The camera view hatches with lines between the depth lines, so their
      * count sets the shading too, whether or not the ridge lines are drawn.
      */
+    /** What a line distance comes to on this sheet, in the map view; the camera view's depends on the ground. */
+    ridgeSpacingLines() {
+      const spacing = Number(this.ridgeSpacing);
+      if (!(spacing > 0) || this.isHorizon) return null;
+      const page = createPage({ paper: this.paper, orientation: this.orientation, margin: Number(this.margin) });
+      return Math.floor(page.drawable.height / spacing) + 1;
+    },
+    /** The profiles that ship with the app, then the ones saved in this browser. */
+    allProfiles() {
+      return [...BUILTIN_PROFILES.filter((b) => !this.penProfiles.some((p) => p.name === b.name)), ...this.penProfiles];
+    },
     showsLineCount() {
       return this.drawsRows || (this.isHorizon && this.toneStyle === 'hatch' &&
         this.selectedAlgorithms.includes('hillshade-hatching'));
@@ -922,6 +1039,14 @@ export default {
   },
 
   watch: {
+    /** Wide window and panel open: the panel takes its own column and the map gives way. */
+    wantsDock(docked) {
+      this.settingsDocked = docked;
+      this.$nextTick(() => {
+        appState.updateSizes();
+        if (this.shouldDraw) appState.updateMap();
+      });
+    },
     selectedAlgorithms(after, before) {
       // Ridge lines with a planar layer and no drape cannot line up; see lighting.js.
       const planar = (id) => this.algorithms.some((a) => a.id === id && a.planar);
@@ -973,13 +1098,41 @@ export default {
       event.target.value = '';
     },
 
-    doExportToSVG() {
-      const svg = appState.exportToSVG();
-      if (!svg) {
-        this.error = 'Nothing has been rendered yet.';
-        return;
+    async copyDebugInfo() {
+      const text = JSON.stringify(appState.debugInfo(), null, 2);
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        // No clipboard permission (an insecure origin, say): select it in a box instead.
+        const box = document.createElement('textarea');
+        box.value = text;
+        document.body.appendChild(box);
+        box.select();
+        const ok = document.execCommand && document.execCommand('copy');
+        document.body.removeChild(box);
+        if (!ok) {
+          window.prompt('Copy this (Ctrl+C):', text.slice(0, 2000));
+          return;
+        }
       }
-      download(new Blob([svg], { type: 'image/svg+xml' }), (this.mapName || 'peak-map') + '.svg');
+      this.debugCopied = true;
+      setTimeout(() => { this.debugCopied = false; }, 2000);
+    },
+
+    async doExportToSVG() {
+      this.exporting = true;
+      try {
+        const svg = await appState.exportToSVG();
+        if (!svg) {
+          this.error = 'Nothing has been rendered yet.';
+          return;
+        }
+        download(new Blob([svg], { type: 'image/svg+xml' }), (this.mapName || 'peak-map') + '.svg');
+      } catch (error) {
+        this.error = error.message;
+      } finally {
+        this.exporting = false;
+      }
     },
 
     // --- text -------------------------------------------------------------
@@ -994,6 +1147,69 @@ export default {
     removeText(id) {
       const at = this.textItems.findIndex((t) => t.id === id);
       if (at >= 0) this.textItems.splice(at, 1);
+    },
+    /** Put `{name}` where the cursor is in that item's box, or at its end. */
+    insertVariable(item, event) {
+      const select = event.target;
+      const name = select.value;
+      select.value = '';
+      if (!name) return;
+      const box = select.closest('.text-item').querySelector('textarea');
+      const token = `{${name}}`;
+      const from = box ? box.selectionStart : item.text.length;
+      const to = box ? box.selectionEnd : item.text.length;
+      item.text = item.text.slice(0, from) + token + item.text.slice(to);
+    },
+
+    // --- symbols ------------------------------------------------------------
+    addMarker(at = appState.mapCentre && appState.mapCentre()) {
+      if (!at) return;
+      this.markers.push({
+        id: nextMarkerId++, coords: this.coordinatesOf(at), symbol: 'triangle', size: 4,
+        color: this.lineColorHex, width: currentPenWidth(this), label: '', alwaysShow: false,
+      });
+    },
+    coordinatesOf(at) {
+      return `${at.lat.toFixed(5)}, ${at.lng.toFixed(5)}`;
+    },
+    /** Wait for a map click to place a new symbol, or move one; again to cancel. */
+    pickMarker(target) {
+      if (this.picking === target) {
+        appState.cancelPick();
+        return;
+      }
+      appState.pickPoint((at) => {
+        if (target === 'new') this.addMarker(at);
+        else {
+          const marker = this.markers.find((m) => m.id === target);
+          if (marker) marker.coords = this.coordinatesOf(at);
+        }
+      });
+      this.picking = target;
+    },
+    removeMarker(id) {
+      if (this.picking === id) appState.cancelPick();
+      const at = this.markers.findIndex((m) => m.id === id);
+      if (at >= 0) this.markers.splice(at, 1);
+    },
+    markerHint(marker) {
+      if (!parseCoordinates(marker.coords)) {
+        return 'Cannot read these coordinates. Try 40.3217, -7.6128 or 40°19\'18"N 7°36\'46"W.';
+      }
+      if (!this.shouldDraw) return null;
+      const status = this.markerReport[marker.id];
+      if (status === 'hidden') return 'Behind the ground in this view. Tick always show to draw it anyway.';
+      if (status === 'off-sheet') return 'Not on this sheet.';
+      return null;
+    },
+
+    // --- camera ---------------------------------------------------------------
+    /** Leaving "match the zoom" starts from where it had the camera. */
+    setCameraAuto(on) {
+      if (!on && this.cameraInfo) {
+        this.cameraAltitude = Math.max(50, Math.round(this.cameraInfo.altitude / 10) * 10);
+      }
+      this.cameraAuto = on;
     },
 
     // --- pen and paper ----------------------------------------------------
@@ -1079,6 +1295,15 @@ export default {
 .hint
   font-size 12px
   opacity 0.75
+.text-item .coordinates, .text-item .marker-label
+  flex 1
+  min-width 0
+.text-item .warning
+  font-size 12px
+/* As wide as the box, not as wide as its longest explanation. */
+.text-item select.variables
+  width 100%
+  min-width 0
 .passes
   flex-wrap wrap
   row-gap 2px
@@ -1425,6 +1650,25 @@ a {
   }
 }
 
+
+/* Docked: the settings are their own column and the map takes what is left. */
+.docked #app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  box-shadow: none;
+  border-right: 1px solid border-color;
+}
+.docked .settings-form {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.docked #progress {
+  left: app-width;
+  width: calc(100% - app-width);
+  top: 0;
+}
 
 @media (max-width: small-screen) {
   #app {

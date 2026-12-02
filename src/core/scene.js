@@ -208,7 +208,12 @@ export function splitByVisibility(points, mode, dotPitch, dotLength, pattern = n
  * @param {'hidden'|'visible'|'dotted'} [options.trackMode]
  * @param {number} [options.dotPitch]  - dot spacing, in field samples
  * @param {number} [options.dotLength] - dot length, in field samples
- * @returns {{terrain: Array, tracks: Array<{name: string, polylines: Array}>}}
+ * @param {Array<{lat, lon}>} [options.points] - single places to put on the surface
+ * @param {number} [options.pointTolerance] - samples a point may sit below the
+ *   horizon and still count as seen, so one on a crest does not hide itself
+ * @returns {{terrain: Array, tracks: Array<{name: string, polylines: Array}>,
+ *   points: Array<{x, y, visible}|null>}} `points` in field samples, lifted;
+ *   null off the field
  */
 export function renderRidgelineScene(field, options = {}) {
   const {
@@ -226,6 +231,8 @@ export function renderRidgelineScene(field, options = {}) {
     // False draws the rows into the occlusion buffer without emitting them, so
     // drapes can be hidden by relief that is not itself on the sheet.
     emitTerrain = true,
+    points: places = [],
+    pointTolerance = 0,
   } = options;
 
   if (!TRACK_MODES.includes(trackMode)) {
@@ -244,10 +251,11 @@ export function renderRidgelineScene(field, options = {}) {
       terrain: [],
       tracks: tracks.map((t) => ({ name: t.name, fileName: t.fileName, polylines: [] })),
       drapes: drapes.map((d) => ({ id: d.id, polylines: [] })),
+      points: places.map(() => null),
     };
   }
 
-  if (tracks.length && !field.region && !field.bbox) {
+  if ((tracks.length || places.length) && !field.region && !field.bbox) {
     throw new Error('Placing GPX tracks needs a height field with a bounding box');
   }
 
@@ -305,6 +313,9 @@ export function renderRidgelineScene(field, options = {}) {
   };
   projected.forEach(file);
 
+  const placed = places.map((place) => placeOnSurface(place));
+  file(placed.filter(Boolean));
+
   const terrain = [];
 
   occludeDrapes();
@@ -317,6 +328,7 @@ export function renderRidgelineScene(field, options = {}) {
 
   return {
     terrain,
+    points: placed.map((p) => p && { x: p.x, y: p.y, visible: p.visible }),
     // `fileName` rides along untouched: `layers.js` groups by pen and needs it to
     // say which files fed a layer. The scene itself has no use for it.
     tracks: tracks.map((track, i) => ({
@@ -336,6 +348,19 @@ export function renderRidgelineScene(field, options = {}) {
       ),
     })),
   };
+
+  /**
+   * A single place on the surface. Unlike a track point it is kept over water,
+   * where nothing is drawn and so nothing lifts it: a symbol at sea is a place
+   * like any other.
+   */
+  function placeOnSurface(place) {
+    const region = field.region || regionFromBbox(field.bbox);
+    const { x, y } = region.sampleFromLngLat(width, height, place.lon, place.lat);
+    if (!(x >= 0 && y >= 0 && x <= width - 1 && y <= height - 1)) return null;
+    const [lifted] = projectTrack({ points: [place] }, field, { minHeight, displacementPerMetre, rowScale });
+    return { ...(lifted || { x, row: y, y, visible: true }), tolerance: pointTolerance };
+  }
 
   /**
    * Walk the ground from the near edge back, deciding each drape point the
@@ -382,7 +407,8 @@ export function renderRidgelineScene(field, options = {}) {
     for (const point of points) {
       const column = Math.round(point.x);
       point.visible =
-        column >= 0 && column < buffer.width && buffer.isVisible(column, point.y);
+        column >= 0 && column < buffer.width &&
+        buffer.isVisible(column, point.y - (point.tolerance || 0));
     }
   }
 

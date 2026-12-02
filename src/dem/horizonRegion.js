@@ -104,6 +104,21 @@ export function cameraForTarget({ lng, lat, heading = 0, lookDown, altitude, fra
   };
 }
 
+/** The lens "match the zoom" holds, in degrees: a normal one, as the presets use. */
+export const AUTO_LENS = 45;
+
+/**
+ * The altitude at which the camera frames `frameWidth` metres through the
+ * `AUTO_LENS` lens, looking down at `lookDown`. With it the map zoom alone sets
+ * the framing and the perspective stays the same, whatever the zoom; a fixed
+ * altitude pins the lens at its limit as soon as the two disagree.
+ */
+export function autoAltitude(frameWidth, lookDown) {
+  const pitch = Math.min(MAX_PITCH, Math.max(MIN_LOOK_DOWN, lookDown));
+  const distance = frameWidth / 2 / Math.tan((AUTO_LENS * DEG) / 2);
+  return distance * Math.sin(pitch * DEG);
+}
+
 /**
  * The ground that lands on the sheet, for drawing on the map.
  *

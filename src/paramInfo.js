@@ -24,15 +24,22 @@ export const PARAM_INFO = {
     label: 'Camera altitude',
     units: 'metres above the ground the camera aims at',
     what:
-      'How high the camera is, which sets how strong the perspective is — not how much ground you see; the map zoom sets that. High up, the camera is far from what it frames and needs a long lens, so the view is nearly flat, like a map. Low down it is close and needs a wide lens: near ground looms, far ground shrinks, and peaks lean away from the centre. The lens this needs is shown beneath. Does nothing straight down (90°), where the sheet is drawn as a true map.',
+      'How high the camera is, which sets how strong the perspective is — not how much ground you see; the map zoom sets that. Match the zoom (the default) moves the camera with the zoom so that the lens stays a normal 45°, whatever you frame; untick it to set the height yourself. High up, the camera is far from what it frames and needs a long lens, so the view is nearly flat, like a map. Low down it is close and needs a wide lens: near ground looms, far ground shrinks, and peaks lean away from the centre. The lens this needs is shown beneath. Does nothing straight down (90°), where the sheet is drawn as a true map.',
     related: ['lookDown', 'cameraMaxDistanceKm'],
   },
   cameraMaxDistanceKm: {
     label: 'Max distance',
     units: 'km from the camera',
     what:
-      'The farthest ground drawn. Only matters when the camera looks far enough towards the horizon that the view would otherwise run on for ever; looking steeply down, the view ends at the top of the sheet first and this does nothing. The far edge of the drawn ground is drawn as the skyline when it is the view\'s limit.',
-    related: ['lookDown', 'showSkyline', 'distantDetail'],
+      'The farthest ground drawn, up to 3000 km. Only matters when the camera looks far enough towards the horizon that the view would otherwise run on for ever; looking steeply down, the view ends at the top of the sheet first and this does nothing. The far edge of the drawn ground is drawn as the skyline when it is the view\'s limit. A real camera cannot see past the horizon, which is about 420 km from 12 km up, however far this is set: to draw a coast beyond it, lower Earth curvature.',
+    related: ['lookDown', 'showSkyline', 'distantDetail', 'cameraCurvature'],
+  },
+  cameraCurvature: {
+    label: 'Earth curvature',
+    units: 'per cent',
+    what:
+      'How much of the Earth\'s curvature the camera keeps. At 100 the ground falls away below the horizon as it really does, so land beyond it is hidden: from 12 km up the horizon is about 420 km away, and a coast further off than that does not appear however large Max distance is. At 0 the ground is flat and everything out to Max distance can be drawn, which is what a map of a distant coast wants. In between brings the horizon in or pushes it out.',
+    related: ['cameraMaxDistanceKm', 'lookDown', 'cameraAltitude'],
   },
   cameraExaggeration: {
     label: 'Exaggeration',
@@ -45,7 +52,7 @@ export const PARAM_INFO = {
     label: 'Distant detail',
     units: '0 to 1',
     what:
-      'How the ridge lines are spaced with distance in tilted views. 0 spaces them evenly on the paper, which packs the foreground and leaves a far range only two or three lines. 1 spaces them in proportion to distance, which gives far ranges their lines but packs flat distant ground into a grey band. 0.5 is between. Straight down (90°) rows are evenly spaced and this does nothing.',
+      'How much detail to keep in the distance in tilted views. For ridge lines: 0 spaces them evenly on the paper, which packs the foreground and leaves a far range only two or three lines; 1 spaces them in proportion to distance, which gives far ranges their lines but packs flat distant ground into a grey band. For contours, streamlines and hatching it is how close together they may get on the paper: at 1 every line is kept however crowded, and lower values drop every second contour level, then every fourth, and thin streamlines where they would run into a solid blob (0.5 keeps them about 1.5 mm apart on the paper, 0 about 3 mm). Straight down (90°) rows are evenly spaced and this does nothing.',
     related: ['lineDensity', 'depthBands', 'cameraMaxDistanceKm'],
   },
   depthBands: {
@@ -103,8 +110,15 @@ export const PARAM_INFO = {
     label: 'Line count',
     units: 'ridge lines across the sheet',
     what:
-      'How many ridge lines are drawn from the near edge of the sheet to the far one. In tilted views these are lines of equal distance from the camera, spaced as Distant detail says. Also sets the base spacing of shading in tilted views, which subdivides the gaps between them.',
-    related: ['heightScale', 'distantDetail', 'hatchLevels'],
+      'How many ridge lines are drawn from the near edge of the sheet to the far one. In tilted views these are lines of equal distance from the camera, spaced as Distant detail says. Also sets the base spacing of shading in tilted views, which subdivides the gaps between them. Ignored while a Line distance is set.',
+    related: ['ridgeSpacing', 'heightScale', 'distantDetail', 'hatchLevels'],
+  },
+  ridgeSpacing: {
+    label: 'Line distance',
+    units: 'mm on the paper, or blank',
+    what:
+      'Ridge lines by distance instead of by count: as many lines as fit with this much paper between them, up to 800. Looking straight down that is the sheet\'s height over the distance. In tilted views it is measured down the middle of the sheet over level ground and kept the same all the way up, so a far range gets exactly the lines the paper has room for and Distant detail no longer spaces the ridge lines; hills then move lines from there. Set it to the closest spacing your pen and paper hold clean (the test sheet\'s line-spacing block). Blank uses Line count.',
+    related: ['lineDensity', 'distantDetail', 'hatchSpacing'],
   },
   heightScale: {
     label: 'Relief height',
@@ -161,8 +175,8 @@ export const PARAM_INFO = {
     label: 'Heavier lines by',
     units: 'passes or pen',
     what:
-      'For the algorithms that vary line weight (Tanaka, contours by level): either draw the heavier groups several times over with one pen — the number sets how many passes the heaviest group gets — or give each group its own wider pen, which means changing pens between layers. Passes costs plotting time; pens cost your attention.',
-    related: ['tanakaClasses'],
+      'For the algorithms that vary line weight (Tanaka, contours by level): either draw the heavier groups several times over with one pen — the first number sets how many passes the heaviest group gets, the second how far apart the passes are drawn — or give each group its own wider pen, which means changing pens between layers. Passes drawn on top of each other add no ink on some papers, so they are drawn side by side instead, centred on the line, that far apart (0.1 mm by default, which the test sheet shows runs together into one line); each pass then adds about that much width, so three passes of a 0.25 mm pen give a line about 0.45 mm wide. Set the distance to 0 to retrace the same path. The preview shows the wider line; the extra passes are made when the SVG is exported. Passes cost plotting time; pens cost your attention.',
+    related: ['tanakaClasses', 'penProfile'],
   },
   tanakaClasses: {
     label: 'Weight classes',
@@ -313,8 +327,15 @@ export const PARAM_INFO = {
     label: 'Compass',
     units: 'on/off, corner, radius in mm',
     what:
-      'A compass rose drawn as strokes in one corner, on its own layer. It turns with the map so north stays north, and the map is cut away beneath it, since a plotter cannot fill a disc. Straight-down views only: a tilted view has no single north on the paper.',
+      'A compass rose drawn as strokes in one corner, on its own layer. It turns with the map so its N points to where north falls on the sheet, and the map is cut away beneath it, since a plotter cannot fill a disc. In a tilted view it is flattened as the ground is (no flatter than about a third, so the N stays readable) and shows the direction you are looking; far ground to the sides of a wide lens lies at other angles.',
     related: ['margin'],
+  },
+  markers: {
+    label: 'Symbols',
+    units: 'a place, a symbol, size in mm, pen',
+    what:
+      'A symbol drawn at a coordinate: paste "latitude, longitude" (decimal, or degrees, minutes and seconds), add one at the map centre, or click the map. It stands upright on the sheet at the height of the ground there, with the drawing cleared beneath it. Where nearer ground hides the place it is left out unless "always show" is ticked, and the panel says so, as it does for a place that is not on the sheet. The flag and pin stand on the point; the rest are centred on it. The label may use the same variables as Text, with {lat}, {lon} and {ele} meaning this place. Symbols sharing a pen are one layer.',
+    related: ['textItems', 'lookDown'],
   },
 
   // --- tracks --------------------------------------------------------------------------
@@ -338,8 +359,8 @@ export const PARAM_INFO = {
     label: 'Text',
     units: 'lines of single-stroke lettering',
     what:
-      'Lettering drawn as pen strokes, in a single-stroke (Hershey) font, so a plotter draws each letter once rather than its outline. Each item is placed against one of nine points of the drawable area and nudged by an offset in mm, with a size (the height of a capital letter, in mm), its own pen, and optionally clear paper cut out beneath it. Several lines are written one per line of the box. Items sharing a pen are one layer.',
-    related: ['margin', 'minStrokeLength'],
+      'Lettering drawn as pen strokes, in a single-stroke (Hershey) font, so a plotter draws each letter once rather than its outline. Each item is placed against one of nine points of the drawable area and nudged by an offset in mm, with a size (the height of a capital letter, in mm), its own pen, and optionally clear paper cut out beneath it. Several lines are written one per line of the box. Items sharing a pen are one layer. Words in braces are filled in from the view that is drawn: {lat} {lon} (add :dms for degrees, minutes, seconds), {elevation} {min} {max} in metres, {altitude} m, {lookdown} {heading} {lens} in degrees, {distance} {width} in km, {scale}, {title} and {date}. One the view has no value for, such as the altitude straight down, is written as a dash.',
+    related: ['margin', 'minStrokeLength', 'markers'],
   },
 
   // --- optimization -----------------------------------------------------------------------
@@ -411,8 +432,15 @@ export const PARAM_INFO = {
     label: 'Pen and paper',
     units: 'saved settings',
     what:
-      'A named set of the settings that depend on your pen and paper rather than the map: pen width, the closest line and dot spacings that stay separate, dot length, shortest clean stroke, passes for heavier lines, and the three machine timings. Fill them in from a plotted test sheet, save, and apply later. Saved in this browser only.',
-    related: ['hatchSpacing', 'dotSpacing', 'minStrokeLength', 'drawSpeed'],
+      'A named set of the settings that depend on your pen and paper rather than the map: pen width, the closest line and dot spacings that stay separate, dot length, shortest clean stroke, smallest clean loop, passes for heavier lines, and the three machine timings. Fill them in from a plotted test sheet, save, and apply later. Saved in this browser only. "A3 HP paper" is built in, read off a plotted test sheet, and is what the app starts with.',
+    related: ['hatchSpacing', 'dotSpacing', 'minStrokeLength', 'minLoopDiameter', 'drawSpeed'],
+  },
+  minLoopDiameter: {
+    label: 'Smallest loop',
+    units: 'mm across, 0 = off',
+    what:
+      'Closed loops smaller than this are left out. A pen taken round a loop this small fills it with ink: the test sheet\'s circles show the diameter below which they plot as a blot. The summit rings of contours and the smallest streamline curls are the usual ones. A loop is a line that ends where it began; its size is its longer side. Open lines are not touched, and dots are exempt.',
+    related: ['minStrokeLength', 'penProfile'],
   },
 };
 

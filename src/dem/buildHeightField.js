@@ -15,9 +15,77 @@ import {
 } from './tileMath';
 import { tileUrl } from './sources';
 
-/** Decode a tile URL to RGBA pixels. Works on a worker thread. */
-export async function loadTilePixels(url, { signal } = {}) {
+/**
+ * Decoded tiles already seen, by URL, newest last. A tile is 256 KB decoded, so
+ * this holds about 80 MB at most: enough for several sheets of the same
+ * country, and bounded. It holds the promise, so two renders asking for the
+ * same tile at once share one request.
+ */
+const DECODED_BUDGET_BYTES = 80 * 1024 * 1024;
+const decoded = new Map();
+let decodedBytes = 0;
+
+function remember(url, promise, bytes) {
+  decoded.delete(url);
+  decoded.set(url, { promise, bytes });
+  decodedBytes += bytes;
+  for (const [oldUrl, entry] of decoded) {
+    if (decodedBytes <= DECODED_BUDGET_BYTES || oldUrl === url) break;
+    decoded.delete(oldUrl);
+    decodedBytes -= entry.bytes;
+  }
+}
+
+const TILE_CACHE = 'peak-map-dem-tiles-v1';
+
+/**
+ * Fetch a tile, from the browser's Cache Storage when we have it. The elevation
+ * tiles never change for a given URL, and the host does not send headers that let
+ * the ordinary HTTP cache keep them, so without this every reload and every
+ * render downloaded the same tiles again. Cache Storage is not always there (a
+ * private window, an insecure origin), so every use of it is optional.
+ */
+async function fetchTile(url, signal) {
+  let cache = null;
+  try {
+    cache = typeof caches !== 'undefined' ? await caches.open(TILE_CACHE) : null;
+    const hit = cache ? await cache.match(url) : null;
+    if (hit) return hit;
+  } catch {
+    cache = null;
+  }
   const response = await fetch(url, { signal });
+  if (response.ok && cache) {
+    try {
+      await cache.put(url, response.clone());
+    } catch {
+      // Out of quota or similar: carry on without keeping it.
+    }
+  }
+  return response;
+}
+
+/** Decode a tile URL to RGBA pixels. Works on a worker thread. */
+export function loadTilePixels(url, options = {}) {
+  const known = decoded.get(url);
+  if (known) {
+    // Most recently used goes to the back of the queue.
+    decoded.delete(url);
+    decoded.set(url, known);
+    return known.promise;
+  }
+  const promise = decodeTile(url, options);
+  // Held while in flight so a second request shares it; counted once known.
+  decoded.set(url, { promise, bytes: 0 });
+  promise.then(
+    (pixels) => remember(url, promise, pixels.data.length),
+    () => decoded.delete(url)
+  );
+  return promise;
+}
+
+async function decodeTile(url, { signal } = {}) {
+  const response = await fetchTile(url, signal);
   if (!response.ok) {
     throw new Error(`Tile request failed with ${response.status}: ${url}`);
   }

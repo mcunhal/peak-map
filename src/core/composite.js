@@ -22,7 +22,8 @@
 import { renderRidgelineScene } from './scene';
 import { renderTerrain, getAlgorithm } from './algorithms/index';
 import { buildLayers } from './layers';
-import { sheetRows, cutBelow } from './heightField';
+import { sheetRows, cutSea } from './heightField';
+import { heightAt } from './variables';
 import { LINE_STYLES } from './dash';
 import { regionCellSizes, regionFromBbox } from '../dem/tileMath';
 import { blurField } from './smooth';
@@ -71,6 +72,9 @@ const DEFAULT_PEN = { color: '#161616', width: 0.3 };
  * @param {object}   [args.pens]         - {terrain, tracks[], algorithmPens{}}
  * @param {Array}    [args.tracks]       - parsed GPX tracks
  * @param {boolean}  [args.drape]        - hang the planar algorithms on the relief
+ * @param {Array<{lat, lon}>} [args.points] - places to locate on the finished sheet
+ * @param {Function} [args.onPoints]     - given, for each point, {x, y, visible,
+ *   elevation} in page millimetres, or null off the field
  * @returns {Array} plot-ready layers, in page millimetres
  */
 export function buildTerrainLayers({
@@ -86,6 +90,8 @@ export function buildTerrainLayers({
   drape = false,
   weightMode = 'passes',
   weightPasses = 3,
+  points = [],
+  onPoints = null,
 }) {
   const ids = algorithmIds && algorithmIds.length ? algorithmIds : ['ridgeline'];
 
@@ -104,7 +110,7 @@ export function buildTerrainLayers({
   //
   // The dimensions are untouched, so the page mapper the caller built from the
   // original field still fits this one exactly.
-  const field = cutBelow(suppliedField, algorithmOptions.oceanLevel);
+  const field = cutSea(suppliedField, algorithmOptions.oceanLevel);
 
   // Every setting with a size arrives in millimetres and is converted here.
   //
@@ -238,7 +244,38 @@ export function buildTerrainLayers({
 
   const toMm = (polylines) => polylines.map((line) => mapper.polylineToMm(line));
 
+  if (onPoints) onPoints(locate());
+
   return drape ? draped() : flat();
+
+  /**
+   * Where each point lands: on the relief where one is drawn or draped over,
+   * flat where the sheet is. The height reported is the ground's own, before the
+   * smoothing and the sea cut that shape the drawing.
+   */
+  function locate() {
+    if (!points.length) return [];
+    const reliefId = ids.find((id) => !getAlgorithm(id).planar);
+    const place = (x, y) => (region ? region.sampleFromLngLat(field.width, field.height, x, y) : null);
+    let onRelief = null;
+    if (reliefId || drape) {
+      onRelief = renderRidgelineScene(surface, {
+        ...optionsFor(reliefId || 'ridgeline'),
+        points,
+        pointTolerance: mm(0.5, 0.5),
+      }).points;
+    }
+    return points.map((point, i) => {
+      const flatAt = place(point.lon, point.lat);
+      if (!flatAt || !(flatAt.x >= 0 && flatAt.y >= 0 && flatAt.x <= field.width - 1 && flatAt.y <= field.height - 1)) {
+        return null;
+      }
+      const drawn = onRelief ? onRelief[i] : { ...flatAt, visible: true };
+      if (!drawn) return null;
+      const [x, y] = mapper.toMm(drawn.x, drawn.y);
+      return { x, y, visible: drawn.visible, elevation: heightAt(suppliedField, flatAt.x, flatAt.y) };
+    });
+  }
 
   /** Plan view: each algorithm drawn in turn, overlapping as ink does. */
   function flat() {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NODATA, createHeightField, computeRange, cutBelow } from './heightField';
+import { NODATA, createHeightField, computeRange, cutBelow, cutSea } from './heightField';
 import { planeField, gaussianHill, coneField } from './testFields';
 
 describe('createHeightField', () => {
@@ -159,5 +159,64 @@ describe('cutBelow', () => {
     // The whole point: a range taken over the cut field needs no floor.
     expect(computeRange(cut).minHeight).toBe(10);
     expect(computeRange(cut).maxHeight).toBe(30);
+  });
+});
+
+describe('cutSea', () => {
+  const grid = (rows) => {
+    const data = new Float32Array(rows.length * rows[0].length);
+    rows.forEach((r, y) => r.forEach((v, x) => { data[y * r.length + x] = v; }));
+    return createHeightField({ width: rows[0].length, height: rows.length, data });
+  };
+  const at = (field, x, y) => field.get(x, y);
+
+  // Sea flat at 0, a blurred shore, a textured low strip, then real land: one
+  // row of the False Bay coast, repeated so every sample has neighbours.
+  const coast = [0, 0, 0, 0, -0.3, 0.9, 0.2, 1.4, -0.4, 0.6, 1.1, 7, 25, 30];
+  // x 0-3 flat sea, 4 its blur, then land.
+  const rows = Array.from({ length: 5 }, () => coast);
+
+  it('cuts flat sea and the fringe beside it', () => {
+    const cut = cutSea(grid(rows), 0);
+    for (let x = 0; x < 4; ++x) expect(at(cut, x, 2)).toBe(NODATA);
+    expect(at(cut, 4, 2)).toBe(NODATA); // the -0.3 blur next to the sea
+    expect(at(cut, 5, 2)).toBeCloseTo(0.9); // above the level: land, however close
+  });
+
+  it('keeps low land beyond the fringe, where cutBelow would remove it', () => {
+    const cut = cutSea(grid(rows), 0);
+    // -0.4 is at or below the level but is textured land, away from the sea.
+    expect(at(cut, 8, 2)).toBeCloseTo(-0.4);
+    expect(at(cutBelow(grid(rows), 0), 8, 2)).toBe(NODATA);
+    expect(at(cut, 12, 2)).toBe(25);
+  });
+
+  it('keeps a textured hollow below sea level that no sea reaches', () => {
+    const rowsInland = Array.from({ length: 6 }, (_, y) =>
+      Array.from({ length: 8 }, (_, x) => (x >= 2 && x <= 5 && y >= 1 && y <= 4 ? -5 - ((x * 7 + y * 3) % 5) : 10 + ((x + y) % 3)))
+    );
+    const cut = cutSea(grid(rowsInland), 0);
+    // No flat sample and none deep: no sea on the sheet, so nothing changes.
+    expect(cut.data).toEqual(grid(rowsInland).data);
+  });
+
+  it('cuts smooth deep bathymetry connected to a deep seed', () => {
+    const slope = Array.from({ length: 4 }, () => [-4850, -3000, -1200, -300, -40, -9, -3, 12, 30]);
+    const cut = cutSea(grid(slope), 0);
+    for (let x = 0; x < 7; ++x) expect(at(cut, x, 1), `x=${x}`).toBe(NODATA);
+    expect(at(cut, 7, 1)).toBe(12);
+  });
+
+  it('returns the same field when there is no ocean level', () => {
+    const original = grid(rows);
+    expect(cutSea(original, -Infinity)).toBe(original);
+    expect(cutSea(original, undefined)).toBe(original);
+  });
+
+  it('does not change its input', () => {
+    const original = grid(rows);
+    const before = Array.from(original.data);
+    cutSea(original, 0);
+    expect(Array.from(original.data)).toEqual(before);
   });
 });

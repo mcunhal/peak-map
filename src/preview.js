@@ -17,6 +17,9 @@
  *   Below 1 the map shows through, which is the only way to judge whether the
  *   lines have landed on the terrain they were meant to. Preview only: it has no
  *   bearing on the exported file.
+ * @param {number} [options.passOffset] - how far apart a layer's extra passes are
+ *   drawn, in mm. A layer drawn N times is shown that much wider, which is what
+ *   the plotted line will be; the extra passes themselves are made at export.
  * @param {boolean} [options.showMargins]
  * @param {object} [options.target] - where the drawable area sits, in CSS pixels
  *   ({x, y, width, height}). Given this, the sheet is placed so its drawable area
@@ -28,6 +31,7 @@ export function drawPreview(canvas, page, layers, options = {}) {
     background = '#ffffff',
     backgroundAlpha = 1,
     showMargins = true,
+    passOffset = 0,
     target = null,
   } = options;
 
@@ -92,7 +96,8 @@ export function drawPreview(canvas, page, layers, options = {}) {
   for (const layer of layers) {
     ctx.strokeStyle = layer.penColor || '#000000';
     // Keep a very fine pen visible on a small preview without lying about it.
-    ctx.lineWidth = Math.max(layer.penWidth || 0.3, 0.6 / scale);
+    const heavier = passOffset > 0 && layer.passes > 1 ? (layer.passes - 1) * passOffset : 0;
+    ctx.lineWidth = Math.max((layer.penWidth || 0.3) + heavier, 0.6 / scale);
 
     ctx.beginPath();
     for (const line of layer.polylines) {

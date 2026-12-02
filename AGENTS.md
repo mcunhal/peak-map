@@ -41,7 +41,10 @@ nearly straight down to low and level with the horizon on the sheet. The map
 zoom sets the framing (ground metres across the sheet at the map centre),
 `cameraAltitude` sets only how strong the perspective is, and the lens is
 derived from the two (`cameraForTarget`, clamped 1.5–120°; the panel warns when
-it clamps). The MapLibre pitch is the same angle, `90 - lookDown`, synced both
+it clamps). By default (`cameraAuto`) the altitude is not the user's at all:
+`autoAltitude` gives the one that holds a 45° lens at the current zoom. A fixed
+8 km default had pinned the lens at 120° from about 40° of look-down, so the
+sheet showed less than the zoom framed. The MapLibre pitch is the same angle, `90 - lookDown`, synced both
 ways and capped at 85. The camera view runs its own pipeline:
 
 The outline on the map is `sheetFootprint`: the sheet cast onto level ground at
@@ -55,8 +58,23 @@ camera (map centre, map bearing) ──▶ horizonRegion (pivot lines; rows = lo
         ──▶ isolines of the buffers = every layer ──▶ Optimizer ──▶ SvgWriter
 ```
 
-See `src/dem/horizonRegion.js` and `src/core/horizon.js`. It has no compass
-and no over-plot by design.
+See `src/dem/horizonRegion.js` and `src/core/horizon.js`. It has no over-plot
+by design. Its compass is not on the ground: `viewProjection` turns the rose to
+the heading and squashes it by the look-down angle, never below 0.35, because
+true ground perspective in a corner is a sliver near the horizon.
+
+**Symbols are placed by the pipelines and drawn by `core/markers.js`.** Each
+pipeline reports where a point lands and whether it can be seen
+(`onPoints` in `composite.js`, `points` from `buildHorizonLayers`); both give
+`{x, y, visible, elevation}` in millimetres, or null. Both visibility tests are
+deliberately looser than a track's, by half a millimetre: a symbol usually marks
+a summit, which strictly tested hides itself. Order on the sheet is compass,
+symbols, text, each clearing what is under it.
+
+**Lettering variables are filled in the worker** (`core/variables.js`), after
+the elevation is loaded, so they describe the sheet actually drawn. `core/text.js`
+and `core/markers.js` carry the fonts: the panel imports only `symbols.js`,
+`variables.js` and `coordinates.js`.
 
 **The two pipelines must agree at 90°.** Three things make the switch at 89.75
 invisible, and each must be kept: Relief height carries into the camera view as
@@ -104,6 +122,93 @@ about where the land was. `contours` had the same bug in a quieter form:
 `chooseLevels` divides the range by the contour count, and a range holding the
 ocean floor is two and a half times the range of the land, so a sheet set to 10
 contours got 5 and its lowest line started 500m up the hill.
+
+The camera view has its own entry point and cuts the ocean too: `buildHorizonLayers`
+calls `cutBelow` before smoothing. It did not, and a tilted False Bay was drawn as
+straight lines across the water, so the bay read as a plain. The cut leaves holes, so
+the skyline must not follow them: a triangle beside a nodata sample counts as an
+edge in `rasteriseHorizon` (`besideHole`), or the coast gets a jagged vertical
+"skyline". Any new entry point that takes a raw field has to cut the sea itself.
+
+Both pipelines cut with `cutSea`, not `cutBelow`. `cutBelow` (everything at or under
+the level) is kept for direct callers and tests. `cutSea` tells sea from low land by
+signature: open water in the tiles is exactly flat (0.00 at False Bay, high zoom),
+low land varies, and a two-sample blur fringe sits between them. Water must be flat
+or clearly below the level, and connected to a flat or deep (>50m) seed; textured
+hollows no sea reaches (polders) and textured land at 0-1.5m beyond the fringe stay.
+It is a heuristic: a flat salt pan or runway at the level reads as water.
+
+**The optimiser runs at export, not at render.** `render.worker.js` returns the layers
+as the algorithms made them (plotting order, short strokes settled) and keeps them;
+`runExport` (message `type: 'export'`, `requestExport` in renderService) optimises, sorts,
+simplifies and writes the SVG on demand. Panel figures describe the unoptimised drawing
+until the first export (`metricsOptimized`). Only the short-stroke setting runs at render
+(`settleShortStrokes`), because it changes what is drawn. Do not move merge/sort/simplify
+back into render: it was the slow part of every slider nudge.
+
+**Elevation is cached three ways.** The worker memoises the last height field by what it
+was built from (`memoField`: source, region, size), so changing a pen or spacing does not
+re-download or re-sample. Decoded tiles are held in an 80 MB LRU keyed by URL, and the
+raw responses go in Cache Storage (`peak-map-dem-tiles-v1`), because the tile host sends
+no headers the HTTP cache can use. Fields must never be modified in place: they are shared.
+
+**Broken ridge lines in the camera view are mostly real hidden-line removal.** Measured
+on the False Bay / Hottentots Holland view (`scripts/probeFragments.test.js`, needs the
+network): 500 pieces with the occlusion cut, 103 without it. Without it lines hug
+silhouettes (marching squares interpolates across a depth jump), so the cut is needed,
+and a sustained-jump test changed nothing: the jumps are ridges in front of ridges, not
+noise. A 0.5 mm halo and the 0.25 mm pixel then leave dashes under 1 mm (219 of 500).
+Short strokes "join, then drop" at 1 mm leaves 287 pieces, none under 1 mm, with the same
+ink. It is off by default (`minStrokeLength: 0`) on purpose.
+
+**A link's tilt is the camera's angle.** On load, a hash with a pitch sets `lookDown`;
+only a level map takes the default look-down. It used to level the map, so a shared
+tilted view opened flat and could not be reproduced.
+
+**Distant detail is paper spacing for terrain lines, not just ridge-line rows.** In the
+camera view, contours and tanaka thin their levels by how close they land on the paper
+(`contourTiers`: every 2nd, 4th, 8th level as the gradient of the height buffer, divided
+into the interval, shrinks; level k is drawn where its rank, the power of 2 dividing k,
+is at least the pixel's tier, so thinned lines end without leaving gaps), and streamlines
+and hatching thin where they crowd (`thinCrowded`, longest first). The gap is
+`2 * (1 - distantDetail) * 1.5 mm`: 3 mm at 0, 1.5 at the 0.5 default, none at 1. Index
+contours thin by their own wider interval; minor ones draw only where every level is
+legible. Rivers are exempt. Measured on the Hottentots Holland view at 2000 km, flat
+earth: the densest 4 mm2 cells hold 52.8 mm of ink at detail 1 and 14.3 at 0.5
+(`scripts/probeDistance.test.js`).
+
+**Earth curvature is a camera setting, and it is why a far coast vanishes.** `curvature`
+(0 to 1, UI per cent) scales the drop term in `rasteriseHorizon`. At 1 the ground falls
+away like a real camera's: from 12 km up the horizon is about 420 km, so Max distance
+above that draws nothing more (15,146 mm of contour ink at 2000 km; 24,501 with
+curvature 0). Max distance goes to 3000 km on a log slider.
+
+**Ridge lines by count or by distance.** `ridgeSpacing` (mm, blank = use `lineDensity`).
+Map view: `ridgeRowCount()` in main.js turns it into a row count, the drawable height
+over the distance (rows are even on paper there). Camera view: `depthLinesBySpacing`
+picks depths near to far, keeping each line at least that far from the last, measured
+at the middle column over level ground (`buffers.project(W/2, rowOfPivot(e), ground)`);
+capped at `MAX_RIDGE_LINES` (800). In that mode Distant detail no longer spaces ridge
+lines, since the paper spacing is even by construction.
+
+**Pen and paper defaults are the A3 HP paper profile.** `appState` starts at the values
+read off the plotted test sheet (line spacing 0.6, dot spacing 0.6, dot length 0.05,
+shortest stroke 0.4 with join-or-drop, smallest loop 1, three passes 0.1 mm apart) and `BUILTIN_PROFILES`
+in `penProfiles.js` holds them to apply again; keep the two in step (a test checks it).
+`minLoopDiameter` is new: `dropSmallLoops` removes closed loops (a line ending where it
+began, within 0.1 mm) whose longer bounding side is under it, at render after merging,
+and again at export. Dot layers are exempt.
+
+**Heavier lines are passes drawn side by side, not retraced.** On A3 HP paper a retraced
+line adds no ink, but lines under about 0.2 mm apart run into a solid black (the test
+sheet shows it). So `multipassPolylines(lines, n, { offset })` draws n copies shifted
+across the line by (i - (n-1)/2) * offset (`offsetPolyline`, mitred and clamped at 2x),
+joined into one serpentine stroke so there is one pen lift. `passOffset` 0 retraces, as
+it used to. Each pass adds about `offset` of width: 3 passes of a 0.25 pen at 0.1 is
+about 0.45 mm. They are made at export; the preview draws the layer that much wider
+(`drawPreview` option `passOffset`) and follows the setting live. vpype's `multipass`
+retraces, so the recipe leaves it out when offset passes are on. The A4 test sheet's
+passes block now draws them this way.
 
 **Terrarium's deep bathymetry only exists at low zoom.** The same box off Lisbon
 reads -4850m at z10 and -8m at z11: the shallower pyramid levels flatten the sea.

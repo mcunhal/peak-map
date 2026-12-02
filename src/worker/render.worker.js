@@ -18,9 +18,11 @@ import { computeRange } from '../core/heightField';
 import { buildTerrainLayers } from '../core/composite';
 import { createPage, createPageMapper } from '../core/page';
 import { writeSvg } from '../core/svgWriter';
-import { optimizeLayers, measurePlot, compareMetrics, vpypeRecipe } from '../core/optimize';
-import { compassForPage, compassCutout } from '../core/compass';
-import { clipToBounds, subtractPolygon } from '../core/clip';
+import { optimizeLayers, settleShortStrokes, measurePlot, compareMetrics, vpypeRecipe } from '../core/optimize';
+import { addCompassToLayers, viewProjection } from '../core/compass';
+import { clipToBounds } from '../core/clip';
+import { addMarkersToLayers } from '../core/markers';
+import { fillVariables, mapViewValues, cameraViewValues } from '../core/variables';
 import { createHorizonRegion, liftWeight } from '../dem/horizonRegion';
 import { getAlgorithm } from '../core/algorithms/index';
 import { buildHorizonLayers, HORIZON_DEFAULTS } from '../core/horizon';
@@ -28,6 +30,28 @@ import { addTextToLayers, FONT_ACKNOWLEDGEMENT } from '../core/text';
 import { orderForPlotting, penPlan, shortStrokeShare, planText } from '../core/penPlan';
 
 let currentJob = 0;
+
+/**
+ * The last elevation field built, and what it was built from.
+ *
+ * Every render used to start by downloading and sampling the elevation again,
+ * so changing a pen colour or a spacing re-ran "Downloading tiles" for ground
+ * that had not moved. The field depends only on where the sheet is, how finely
+ * it is sampled and which source it came from; anything else reuses it. Fields
+ * are never modified in place (the ocean cut and the smoothing both copy), which
+ * is what makes sharing one across renders safe.
+ */
+let fieldMemo = null;
+
+async function memoField(key, progress, build) {
+  if (fieldMemo && fieldMemo.key === key) {
+    progress('Using the elevation already loaded', 0.5);
+    return fieldMemo.value;
+  }
+  const value = await build();
+  fieldMemo = { key, value };
+  return value;
+}
 
 /**
  * The pen plan for a finished plot: one step per pen in plotting order, with
@@ -39,8 +63,70 @@ function planFor(layers, measure, after, title) {
   return { plan, shortStrokes, text: planText(plan, { title, shortStrokes }) };
 }
 
+/**
+ * What the last render produced, kept so the export can optimise and write it
+ * without the page sending it back: the polylines are the bulk of a result.
+ */
+let lastExport = null;
+
+function keepForExport(parts) {
+  lastExport = parts;
+}
+
+/** The plot's numbers as drawn, before any optimiser has touched it. */
+function describeRaw(layers, machine, optimizeSettings, title) {
+  const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
+  const raw = measurePlot(layers, measure);
+  return { metrics: compareMetrics(raw, raw), penPlan: planFor(layers, measure, raw, title) };
+}
+
+/**
+ * Optimise the last render and write its SVG. This is the step that used to run
+ * on every render: merging, sorting and simplifying every polyline is seconds of
+ * work on a dense sheet, repeated for every slider nudge, to produce a result
+ * that only the export needs.
+ */
+function runExport(optimizeSettings = {}) {
+  if (!lastExport) throw new Error('Nothing has been rendered yet.');
+  const { layers, page, title, background, attribution, machine } = lastExport;
+  const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
+  const before = measurePlot(layers, measure);
+  const optimized = optimizeLayers(layers, optimizeSettings);
+  const after = measurePlot(optimized, measure);
+  const penSteps = planFor(optimized, measure, after, title);
+  const svg = writeSvg({
+    page,
+    layers: optimized,
+    title,
+    // Without this the sheet is transparent, and viewers that do not paint a
+    // background of their own show black strokes on black.
+    background,
+    // CC-BY-4.0 requires the credit to travel with the work, and the SVG is
+    // what actually leaves: it gets plotted, shared and filed long after this
+    // page is closed.
+    attribution,
+    description: penSteps.text,
+  });
+  return {
+    svg,
+    metrics: compareMetrics(before, after),
+    penPlan: penSteps,
+    vpype: vpypeRecipe(optimizeSettings),
+  };
+}
+
 self.onmessage = async (event) => {
-  const { id, request } = event.data;
+  const { id, request, type, optimize } = event.data;
+
+  if (type === 'export') {
+    try {
+      self.postMessage({ id, type: 'done', result: runExport(optimize) });
+    } catch (error) {
+      self.postMessage({ id, type: 'error', message: error.message || String(error) });
+    }
+    return;
+  }
+
   currentJob = id;
 
   const progress = (message, fraction) => {
@@ -87,6 +173,8 @@ async function render(request, progress, stillCurrent) {
     // fraction of the drawable height. The caller extended `regionCorners` by
     // the same fraction; see the note above `fieldHeight` below.
     overplot = 0,
+    // Symbols at coordinates: {id, lat, lng, symbol, size, color, width, label, alwaysShow}.
+    markers = [],
   } = request;
 
   // LiDAR replaces the tiled sources rather than supplementing them: when the
@@ -161,17 +249,23 @@ async function render(request, progress, stillCurrent) {
     tileCount = built.tilesUsed;
     lidarCoverage = built.coverage;
   } else {
-    progress('Downloading elevation tiles', 0);
-    ({ field, zoom, tileCount, missingTiles } = await buildHeightField({
-      source,
-      region,
-      fieldWidth,
-      fieldHeight,
-      sheetHeight,
-      loadTile: loadTilePixels,
-      onProgress: ({ loaded, total, message }) =>
-        progress(message, total ? (loaded / total) * 0.5 : 0),
-    }));
+    ({ field, zoom, tileCount, missingTiles } = await memoField(
+      JSON.stringify(['map', sourceId, regionCorners || bbox, fieldWidth, fieldHeight, sheetHeight]),
+      progress,
+      () => {
+        progress('Downloading elevation tiles', 0);
+        return buildHeightField({
+          source,
+          region,
+          fieldWidth,
+          fieldHeight,
+          sheetHeight,
+          loadTile: loadTilePixels,
+          onProgress: ({ loaded, total, message }) =>
+            progress(message, total ? (loaded / total) * 0.5 : 0),
+        });
+      }
+    ));
   }
   if (!stillCurrent()) return null;
 
@@ -190,7 +284,10 @@ async function render(request, progress, stillCurrent) {
   // Choosing and combining the algorithms is `core/composite.js`: it is pure, so
   // the combination rules can be tested against synthetic terrain rather than
   // only through a worker that needs a tile server to say anything at all.
+  let places = [];
   let layers = buildTerrainLayers({
+    points: markers.map((m) => ({ lat: m.lat, lon: m.lng })),
+    onPoints: (found) => { places = found; },
     field,
     mapper,
     algorithmIds: algorithms && algorithms.length > 0 ? algorithms : [algorithm],
@@ -255,38 +352,7 @@ async function render(request, progress, stillCurrent) {
       return (lx, ly) => groundToPage(gx + lx * groundRadius, gy + ly * groundRadius);
     };
 
-    const placement = {
-      radius: compass.radius,
-      corner: compass.corner,
-      project,
-    };
-
-    const polylines = compassForPage(page, placement);
-    if (polylines.length) {
-      // Clean paper under the rose. A compass drawn on top of ridge lines is
-      // unreadable, and a plotter cannot fill a disc behind it, so the map is
-      // cut away instead. The cut-out goes through the same placement the rose
-      // does, which is what keeps the two agreeing on a tilted sheet where the
-      // rose is an ellipse rather than a circle.
-      const cutout = compassCutout(page, {
-        ...placement,
-        margin: Number.isFinite(compass.margin) ? compass.margin : 1.5,
-      });
-      layers = layers.map((layer) => ({
-        ...layer,
-        polylines: subtractPolygon(layer.polylines, cutout),
-      }));
-
-      layers = layers.concat([
-        {
-          id: 'compass',
-          label: 'compass',
-          penColor: compass.color || '#161616',
-          penWidth: compass.width ?? 0.35,
-          polylines,
-        },
-      ]);
-    }
+    layers = addCompassToLayers(layers, page, compass, project);
   }
 
   // Cut the over-plot off at the near edge of the sheet.
@@ -306,41 +372,39 @@ async function render(request, progress, stillCurrent) {
   // layer is a pen the plotter would be asked to select for nothing.
   layers = layers.filter((layer) => layer.polylines.length > 0);
 
+  const values = {
+    ...mapViewValues({ region, field, page, mapper, heading: compass ? compass.bearing : 0, range }),
+    title: request.title,
+    date: request.date,
+  };
+  const marked = addMarkersToLayers(layers, markers, places, page.drawable, values);
+
   // Lettering last, so the paper it clears is cleared of everything, the
-  // compass included, and before the optimizer sorts the path around it.
-  layers = addTextToLayers(layers, request.text, page.drawable);
+  // compass and symbols included, and before the optimizer sorts the path
+  // around it.
+  layers = addTextToLayers(marked.layers, filledText(request.text, values), page.drawable);
 
   if (!stillCurrent()) return null;
-  progress('Optimizing plot path', 0.85);
 
   // Light to dark, fine to broad, each pen's layers together: the order a
   // one-pen plotter should draw them in, swapping pens between.
-  layers = orderForPlotting(layers);
-  const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
-  const before = measurePlot(layers, measure);
-  const optimized = optimizeLayers(layers, optimizeSettings);
-  const after = measurePlot(optimized, measure);
-  const penSteps = planFor(optimized, measure, after, request.title || 'peak map');
+  layers = settleShortStrokes(orderForPlotting(layers), optimizeSettings);
 
-  progress('Writing SVG', 0.95);
-  const svg = writeSvg({
-    page,
-    layers: optimized,
-    title: request.title || 'peak map',
-    // Without this the sheet is transparent, and viewers that do not paint a
-    // background of their own show black strokes on black.
-    background,
-    // CC-BY-4.0 requires the credit to travel with the work, and the SVG is
-    // what actually leaves: it gets plotted, shared and filed long after this
-    // page is closed.
-    attribution: attributionFor(usingLidar, request.text),
-    description: penSteps.text,
-  });
+  // The optimiser (merge, sort, simplify) does not run here. It is the
+  // expensive step and nothing on screen needs it, so it waits for the export;
+  // see `runExport`. Only the short-stroke setting is applied now, because it
+  // changes what is drawn. What is returned is otherwise the drawing as the
+  // algorithms made it, measured as it is.
+  const title = request.title || 'peak map';
+  const attribution = attributionFor(usingLidar, [...(request.text || []), ...labels(markers)]);
+  const raw = describeRaw(layers, machine, optimizeSettings, title);
+  keepForExport({ layers, page, title, background, attribution, machine });
 
   return {
-    svg,
     page,
-    layers: optimized,
+    layers,
+    // Whether each symbol was drawn, hidden by the ground, or off the sheet.
+    markers: marked.report,
     zoom,
     tileCount,
     missingTiles,
@@ -349,19 +413,20 @@ async function render(request, progress, stillCurrent) {
     lidarCoverage,
     fieldSize: [fieldWidth, fieldHeight],
     elevation: { min: range.minHeight, max: range.maxHeight },
-    metrics: compareMetrics(before, after),
-    penPlan: penSteps,
-    vpype: vpypeRecipe(optimizeSettings),
+    metrics: raw.metrics,
+    penPlan: raw.penPlan,
+    optimized: false,
   };
 }
 
 /**
  * The horizon view: the land from a low aircraft, looking out to the horizon.
  *
- * The camera stands over the centre of the map and looks along its bearing.
+ * The camera is aimed at the centre of the map and looks along its bearing.
  * The field is sampled in the camera's own terms, by direction and depth (see
  * `dem/horizonRegion.js`), and drawn through screen buffers (`core/horizon.js`).
- * There is no compass, because there is no north on a view like this, and no
+ * The compass is a sign turned to the view's north rather than a rose lying on
+ * the ground, which near the horizon would be unreadable. There is no
  * over-plot, because the ground runs off the bottom of the sheet by design.
  */
 async function renderHorizon(request, progress, stillCurrent) {
@@ -380,6 +445,8 @@ async function renderHorizon(request, progress, stillCurrent) {
     background = null,
     lidarTiles = [],
     camera: cameraSettings = {},
+    compass = null,
+    markers = [],
   } = request;
 
   const camera = { ...HORIZON_DEFAULTS, ...cameraSettings };
@@ -405,7 +472,7 @@ async function renderHorizon(request, progress, stillCurrent) {
     ? algorithmOptions.heightScale * liftWeight(camera.pitch)
     : 0;
 
-  const region = createHorizonRegion({
+  const regionInputs = {
     lng: camera.lng,
     lat: camera.lat,
     heading: camera.heading || 0,
@@ -417,7 +484,8 @@ async function renderHorizon(request, progress, stillCurrent) {
     exaggeration: camera.exaggeration,
     liftFraction: liftMm / page.drawable.height,
     targetAhead: Number.isFinite(camera.targetAhead) ? camera.targetAhead : null,
-  });
+  };
+  const region = createHorizonRegion(regionInputs);
   const { nearDistance, farDistance } = region.camera;
 
   // Columns map straight onto the drawing's width. Rows are depth, and the far
@@ -449,19 +517,25 @@ async function renderHorizon(request, progress, stillCurrent) {
   } else {
     const source = getDemSource(sourceId);
     if (!source) throw new Error(unavailableReason(sourceId));
-    progress('Downloading elevation tiles', 0);
-    ({ field, zoom, tileCount, missingTiles } = await buildHeightField({
-      source,
-      region,
-      fieldWidth,
-      fieldHeight,
-      // A low view's ground is tens of kilometres across; the default budget
-      // would give the far ranges pixels a kilometre wide.
-      tileBudget: 128,
-      interpolation: 'bilinear',
-      loadTile: loadTilePixels,
-      onProgress: ({ loaded, total, message }) => progress(message, total ? (loaded / total) * 0.5 : 0),
-    }));
+    ({ field, zoom, tileCount, missingTiles } = await memoField(
+      JSON.stringify(['horizon', sourceId, regionInputs, fieldWidth, fieldHeight]),
+      progress,
+      () => {
+        progress('Downloading elevation tiles', 0);
+        return buildHeightField({
+          source,
+          region,
+          fieldWidth,
+          fieldHeight,
+          // A low view's ground is tens of kilometres across; the default budget
+          // would give the far ranges pixels a kilometre wide.
+          tileBudget: 128,
+          interpolation: 'bilinear',
+          loadTile: loadTilePixels,
+          onProgress: ({ loaded, total, message }) => progress(message, total ? (loaded / total) * 0.5 : 0),
+        });
+      }
+    ));
   }
   if (!stillCurrent()) return null;
 
@@ -482,7 +556,8 @@ async function renderHorizon(request, progress, stillCurrent) {
   }
 
   progress('Drawing the view', 0.55);
-  let { layers } = buildHorizonLayers({
+  let { layers, points: places } = buildHorizonLayers({
+    points: markers.map((m) => ({ lat: m.lat, lon: m.lng })),
     field,
     region,
     page,
@@ -495,46 +570,50 @@ async function renderHorizon(request, progress, stillCurrent) {
     weightMode: request.weightMode,
     weightPasses: request.weightPasses,
   });
+  layers = addCompassToLayers(layers, page, compass, viewProjection(camera.heading || 0, camera.pitch));
   layers = layers.filter((layer) => layer.polylines.length > 0);
-  layers = addTextToLayers(layers, request.text, page.drawable);
+  const values = {
+    ...cameraViewValues({ camera, region, field, page, range }),
+    title: request.title,
+    date: request.date,
+  };
+  const marked = addMarkersToLayers(layers, markers, places, page.drawable, values);
+  layers = addTextToLayers(marked.layers, filledText(request.text, values), page.drawable);
   if (!stillCurrent()) return null;
 
-  progress('Optimizing plot path', 0.85);
-  // Light to dark, fine to broad, each pen's layers together: the order a
-  // one-pen plotter should draw them in, swapping pens between.
-  layers = orderForPlotting(layers);
-  const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
-  const before = measurePlot(layers, measure);
-  const optimized = optimizeLayers(layers, optimizeSettings);
-  const after = measurePlot(optimized, measure);
-  const penSteps = planFor(optimized, measure, after, request.title || 'peak map');
-
-  progress('Writing SVG', 0.95);
-  const svg = writeSvg({
-    page,
-    layers: optimized,
-    title: request.title || 'peak map',
-    background,
-    attribution: attributionFor(usingLidar, request.text),
-    description: penSteps.text,
-  });
+  // One-pen plotting order; the optimiser itself waits for the export.
+  layers = settleShortStrokes(orderForPlotting(layers), optimizeSettings);
+  const title = request.title || 'peak map';
+  const attribution = attributionFor(usingLidar, [...(request.text || []), ...labels(markers)]);
+  const raw = describeRaw(layers, machine, optimizeSettings, title);
+  keepForExport({ layers, page, title, background, attribution, machine });
 
   return {
-    svg,
     page,
-    layers: optimized,
+    layers,
+    markers: marked.report,
     zoom,
     tileCount,
     missingTiles,
     lidarCoverage,
     fieldSize: [fieldWidth, fieldHeight],
     elevation: { min: range.minHeight, max: range.maxHeight },
-    metrics: compareMetrics(before, after),
-    penPlan: penSteps,
-    vpype: vpypeRecipe(optimizeSettings),
+    metrics: raw.metrics,
+    penPlan: raw.penPlan,
+    optimized: false,
     // For the map: the ground the view covers, to draw as a wedge.
     horizon: { outline: region.outline, nearDistance, farDistance },
   };
+}
+
+/** Text items with their variables filled in for the view just drawn. */
+function filledText(items, values) {
+  return (items || []).map((item) => ({ ...item, text: fillVariables(item.text, values) }));
+}
+
+/** Symbol labels are lettering too, as far as the font's licence is concerned. */
+function labels(markers) {
+  return (markers || []).map((m) => ({ text: m.label }));
 }
 
 /**

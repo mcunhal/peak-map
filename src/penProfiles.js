@@ -18,10 +18,40 @@ export const PROFILE_FIELDS = [
   'dotSpacing',
   'dotLength',
   'minStrokeLength',
+  'minLoopDiameter',
   'weightPasses',
+  'passOffset',
   'drawSpeed',
   'travelSpeed',
   'penLiftTime',
+];
+
+/**
+ * Profiles that ship with the app, read off plotted test sheets. They are the
+ * app's starting settings (see appState) and can be applied again at any time;
+ * they are not stored and cannot be deleted. The pen width and the machine
+ * timings are left out: they belong to the pen and the plotter, not the paper.
+ *
+ * A3 HP paper, from the A4 test sheet: lines hold at 0.6 mm apart, dots at
+ * 0.6 mm with a 0.05 mm stroke, the smallest loop that plots clean is 1 mm
+ * across and the shortest clean line 0.4 mm. Retracing a line does not make it
+ * read heavier on this paper, so extra passes are drawn 0.1 mm apart, side by
+ * side: lines that close run together, so each pass adds about that much width.
+ */
+export const BUILTIN_PROFILES = [
+  {
+    name: 'A3 HP paper',
+    builtin: true,
+    values: {
+      hatchSpacing: 0.6,
+      dotSpacing: 0.6,
+      dotLength: 0.05,
+      minStrokeLength: 0.4,
+      minLoopDiameter: 1,
+      weightPasses: 3,
+      passOffset: 0.1,
+    },
+  },
 ];
 
 export function loadProfiles() {
@@ -76,6 +106,11 @@ export function applyProfile(state, values) {
     } else {
       state[key] = v;
     }
+  }
+  // The strokes shorter than the minimum are joined up or dropped, not left to
+  // blot: a profile's shortest clean line is a limit, not a hint.
+  if (Number.isFinite(Number(values.minStrokeLength)) && Number(values.minStrokeLength) > 0 && state.shortStrokeAction === 'keep') {
+    state.shortStrokeAction = 'join-or-drop';
   }
 }
 

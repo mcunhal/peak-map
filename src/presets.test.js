@@ -51,8 +51,8 @@ describe('pen presets', () => {
     }
   });
 
-  it('draws the compass with a pen the flat presets already use', () => {
-    for (const preset of PRESETS.filter((p) => !p.camera)) {
+  it('draws the compass with a pen each preset already uses, tilted ones too', () => {
+    for (const preset of PRESETS) {
       const pens = Object.values(preset.pens).map((p) => `${p.color} ${p.width}`);
       expect(pens, preset.id).toContain(`${preset.settings.compassColor} ${preset.settings.compassPenWidth}`);
     }
@@ -61,5 +61,13 @@ describe('pen presets', () => {
   it('keeps the altitude within what the control offers', () => {
     expect(altitudeForLens(1e7, 10, 89)).toBe(100000);
     expect(altitudeForLens(10, 90, 5)).toBe(100);
+  });
+});
+
+describe('camera presets and the lens', () => {
+  it('leaves the altitude following the zoom, since they want the standard lens', () => {
+    const state = { ...freshState(), cameraAuto: false };
+    applyPreset(state, getPreset('engraving-3d'), { frameWidth: 50000 });
+    expect(state.cameraAuto).toBe(true);
   });
 });

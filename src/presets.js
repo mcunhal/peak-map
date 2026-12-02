@@ -13,6 +13,8 @@
  * it is worked out when the preset is applied.
  */
 
+import { AUTO_LENS } from './dem/horizonRegion';
+
 const GREY = '#8c8c8c';
 const BLACK = '#161616';
 const BROWN = '#8a5a2b';
@@ -42,6 +44,9 @@ export const PRESETS = [
       showSkyline: true,
       depthBands: 1,
       lineDensity: 80,
+      // The compass on a pen already in use, rather than a fourth.
+      compassColor: BLACK,
+      compassPenWidth: 0.4,
       ...PLOTTABLE,
     },
     // Shallow enough that the sky shows above the far hills; much steeper and
@@ -67,6 +72,8 @@ export const PRESETS = [
       weightPasses: 2,
       showSkyline: false,
       depthBands: 1,
+      compassColor: BROWN,
+      compassPenWidth: 0.4,
       ...PLOTTABLE,
     },
     camera: { lookDown: 50, lens: 45 },
@@ -158,6 +165,8 @@ export function applyPreset(state, preset, { frameWidth = null } = {}) {
   for (const [key, value] of Object.entries(preset.settings || {})) state[key] = value;
   if (preset.camera) {
     state.lookDown = preset.camera.lookDown;
+    // The standard lens is what "match the zoom" holds, so leave it matching.
+    state.cameraAuto = preset.camera.lens === AUTO_LENS;
     if (Number.isFinite(frameWidth) && frameWidth > 0) {
       state.cameraAltitude = altitudeForLens(frameWidth, preset.camera.lens, preset.camera.lookDown);
     }

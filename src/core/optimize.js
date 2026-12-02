@@ -32,6 +32,10 @@ const DEFAULTS = {
   minStrokeLength: 0,
   shortStrokeAction: 'join',
   shortJoinDistance: null,
+  // Closed loops smaller than this are dropped; 0 = off. See `dropSmallLoops`.
+  minLoopDiameter: 0,
+  // Extra passes are drawn this far apart, side by side; 0 retraces the same path.
+  passOffset: 0,
 };
 
 /** What can be done with a stroke shorter than the minimum. */
@@ -474,9 +478,25 @@ export function reloopPolylines(polylines, tolerance) {
  * It must run after deduplication, which would otherwise recognise the return
  * journey as the same segment drawn backwards and remove it.
  */
-export function multipassPolylines(polylines, passes) {
+export function multipassPolylines(polylines, passes, { offset = 0 } = {}) {
   const count = Math.round(passes);
   if (!(count > 1)) return polylines;
+
+  // Side by side rather than on top of each other: copies of the stroke shifted
+  // across it by `offset`, centred on the line, as one serpentine path. Lines this
+  // close run together into one wide line, which is how a single pen makes a
+  // heavier line on paper where retracing the same path adds no ink.
+  if (offset > 0) {
+    return polylines.map((line) => {
+      let out = null;
+      for (let i = 0; i < count; ++i) {
+        let copy = offsetPolyline(line, (i - (count - 1) / 2) * offset);
+        if (i % 2 === 1) copy = reversed(copy);
+        out = out ? out.concat(copy) : copy;
+      }
+      return out;
+    });
+  }
 
   return polylines.map((line) => {
     const back = reversed(line);
@@ -487,6 +507,56 @@ export function multipassPolylines(polylines, passes) {
     }
     return out;
   });
+}
+
+/**
+ * A polyline moved sideways by `distance` millimetres, to its left going forward
+ * (negative: right). Each point moves along the mitre of its two segments, so the
+ * line keeps its width round a bend; the mitre is clamped at twice the distance
+ * so a hairpin does not throw a spike.
+ */
+export function offsetPolyline(line, distance) {
+  const n = line.length / 2;
+  if (n < 2 || !distance) return line.slice();
+
+  const nx = new Array(n - 1);
+  const ny = new Array(n - 1);
+  for (let i = 0; i < n - 1; ++i) {
+    const dx = line[i * 2 + 2] - line[i * 2];
+    const dy = line[i * 2 + 3] - line[i * 2 + 1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) {
+      // A zero-length segment has no direction: take the neighbour's.
+      nx[i] = i > 0 ? nx[i - 1] : 0;
+      ny[i] = i > 0 ? ny[i - 1] : 0;
+    } else {
+      nx[i] = -dy / len;
+      ny[i] = dx / len;
+    }
+  }
+
+  const out = new Array(line.length);
+  for (let i = 0; i < n; ++i) {
+    let ux, uy, scale = 1;
+    if (i === 0) {
+      ux = nx[0]; uy = ny[0];
+    } else if (i === n - 1) {
+      ux = nx[n - 2]; uy = ny[n - 2];
+    } else {
+      const sx = nx[i - 1] + nx[i];
+      const sy = ny[i - 1] + ny[i];
+      const m = Math.hypot(sx, sy);
+      if (m < 1e-6) {
+        ux = nx[i - 1]; uy = ny[i - 1];
+      } else {
+        ux = sx / m; uy = sy / m;
+        scale = Math.min(2, 1 / Math.max(0.5, ux * nx[i - 1] + uy * ny[i - 1]));
+      }
+    }
+    out[i * 2] = line[i * 2] + ux * scale * distance;
+    out[i * 2 + 1] = line[i * 2 + 1] + uy * scale * distance;
+  }
+  return out;
 }
 
 /**
@@ -668,6 +738,7 @@ export function optimizePolylines(polylines, options = {}) {
   if (o.mergeTolerance > 0) {
     lines = mergePolylines(lines, o.mergeTolerance, { allowReverse: o.allowReverse });
   }
+  if (o.minLoopDiameter > 0 && !o.keepShortStrokes) lines = dropSmallLoops(lines, o.minLoopDiameter);
   // After merging, so a stroke that merely touches another is not counted as
   // short; before sorting, so what it joins is sorted as one stroke.
   if (o.minStrokeLength > 0 && !o.keepShortStrokes) {
@@ -683,9 +754,66 @@ export function optimizePolylines(polylines, options = {}) {
     lines = lines.map((l) => simplifyPolyline(l, o.simplifyTolerance));
   }
   // Last, so deduplication does not undo it.
-  if (o.passes > 1) lines = multipassPolylines(lines, o.passes);
+  if (o.passes > 1) lines = multipassPolylines(lines, o.passes, { offset: o.passOffset });
 
   return lines.filter((l) => pointCount(l) >= 2);
+}
+
+/**
+ * Apply the short-stroke setting, and nothing else of the optimiser.
+ *
+ * Joining or dropping short strokes decides what is drawn, so the preview has to
+ * show it: a hidden-line view of rugged ground leaves hundreds of dashes under a
+ * millimetre, which the setting joins up. Sorting, simplifying and the rest only
+ * change the order and the point count, and wait for the export. Merging touching
+ * strokes comes first, as in `optimizePolylines`, so a stroke that merely touches
+ * another is not counted as short. Does nothing unless a minimum length is set.
+ */
+export function settleShortStrokes(layers, options = {}) {
+  const o = { ...DEFAULTS, ...options };
+  const shorts = o.minStrokeLength > 0 && o.shortStrokeAction !== 'keep';
+  const loops = o.minLoopDiameter > 0;
+  if (!shorts && !loops) return layers;
+  return layers.map((layer) => {
+    // A layer of dots is short on purpose.
+    if (layer.dots) return layer;
+    let lines = layer.polylines.filter((l) => pointCount(l) >= 2);
+    if (o.mergeTolerance > 0) lines = mergePolylines(lines, o.mergeTolerance, { allowReverse: o.allowReverse });
+    // After merging, which is what closes the rings a contour is cut into.
+    if (loops) lines = dropSmallLoops(lines, o.minLoopDiameter);
+    if (shorts) {
+      lines = handleShortStrokes(lines, {
+        minLength: o.minStrokeLength,
+        action: o.shortStrokeAction,
+        joinDistance: o.shortJoinDistance,
+      });
+    }
+    return { ...layer, polylines: lines };
+  });
+}
+
+/**
+ * Drop closed loops smaller than `minDiameter` millimetres across.
+ *
+ * A pen set down and taken round a loop this small fills it with ink, which is
+ * what the test sheet's circles show: below some diameter they plot as a blot.
+ * Summit rings of contours and the smallest streamline curls are exactly this.
+ * A loop is a line that ends where it began (within a tenth of a millimetre);
+ * its size is its bounding box's longer side. Open lines are not touched.
+ */
+export function dropSmallLoops(polylines, minDiameter, closeTolerance = 0.1) {
+  if (!(minDiameter > 0)) return polylines;
+  return polylines.filter((line) => {
+    if (!isClosed(line, closeTolerance)) return true;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i + 1 < line.length; i += 2) {
+      if (line[i] < minX) minX = line[i];
+      if (line[i] > maxX) maxX = line[i];
+      if (line[i + 1] < minY) minY = line[i + 1];
+      if (line[i + 1] > maxY) maxY = line[i + 1];
+    }
+    return Math.max(maxX - minX, maxY - minY) >= minDiameter;
+  });
 }
 
 /** Optimize every layer, leaving pen assignments untouched. */
@@ -804,7 +932,8 @@ export function vpypeRecipe(options = {}, { input = 'map.svg', output = 'plot.sv
   if (o.simplifyTolerance > 0) {
     parts.push(`linesimplify --tolerance ${mm(o.simplifyTolerance)}`);
   }
-  if (o.passes > 1) parts.push(`multipass --count ${Math.round(o.passes)}`);
+  // vpype's multipass retraces; offset passes have no equivalent, so none is emitted.
+  if (o.passes > 1 && !(o.passOffset > 0)) parts.push(`multipass --count ${Math.round(o.passes)}`);
   parts.push(`write "${output}"`);
 
   return parts.join(' \\\n  ');

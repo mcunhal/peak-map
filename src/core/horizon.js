@@ -32,17 +32,23 @@
  * pen-and-ink artist leaves where a line passes behind a ridge, and what stops
  * every line that grazes a silhouette from drawing a row of slivers along it.
  */
-import { createHeightField, isNoData, NODATA, computeRange } from './heightField';
+import { createHeightField, isNoData, NODATA, computeRange, cutSea } from './heightField';
 import { sampleGrid, computeDarkness } from './derived';
 import { contourLevels, chooseLevels, smoothedShadeClasses } from './algorithms/contours';
 import { blurGrid, chaikin } from './smooth';
 import { stipple, dotsAsPolylines } from './algorithms/tone';
 import { renderTerrain, getAlgorithm } from './algorithms/index';
 import { splitByVisibility } from './scene';
+import { heightAt } from './variables';
 import { buildLayers } from './layers';
 import { LINE_STYLES } from './dash';
 
 const EARTH_RADIUS = 6371000;
+// The paper spacing, in millimetres, that Distant detail 0.5 lets terrain lines
+// close up to. Twice that at 0, none at 1.
+const RELAXED_SPACING_MM = 1.5;
+// Algorithms placed on the ground whose lines thin out where they crowd.
+const CROWDING = new Set(['streamlines', 'streamlines-contour', 'hachures', 'hachures-lehmann']);
 // Standard terrestrial refraction: light bends with the Earth and lifts distant
 // ground by about a seventh of the curvature drop.
 const REFRACTION = 0.13;
@@ -65,6 +71,17 @@ export const HORIZON_DEFAULTS = {
   smoothing: 15,
   // Millimetres of clear paper where a line passes behind a ridge.
   halo: 0.5,
+  // How much of the Earth's curvature to keep, 0 to 1. At 1 the ground falls away
+  // below the horizon as it does for a real camera, so a coast 600 km off from
+  // 12 km up is hidden. At 0 the ground is flat, and everything out to the max
+  // distance can be drawn, which is what a map of a far coast wants.
+  curvature: 1,
+  // How big a jump in distance between neighbouring pixels counts as one thing
+  // hiding another: this share of the distance, plus this many times the
+  // steps either side of it (so steep ground, which changes fast but smoothly,
+  // is not cut).
+  occlusionStep: 0.004,
+  occlusionRamp: 3,
 };
 
 /**
@@ -219,7 +236,8 @@ export function rasteriseHorizon(field, region, options) {
   const cos = Math.cos(pitch * DEG);
   const ground = groundUnderCamera(field, region);
   const eye = ground + altitude;
-  const drop = (1 - REFRACTION) / (2 * EARTH_RADIUS);
+  const curvature = Number.isFinite(options.curvature) ? Math.min(1, Math.max(0, options.curvature)) : HORIZON_DEFAULTS.curvature;
+  const drop = (curvature * (1 - REFRACTION)) / (2 * EARTH_RADIUS);
   const nearClip = 1;
   // Relief lifted straight up the page, in buffer pixels per metre above
   // `liftBase`: the map view's Relief height, carried into tilted views so a
@@ -281,6 +299,17 @@ export function rasteriseHorizon(field, region, options) {
   const topIsEdge = new Uint8Array(bw);
   const farIsLimit = region.camera.farIsLimit !== false;
 
+  const besideHole = (i) => {
+    const x = i % W;
+    const y = (i - x) / W;
+    return (
+      (x > 0 && isNoData(field.data[i - 1])) ||
+      (x < W - 1 && isNoData(field.data[i + 1])) ||
+      (y > 0 && isNoData(field.data[i - W])) ||
+      (y < H - 1 && isNoData(field.data[i + W]))
+    );
+  };
+
   const triangle = (a, b, c) => {
     const za = PZ[a], zb = PZ[b], zc = PZ[c];
     if (!(za > 0 && zb > 0 && zc > 0)) return;
@@ -292,7 +321,9 @@ export function rasteriseHorizon(field, region, options) {
     const maxV = Math.max(va, vb, vc);
     const ax = a % W;
     const ay = (a - ax) / W;
-    const edge = ax === 0 || ax >= W - 2 || (ay === 0 && !farIsLimit);
+    // Ground that ends at a hole in the data (the sea, once it is cut) ends
+    // against nothing: that is a coast, not a silhouette against the sky.
+    const edge = ax === 0 || ax >= W - 2 || (ay === 0 && !farIsLimit) || besideHole(a) || besideHole(b) || besideHole(c);
     if (maxU < 0 || minU > bw - 1 || maxV < 0 || minV > bh - 1) {
       // Above the sheet still counts for the skyline: it means there is no sky.
       if (maxV < 0 && maxU >= 0 && minU <= bw - 1) topOf(ua, va, ub, vb, uc, vc, minU, maxU, edge);
@@ -371,6 +402,8 @@ export function rasteriseHorizon(field, region, options) {
   const cut = new Uint8Array(size);
   const halo = Math.max(1, Math.round((options.halo ?? HORIZON_DEFAULTS.halo) * pxPerMm));
   const has = (i) => ZC[i] < Infinity;
+  const occlusionStep = options.occlusionStep ?? HORIZON_DEFAULTS.occlusionStep;
+  const occlusionRamp = options.occlusionRamp ?? HORIZON_DEFAULTS.occlusionRamp;
   const scan = (start, stride, count) => {
     for (let k = 0; k + 1 < count; ++k) {
       const i = start + k * stride;
@@ -379,7 +412,7 @@ export function rasteriseHorizon(field, region, options) {
       const step = ZC[j] - ZC[i];
       const before = k > 0 && has(i - stride) ? Math.abs(ZC[i] - ZC[i - stride]) : 0;
       const after = k + 2 < count && has(j + stride) ? Math.abs(ZC[j + stride] - ZC[j]) : 0;
-      if (Math.abs(step) <= 0.004 * Math.min(ZC[i], ZC[j]) + 3 * Math.max(before, after)) continue;
+      if (Math.abs(step) <= occlusionStep * Math.min(ZC[i], ZC[j]) + occlusionRamp * Math.max(before, after)) continue;
       // The far side, and onwards away from the near one.
       const farIndex = step > 0 ? k + 1 : k;
       const dir = step > 0 ? 1 : -1;
@@ -420,6 +453,167 @@ export function rasteriseHorizon(field, region, options) {
     /** Buffer pixel coordinates to page millimetres. */
     toMm: (u, v) => [drawable.x + (u + 0.5) / pxPerMm, drawable.y + (v + 0.5) / pxPerMm],
   };
+}
+
+/**
+ * How coarse the contour interval has to be at each pixel for its lines to stay
+ * `minGap` pixels apart, as a power of two: 0 keeps every level, 1 every second,
+ * 2 every fourth.
+ *
+ * Contours are drawn at fixed heights, so on paper their spacing is the interval
+ * over the slope as the camera sees it. Far away, and on ground seen at a
+ * grazing angle, a metre of height is a fraction of a pixel and the lines run
+ * together into a solid blob. Spacing on the paper is interval / |gradient of
+ * the height buffer|, so the tier follows directly. The measure is blurred so
+ * that rugged ground does not flip tiers from pixel to pixel and chop the lines.
+ */
+export function contourTiers(Z, bw, bh, interval, minGap, { blur = 0, maxTier = 6 } = {}) {
+  const need = new Float32Array(bw * bh).fill(NODATA);
+  const at = (u, v) => (u < 0 || v < 0 || u >= bw || v >= bh ? NODATA : Z[v * bw + u]);
+  for (let v = 0; v < bh; ++v) {
+    for (let u = 0; u < bw; ++u) {
+      const c = Z[v * bw + u];
+      if (isNoData(c)) continue;
+      const slope = (a, b) => {
+        // Central where both sides are ground, one-sided where only one is.
+        if (!isNoData(a) && !isNoData(b)) return (b - a) / 2;
+        if (!isNoData(b)) return b - c;
+        if (!isNoData(a)) return c - a;
+        return NaN;
+      };
+      const gx = slope(at(u - 1, v), at(u + 1, v));
+      const gy = slope(at(u, v - 1), at(u, v + 1));
+      if (Number.isNaN(gx) && Number.isNaN(gy)) continue;
+      const g = Math.hypot(Number.isNaN(gx) ? 0 : gx, Number.isNaN(gy) ? 0 : gy);
+      // log2 of how many intervals must be merged for the lines to clear minGap.
+      need[v * bw + u] = Math.log2(Math.max(1e-6, (minGap * g) / interval));
+    }
+  }
+  const smooth = blurGrid(need, bw, bh, blur);
+  const tiers = new Uint8Array(bw * bh).fill(255);
+  for (let i = 0; i < tiers.length; ++i) {
+    const t = smooth[i];
+    if (isNoData(t)) continue;
+    tiers[i] = Math.max(0, Math.min(maxTier, Math.ceil(t - 1e-6)));
+  }
+  return tiers;
+}
+
+/**
+ * Drop strokes where they crowd the ones already placed, so a far range of
+ * streamlines or hatching thins out instead of running together.
+ *
+ * Longest first, so the lines that say the most win. Each stroke is walked at
+ * half the gap; a sample within 0.7 of the gap of another stroke's sample is
+ * crowded, and the stroke is cut there. A stroke with nothing crowded is
+ * returned as it was, vertices and all.
+ *
+ * @param {number[][]} lines - flat [x, y, x, y, ...] polylines
+ * @param {number} gap       - the least spacing wanted, in the lines' own units
+ */
+export function thinCrowded(lines, gap) {
+  if (!(gap > 0) || lines.length < 2) return lines;
+  const reach = gap * 0.7;
+  const step = gap / 2;
+  const grid = new Map();
+  const key = (cx, cy) => cx * 100003 + cy;
+  const crowded = (x, y, id) => {
+    const cx = Math.floor(x / reach);
+    const cy = Math.floor(y / reach);
+    for (let dy = -1; dy <= 1; ++dy) {
+      for (let dx = -1; dx <= 1; ++dx) {
+        const cell = grid.get(key(cx + dx, cy + dy));
+        if (!cell) continue;
+        for (let k = 0; k < cell.length; k += 3) {
+          if (cell[k + 2] !== id && Math.hypot(cell[k] - x, cell[k + 1] - y) < reach) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const place = (x, y, id) => {
+    const k = key(Math.floor(x / reach), Math.floor(y / reach));
+    const cell = grid.get(k);
+    if (cell) cell.push(x, y, id);
+    else grid.set(k, [x, y, id]);
+  };
+  const lengthOf = (line) => {
+    let s = 0;
+    for (let i = 2; i < line.length; i += 2) s += Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]);
+    return s;
+  };
+
+  const order = lines.map((line, id) => ({ id, length: lengthOf(line) })).sort((a, b) => b.length - a.length);
+  const kept = new Array(lines.length);
+  for (const { id } of order) {
+    const line = lines[id];
+    const samples = [];
+    for (let i = 0; i + 1 < line.length; i += 2) {
+      if (i === 0) {
+        samples.push(line[0], line[1]);
+        continue;
+      }
+      const x0 = line[i - 2], y0 = line[i - 1], x1 = line[i], y1 = line[i + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / step));
+      for (let s = 1; s <= n; ++s) samples.push(x0 + ((x1 - x0) * s) / n, y0 + ((y1 - y0) * s) / n);
+    }
+    const ok = [];
+    let all = true;
+    for (let i = 0; i < samples.length; i += 2) {
+      const good = !crowded(samples[i], samples[i + 1], id);
+      ok.push(good);
+      if (!good) all = false;
+    }
+    for (let i = 0; i < ok.length; ++i) if (ok[i]) place(samples[i * 2], samples[i * 2 + 1], id);
+    if (all) {
+      kept[id] = [line];
+      continue;
+    }
+    const runs = [];
+    let run = [];
+    const flush = () => {
+      if (run.length >= 4 && lengthOf(run) >= gap) runs.push(run);
+      run = [];
+    };
+    for (let i = 0; i < ok.length; ++i) {
+      if (ok[i]) run.push(samples[i * 2], samples[i * 2 + 1]);
+      else flush();
+    }
+    flush();
+    kept[id] = runs;
+  }
+  return kept.flat();
+}
+
+/** The most lines a distance can ask for; 0.1 mm on an A3 would be thousands. */
+export const MAX_RIDGE_LINES = 800;
+
+/**
+ * Depths for ridge lines that are at least `spacing` pixels apart on the paper,
+ * as many as fit, from `near` to `far`.
+ *
+ * Candidates are dense and geometric, walked from the nearest; one is kept when
+ * its line has risen at least `spacing` pixels above the last one kept. Even on
+ * the paper, which packs nothing and leaves nothing: a far range gets exactly as
+ * many lines as the paper has room for. `verticalAt(depth)` is where a line at
+ * that depth lands on the page, in pixels from the top, or null if it is
+ * behind the camera.
+ */
+export function depthLinesBySpacing(near, far, spacing, verticalAt, candidates = 4000) {
+  if (!(spacing > 0) || !(far > near)) return [];
+  const ratio = Math.pow(far / near, 1 / candidates);
+  const out = [];
+  let last = null;
+  for (let i = 0; i <= candidates && out.length < MAX_RIDGE_LINES; ++i) {
+    const e = near * Math.pow(ratio, i);
+    const v = verticalAt(e);
+    if (v === null || !Number.isFinite(v)) continue;
+    if (last === null || Math.abs(last - v) >= spacing) {
+      out.push(e);
+      last = v;
+    }
+  }
+  return out;
 }
 
 /**
@@ -471,6 +665,7 @@ export function buildHorizonLayers({
   dotLength = 0.3,
   weightMode = 'passes',
   weightPasses = 3,
+  points = [],
 }) {
   const view = { ...HORIZON_DEFAULTS, ...camera };
   // Heavier lines, as the map view makes them: retraced with one pen, or a
@@ -488,7 +683,11 @@ export function buildHorizonLayers({
   // a distance on the ground rather than a count of samples removes them in
   // front and leaves the far ranges, where a sample is already coarser than a
   // pixel, untouched.
-  const field = smoothByDistance(suppliedField, region, view.smoothing);
+  // The sea is cut here as it is in composite.js, and for the same reason: it is
+  // a property of the ground, not of one way of drawing it. Without this the
+  // camera view drew straight lines across a bay (False Bay) as if it were a
+  // plain, so the coast and the flat land beside it read as one.
+  const field = smoothByDistance(cutSea(suppliedField, algorithmOptions.oceanLevel), region, view.smoothing);
   const W = field.width;
   const H = field.height;
 
@@ -560,6 +759,48 @@ export function buildHorizonLayers({
       .map((line) => chaikin(line, 2));
   };
 
+  // Distant detail, for terrain lines that are not the ridge lines. The ridge
+  // lines are spaced by depth directly; contours, streamlines and hatching are
+  // fixed on the ground, so far away they close up on the paper into a solid
+  // blob. This is the least gap, in pixels, they may close up to: wide at 0,
+  // none at 1, where every line is kept however crowded.
+  const detail = Number.isFinite(view.distantDetail) ? Math.min(1, Math.max(0, view.distantDetail)) : HORIZON_DEFAULTS.distantDetail;
+  const relaxedGap = 2 * (1 - detail) * RELAXED_SPACING_MM * pxPerMm;
+  const MAX_RANK = 6;
+
+  /**
+   * Contour lines, thinned where they would close up: every second level, every
+   * fourth, and so on as the ground recedes or tilts away (see `contourTiers`).
+   * Level k is drawn wherever its rank (how many times 2 divides k) is at least
+   * the pixel's tier, so a thinned level ends where it stops being legible and
+   * the coarser ones carry on without a gap. With `flat`, every level counts as
+   * the finest: drawn only where nothing needs thinning.
+   */
+  const relaxedIsolines = (levels, subset = null, { flat = false } = {}) => {
+    const use = subset || levels;
+    const interval = levels.length > 1 ? Math.abs(levels[levels.length - 1] - levels[0]) / (levels.length - 1) : 0;
+    if (!(relaxedGap > 0) || !(interval > 0)) return isolines(buffers.Z, use);
+    const tiers = contourTiers(buffers.Z, bw, bh, interval, relaxedGap, { blur: 1.5 * pxPerMm, maxTier: MAX_RANK });
+    const byRank = new Map();
+    for (const level of use) {
+      let k = levels.indexOf(level);
+      let rank = 0;
+      if (!flat) {
+        if (k <= 0) rank = MAX_RANK;
+        else while (k % 2 === 0 && rank < MAX_RANK) { k /= 2; rank++; }
+      }
+      if (!byRank.has(rank)) byRank.set(rank, []);
+      byRank.get(rank).push(level);
+    }
+    const lines = [];
+    for (const [rank, ofRank] of byRank) {
+      const data = Float32Array.from(buffers.Z);
+      for (let i = 0; i < data.length; ++i) if (tiers[i] > rank) data[i] = NODATA;
+      lines.push(...isolines(data, ofRank));
+    }
+    return lines;
+  };
+
   const lineCount = Math.max(2, Math.round(algorithmOptions.rowCount || 60));
   // From the nearest ground the camera actually sees. Level ground meets the
   // bottom edge at about twice the near distance, but a slope rising beside the
@@ -582,7 +823,17 @@ export function buildHorizonLayers({
   // and 2% of that cut every line off the sheet.
   const farEdge = far - 0.02 * (far - near);
   const lineTo = Math.min(farEdge, farthestSeen > lineFrom ? farthestSeen : farEdge);
-  const depths = depthLineDepths(lineCount, lineFrom, lineTo, view.distantDetail);
+  // Either a number of lines, spaced as Distant detail says, or a distance: as
+  // many lines as fit with that much paper between them. Measured down the
+  // middle of the sheet over level ground, which is where the spacing is an
+  // honest distance; hills then move lines about from there.
+  const ridgeSpacing = Number(algorithmOptions.ridgeSpacing);
+  const depths = ridgeSpacing > 0
+    ? depthLinesBySpacing(lineFrom, lineTo, ridgeSpacing * pxPerMm, (e) => {
+        const p = buffers.project(W / 2, region.rowOfPivot(H, e), buffers.ground);
+        return p ? p.v : null;
+      })
+    : depthLineDepths(lineCount, lineFrom, lineTo, view.distantDetail);
   const depthRows = depths.map((e) => region.rowOfPivot(H, e)).filter((r) => r > 0 && r < H - 1);
 
   const layers = [];
@@ -622,7 +873,7 @@ export function buildHorizonLayers({
     }
 
     if (id === 'contours') {
-      pushBanded('contours', isolines(buffers.Z, zLevels(options)));
+      pushBanded('contours', relaxedIsolines(zLevels(options)));
       continue;
     }
 
@@ -631,8 +882,10 @@ export function buildHorizonLayers({
       const every = options.indexEvery || 5;
       const index = levels.filter((_, i) => i % every === 0);
       const minor = levels.filter((_, i) => i % every !== 0);
-      pushBanded('contours', isolines(buffers.Z, minor), { penOf: id });
-      const indexLines = isolines(buffers.Z, index);
+      // Minor lines only where every one is legible; index lines thin out by
+      // their own, wider, interval and carry the form further away.
+      pushBanded('contours', relaxedIsolines(levels, minor, { flat: true }), { penOf: id });
+      const indexLines = relaxedIsolines(index);
       const pen = penFor(id);
       toBands(indexLines).forEach((polylines, b) => {
         if (!polylines.length) return;
@@ -645,7 +898,7 @@ export function buildHorizonLayers({
     }
 
     if (id === 'tanaka') {
-      const lines = isolines(buffers.Z, zLevels(options));
+      const lines = relaxedIsolines(zLevels(options));
       const groups = smoothedShadeClasses(lines, darkBuffer, {
         classes: Math.max(2, options.classes || 3),
         window: 1.5 * pxPerMm,
@@ -746,8 +999,11 @@ export function buildHorizonLayers({
     // they all drew alike, and the weight and light controls did nothing.
     const pen = penFor(id);
     for (const group of groups) {
-      const visible = [];
+      let visible = [];
       for (const line of group.polylines) visible.push(...seenRuns(line, field, buffers, region));
+      // Streamlines and hatching are placed on the ground, so they crowd on the
+      // paper as the ground recedes; thin them to what the gap allows.
+      if (CROWDING.has(id)) visible = thinCrowded(visible, relaxedGap);
       if (groups.length === 1) {
         pushBanded(id, visible, group.dots ? { dots: true } : {});
         continue;
@@ -788,7 +1044,42 @@ export function buildHorizonLayers({
     layers.push(...buildLayers(scene, { polylineToMm: (line) => line }, { trackPens: pens.tracks || [] }));
   }
 
-  return { layers, buffers };
+  return { layers, buffers, points: points.map(placePoint) };
+
+  /**
+   * Where a single place lands on the sheet, and whether it can be seen there:
+   * {x, y, visible, elevation} in millimetres, or null off the sheet.
+   */
+  function placePoint(point) {
+    const at = region.sampleFromLngLat(W, H, point.lon, point.lat);
+    if (!(at.x >= 0 && at.y >= 0 && at.x <= W - 1 && at.y <= H - 1)) return null;
+    let z = sampleGrid(field, at.x, at.y);
+    if (isNoData(z)) z = field.get(Math.round(at.x), Math.round(at.y));
+    if (isNoData(z)) return null;
+    const p = buffers.project(at.x, at.y, z);
+    if (!p || p.u < -0.5 || p.u > bw - 0.5 || p.v < -0.5 || p.v > bh - 0.5) return null;
+    const [x, y] = buffers.toMm(p.u, p.v);
+    return { x, y, visible: standsClear(p), elevation: heightAt(suppliedField, at.x, at.y) };
+  }
+
+  /**
+   * Whether nothing nearer covers a projected point. Looser than the test a
+   * track gets: anything within half a millimetre that shows ground no nearer
+   * than the point, or sky, will do. A symbol usually marks a summit, and a
+   * summit's own pixel is as likely to be sky as ground.
+   */
+  function standsClear(p) {
+    const reach = Math.max(1, Math.round(0.5 * pxPerMm));
+    for (let dv = -reach; dv <= reach; ++dv) {
+      for (let du = -reach; du <= reach; ++du) {
+        const u = Math.round(p.u) + du;
+        const v = Math.round(p.v) + dv;
+        if (u < 0 || v < 0 || u >= bw || v >= bh) continue;
+        if (buffers.ZC[v * bw + u] >= p.zc * 0.99) return true;
+      }
+    }
+    return false;
+  }
 
   /**
    * The ground a field sample covers, per row, in metres: across, the distance

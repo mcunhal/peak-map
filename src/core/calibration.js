@@ -17,13 +17,15 @@
  */
 import { createPage } from './page';
 import { layoutText } from './text';
-import { polylineLength } from './optimize';
+import { polylineLength, multipassPolylines } from './optimize';
 
 export const LINE_SPACINGS = [0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2];
 export const DOT_SPACINGS = [0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5];
 export const DOT_LENGTHS = [0.05, 0.1, 0.2, 0.4];
 export const STROKE_LENGTHS = [0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0];
 export const PASS_COUNTS = [1, 2, 3, 4];
+/** How far apart the sheet draws its extra passes, mm; the app's default. */
+export const PASS_OFFSET = 0.1;
 export const CIRCLE_DIAMETERS = [0.5, 1, 1.5, 2, 3, 5];
 
 const fmt = (v) => String(Number(v.toFixed(2)));
@@ -195,16 +197,15 @@ export function buildTestSheet({ color = '#161616', penWidth = 0.3 } = {}) {
 
   // Passes and circles, side by side.
   y += 6 * 1.6 + 8;
-  label(test, 'Passes: heavier lines', X, y, heading);
+  label(test, `Passes: heavier lines (${fmt(PASS_OFFSET)} mm apart)`, X, y, heading);
   label(test, 'Circles (mm): the smallest loop', X + W / 2 + 4, y, heading);
   y += 6;
   PASS_COUNTS.forEach((n, i) => {
     const yy = y + i * 4;
     const x0 = X + 8;
     const x1 = X + W / 2 - 6;
-    const path = [x0, yy];
-    for (let p = 1; p <= n; ++p) path.push(p % 2 ? x1 : x0, yy);
-    test.push(path);
+    // Side by side, as the app draws extra passes: one serpentine stroke.
+    test.push(...multipassPolylines([[x0, yy, x1, yy]], n, { offset: PASS_OFFSET }));
     label(test, String(n), X, yy - small / 2, small);
   });
   const cx0 = X + W / 2 + 4;

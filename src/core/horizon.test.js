@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createHorizonRegion, viewExtent, cameraForTarget, liftWeight } from '../dem/horizonRegion';
 import { createHeightField, isNoData } from './heightField';
 import { polylineLength } from './optimize';
-import { horizonGradient, rasteriseHorizon, buildHorizonLayers, depthLineDepths } from './horizon';
+import { horizonGradient, rasteriseHorizon, buildHorizonLayers, depthLineDepths, contourTiers, thinCrowded, depthLinesBySpacing, MAX_RIDGE_LINES } from './horizon';
 
 const drawable = { x: 10, y: 10, width: 180, height: 120 };
 const page = { drawable };
@@ -322,5 +322,137 @@ describe('relief height in tilted views', () => {
     // 1000 m above the base at 0.01 mm a metre is 10 mm, at 4 px a mm.
     expect(a.v - b.v).toBeCloseTo(40, 3);
     expect(b.zc).toBeCloseTo(a.zc, 6);
+  });
+});
+
+describe('the sea in the camera view', () => {
+  // Land on one side, open water (elevation 0, as Terrarium gives it) on the
+  // other. The plan view cuts the sea; the camera view once drew it as a plain.
+  const W = 120, H = 180;
+  const bay = (depth, across) => (across > 0 ? 300 + 200 * Math.sin(depth / 1500) : 0);
+  const field = fieldOn(region, W, H, bay);
+  const ink = (oceanLevel) => {
+    const { layers } = buildHorizonLayers({
+      field,
+      region,
+      page,
+      algorithmIds: ['ridgeline'],
+      algorithmOptions: oceanLevel === undefined ? {} : { oceanLevel },
+      camera: { skyline: false },
+    });
+    return layers.flatMap((l) => l.polylines).reduce((sum, line) => sum + polylineLength(line), 0);
+  };
+
+  it('draws nothing over water at or below the ocean level', () => {
+    const withSea = ink(undefined);
+    const withoutSea = ink(0);
+    expect(withoutSea).toBeGreaterThan(0);
+    expect(withoutSea).toBeLessThan(withSea * 0.75);
+  });
+});
+
+describe('contourTiers', () => {
+  const ramp = (perPixel, w = 20, h = 20) => {
+    const Z = new Float32Array(w * h);
+    for (let v = 0; v < h; ++v) for (let u = 0; u < w; ++u) Z[v * w + u] = v * perPixel;
+    return Z;
+  };
+
+  it('keeps every level where they are far enough apart on the paper', () => {
+    // 0.25 m per pixel and a 1 m interval: contours are 4 pixels apart.
+    const tiers = contourTiers(ramp(0.25), 20, 20, 1, 4);
+    expect(tiers[10 * 20 + 10]).toBe(0);
+  });
+
+  it('merges levels where they would close up', () => {
+    // 1 m per pixel: one pixel apart, and 4 are wanted, so every fourth level.
+    expect(contourTiers(ramp(1), 20, 20, 1, 4)[10 * 20 + 10]).toBe(2);
+    // 2 m per pixel: every eighth.
+    expect(contourTiers(ramp(2), 20, 20, 1, 4)[10 * 20 + 10]).toBe(3);
+  });
+
+  it('marks pixels without ground', () => {
+    const Z = ramp(1);
+    Z[5] = -Infinity;
+    expect(contourTiers(Z, 20, 20, 1, 4)[5]).toBe(255);
+  });
+});
+
+describe('thinCrowded', () => {
+  it('keeps strokes that are far enough apart exactly as they were', () => {
+    const lines = [[0, 0, 10, 0], [0, 5, 10, 5]];
+    const out = thinCrowded(lines, 1);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toBe(lines[0]);
+    expect(out[1]).toBe(lines[1]);
+  });
+
+  it('drops the shorter of two strokes laid on top of each other', () => {
+    const long = [0, 0, 20, 0];
+    const short = [5, 0.2, 10, 0.2];
+    const out = thinCrowded([short, long], 1);
+    expect(out).toEqual([long]);
+  });
+
+  it('cuts a stroke only where it crowds another', () => {
+    const long = [0, 0, 20, 0];
+    // Runs alongside the long stroke for the first half, then leaves it.
+    const bent = [0, 0.2, 8, 0.2, 12, 6];
+    const out = thinCrowded([long, bent], 1);
+    expect(out).toContain(long);
+    const rest = out.filter((l) => l !== long);
+    expect(rest.length).toBe(1);
+    // What is left is the part that left the long stroke.
+    expect(rest[0][0]).toBeGreaterThan(7);
+  });
+
+  it('does nothing without a gap', () => {
+    const lines = [[0, 0, 10, 0], [0, 0.1, 10, 0.1]];
+    expect(thinCrowded(lines, 0)).toBe(lines);
+  });
+});
+
+describe('Earth curvature', () => {
+  it('drops far ground below where flat ground would put it', () => {
+    const region = createHorizonRegion({ lng: 0, lat: 40, heading: 0, fov: 45, pitch: 5, altitude: 12000, aspect: 1.5, maxDistance: 600000 });
+    const field = fieldOn(region, 40, 60, () => 0);
+    const at = (curvature) => rasteriseHorizon(field, region, { drawable, altitude: 12000, curvature }).project(20, 0, 0);
+    const round = at(1);
+    const flat = at(0);
+    expect(round.v).toBeGreaterThan(flat.v);
+  });
+});
+
+describe('depthLinesBySpacing', () => {
+  // A level-ground view: a line's place on the page is the reciprocal of its depth.
+  const vOf = (e) => 1000 - 4e5 / e;
+
+  it('keeps every line at least the spacing from the last', () => {
+    const depths = depthLinesBySpacing(500, 20000, 8, vOf);
+    expect(depths.length).toBeGreaterThan(5);
+    for (let i = 1; i < depths.length; ++i) {
+      expect(Math.abs(vOf(depths[i]) - vOf(depths[i - 1]))).toBeGreaterThanOrEqual(8 - 1e-9);
+      expect(depths[i]).toBeGreaterThan(depths[i - 1]);
+    }
+  });
+
+  it('puts more lines in where the spacing is smaller', () => {
+    expect(depthLinesBySpacing(500, 20000, 4, vOf).length).toBeGreaterThan(depthLinesBySpacing(500, 20000, 16, vOf).length);
+  });
+
+  it('gives a far range as many lines as the paper has room for, not fewer', () => {
+    // The last 20 percent of the page is the far range; it should hold about a fifth of the lines.
+    const depths = depthLinesBySpacing(500, 20000, 8, vOf);
+    const top = vOf(20000);
+    const far = depths.filter((e) => vOf(e) < top + 0.2 * (vOf(500) - top));
+    expect(far.length / depths.length).toBeGreaterThan(0.15);
+  });
+
+  it('never asks for more than the cap', () => {
+    expect(depthLinesBySpacing(500, 20000, 0.01, vOf).length).toBeLessThanOrEqual(MAX_RIDGE_LINES);
+  });
+
+  it('skips depths behind the camera', () => {
+    expect(depthLinesBySpacing(500, 20000, 8, () => null)).toEqual([]);
   });
 });

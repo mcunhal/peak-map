@@ -58,6 +58,8 @@ const appState = {
   // rather than a worse one.
   drape: false,
   lineDensity: 60,
+  // Ridge lines by distance instead of count: the paper spacing in mm, or '' to use the count.
+  ridgeSpacing: '',
   // Sizes are in millimetres on the paper, so changing detail does not change
   // how the map looks.
   heightScale: 26,
@@ -73,18 +75,20 @@ const appState = {
   sunAzimuth: 315,
   weightMode: 'passes',
   weightPasses: 3,
+  // Extra passes are drawn this far apart, side by side, so they read as one heavier line; 0 retraces.
+  passOffset: 0.1,
   tanakaClasses: 3,
   hachureMinStroke: 0.8,
   hachureMaxStroke: 3.5,
   hachureGap: 1.2,
   hatchAngle: 45,
-  hatchSpacing: 0.9,
+  hatchSpacing: 0.6,
   hatchLevels: 4,
   // Shading algorithm: hatching or dots, and how strokes run.
   toneStyle: 'hatch',
   hatchDirection: 'contour',
-  dotSpacing: 0.85,
-  dotLength: 0.2,
+  dotSpacing: 0.6,
+  dotLength: 0.05,
   toneThreshold: 0.06,
   // Terrain smoothing, in mm of paper: one blur of the ground that every
   // algorithm, the relief and the tracks all read, in every view.
@@ -95,9 +99,13 @@ const appState = {
   // is drawn by the camera. The map's tilt follows it, and the other way round.
   lookDown: 90,
   // Metres above the ground the camera is aimed at. Sets how strong the
-  // perspective is; the map zoom sets how much is framed.
+  // perspective is; the map zoom sets how much is framed. While cameraAuto is
+  // on, the altitude follows the zoom to hold one lens, and this is unused.
+  cameraAuto: true,
   cameraAltitude: 8000,
   cameraMaxDistanceKm: 40,
+  // How much Earth curvature to keep, in per cent; see HORIZON_DEFAULTS.curvature.
+  cameraCurvature: 100,
   cameraExaggeration: 1.5,
   distantDetail: 0.5,
   showSkyline: true,
@@ -131,6 +139,14 @@ const appState = {
   // Plotted lettering, in a single-stroke font. Each item:
   // {id, text, font, size (cap height, mm), anchor, dx, dy, rotation, color, width, clear}
   textItems: [],
+
+  // --- symbols at coordinates ----------------------------------------------
+  // Each: {id, coords (as typed), symbol, size (mm), color, width, label, alwaysShow}
+  markers: [],
+  // What became of each in the last plot: id -> drawn | hidden | off-sheet.
+  markerReport: {},
+  // Waiting for a click on the map: a marker's id, 'new', or null.
+  picking: null,
 
   // --- compass -----------------------------------------------------------
   showCompass: true,
@@ -183,10 +199,12 @@ const appState = {
   timingFit: null,
   // Pen and paper profiles, kept in this browser (see penProfiles.js).
   penProfiles: [],
-  penProfileName: '',
+  penProfileName: 'A3 HP paper',
   // Short strokes. 0 = off; about 1 mm suits a Cricut pen.
-  minStrokeLength: 0,
-  shortStrokeAction: 'join',
+  minStrokeLength: 0.4,
+  // Closed loops smaller than this are dropped; 0 = off.
+  minLoopDiameter: 1,
+  shortStrokeAction: 'join-or-drop',
   shortStrokeActions: [
     { value: 'keep', name: 'leave them' },
     { value: 'join', name: 'join to the nearest stroke end' },
@@ -212,6 +230,13 @@ const appState = {
   aboutVisible: false,
   error: null,
   settingsOpen: false,
+  // Whether the plot figures describe the optimised path (after an export) or the drawing as made.
+  metricsOptimized: false,
+  exporting: false,
+  debugCopied: false,
+  // The settings are docked beside the map rather than over it: wide windows, panel open.
+  settingsDocked: false,
+  windowWidth: typeof window === 'undefined' ? 0 : window.innerWidth,
   shouldDraw: false,
   renderProgress: null,
   showLess: false,

@@ -2,8 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   simplifyPolyline, deduplicateSegments, mergePolylines, sortPolylines,
   reloopPolylines, optimizePolylines, optimizeLayers, measurePlot, multipassPolylines,
-  compareMetrics, vpypeRecipe, polylineLength, isClosed,
-} from './optimize';
+  compareMetrics, vpypeRecipe, polylineLength, isClosed, settleShortStrokes, dropSmallLoops, offsetPolyline, multipassPolylines } from './optimize';
 
 const totalLength = (lines) => lines.reduce((n, l) => n + polylineLength(l), 0);
 const totalPoints = (lines) => lines.reduce((n, l) => n + l.length / 2, 0);
@@ -373,5 +372,113 @@ describe('multipassPolylines', () => {
   it('is named in the vpype recipe', () => {
     expect(vpypeRecipe({ passes: 3 })).toContain('multipass --count 3');
     expect(vpypeRecipe({ passes: 1 })).not.toContain('multipass');
+  });
+});
+
+describe('settleShortStrokes', () => {
+  // Two halves of one line with a 0.3 mm gap, and a long line elsewhere.
+  const layer = (extra = {}) => ({
+    id: 'a',
+    polylines: [[0, 0, 0.6, 0], [0.9, 0, 3, 0], [0, 10, 40, 10]],
+    ...extra,
+  });
+
+  it('does nothing without a minimum length', () => {
+    const layers = [layer()];
+    expect(settleShortStrokes(layers, {})).toBe(layers);
+    expect(settleShortStrokes(layers, { minStrokeLength: 1, shortStrokeAction: 'keep' })).toBe(layers);
+  });
+
+  it('joins strokes too short to plot to their neighbours', () => {
+    const [out] = settleShortStrokes([layer()], { minStrokeLength: 1, shortStrokeAction: 'join-or-drop', mergeTolerance: 0 });
+    expect(out.polylines.every((l) => polylineLength(l) >= 1)).toBe(true);
+    expect(out.polylines.length).toBeLessThan(3);
+  });
+
+  it('leaves dot layers alone', () => {
+    const dots = layer({ dots: true });
+    const [out] = settleShortStrokes([dots], { minStrokeLength: 1, shortStrokeAction: 'drop' });
+    expect(out).toBe(dots);
+  });
+
+  it('does not run the rest of the optimiser', () => {
+    const [out] = settleShortStrokes([layer()], { minStrokeLength: 1, shortStrokeAction: 'join', mergeTolerance: 0, sort: true, simplifyTolerance: 5 });
+    // Simplifying at 5 mm would have collapsed any line to its end points; the
+    // long line keeps its own points.
+    expect(out.polylines.some((l) => l.length === 4)).toBe(true);
+  });
+});
+
+describe('dropSmallLoops', () => {
+  const ring = (cx, cy, d, n = 24) => {
+    const out = [];
+    for (let i = 0; i <= n; ++i) out.push(cx + (d / 2) * Math.cos((i / n) * 2 * Math.PI), cy + (d / 2) * Math.sin((i / n) * 2 * Math.PI));
+    return out;
+  };
+
+  it('drops closed loops under the diameter and keeps the rest', () => {
+    const tiny = ring(5, 5, 0.6);
+    const fine = ring(20, 5, 3);
+    const open = [0, 0, 0.5, 0.1];
+    const out = dropSmallLoops([tiny, fine, open], 1);
+    expect(out).toEqual([fine, open]);
+  });
+
+  it('measures a loop by its longer side', () => {
+    const slim = [0, 0, 4, 0, 4, 0.5, 0, 0.5, 0, 0];
+    expect(dropSmallLoops([slim], 3)).toEqual([slim]);
+    expect(dropSmallLoops([slim], 5)).toEqual([]);
+  });
+
+  it('does nothing without a diameter', () => {
+    const lines = [ring(0, 0, 0.1)];
+    expect(dropSmallLoops(lines, 0)).toBe(lines);
+  });
+
+  it('is applied by settleShortStrokes, and not to dot layers', () => {
+    const layers = [{ id: 'a', polylines: [ring(0, 0, 0.5), [0, 10, 30, 10]] }, { id: 'd', dots: true, polylines: [ring(0, 0, 0.5)] }];
+    const out = settleShortStrokes(layers, { minLoopDiameter: 1, mergeTolerance: 0 });
+    expect(out[0].polylines).toHaveLength(1);
+    expect(out[1].polylines).toHaveLength(1);
+  });
+});
+
+describe('offsetPolyline', () => {
+  it('moves a line to its left, going forward', () => {
+    expect(offsetPolyline([0, 0, 10, 0], 0.5)).toEqual([0, 0.5, 10, 0.5]);
+    expect(offsetPolyline([0, 0, 10, 0], -0.5)).toEqual([0, -0.5, 10, -0.5]);
+  });
+
+  it('keeps its distance round a right-angle bend', () => {
+    const out = offsetPolyline([0, 0, 10, 0, 10, 10], 1);
+    // The corner moves along the mitre, so both legs stay 1 mm from the originals.
+    expect(out[2]).toBeCloseTo(9, 6);
+    expect(out[3]).toBeCloseTo(1, 6);
+  });
+
+  it('does not throw a spike at a hairpin', () => {
+    const out = offsetPolyline([0, 0, 10, 0, 0, 0.001], 1);
+    expect(Math.hypot(out[2] - 10, out[3])).toBeLessThanOrEqual(2.01);
+  });
+
+  it('copes with repeated points', () => {
+    const out = offsetPolyline([0, 0, 0, 0, 10, 0], 1);
+    expect(out.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('multipassPolylines side by side', () => {
+  it('draws the passes across the line, centred on it, as one stroke', () => {
+    const [out] = multipassPolylines([[0, 0, 10, 0]], 3, { offset: 0.1 });
+    const ys = [...new Set(out.filter((_, i) => i % 2 === 1).map((y) => Number(y.toFixed(3))))].sort((a, b) => a - b);
+    expect(ys).toEqual([-0.1, 0, 0.1]);
+    // One path: out along -0.1, back along 0, out along 0.1.
+    expect(out.slice(0, 4)).toEqual([0, -0.1, 10, -0.1]);
+    expect(out.slice(4, 8)).toEqual([10, 0, 0, 0]);
+    expect(out.slice(8)).toEqual([0, 0.1, 10, 0.1]);
+  });
+
+  it('retraces when there is no offset, as before', () => {
+    expect(multipassPolylines([[0, 0, 10, 0]], 2)).toEqual([[0, 0, 10, 0, 0, 0]]);
   });
 });
