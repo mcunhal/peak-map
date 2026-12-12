@@ -271,6 +271,18 @@ function placeRose(page, options = {}) {
 const MIN_SQUASH = 0.35;
 
 /**
+ * How much ground seen `lookDown` degrees below level is flattened away from
+ * the viewer: 1 looking straight down, down to a floor of 0.35 near the
+ * horizon. Shared by the compass and the lettering so the two tilt together.
+ * Not a number (no view to follow) is no flattening.
+ */
+export function viewSquash(lookDown) {
+  if (typeof lookDown !== 'number' || !Number.isFinite(lookDown)) return 1;
+  const angle = Math.min(90, Math.max(0, lookDown));
+  return Math.max(MIN_SQUASH, Math.sin((angle * Math.PI) / 180));
+}
+
+/**
  * The rose for a tilted view: turned so N points where north falls on a view
  * looking along `heading`, and flattened away from the viewer as ground seen
  * at `lookDown` degrees below level is. One shape wherever it stands on the
@@ -283,7 +295,7 @@ export function viewProjection(heading, lookDown) {
   const turn = (-heading * Math.PI) / 180;
   const cos = Math.cos(turn);
   const sin = Math.sin(turn);
-  const squash = Math.max(MIN_SQUASH, Math.sin((lookDown * Math.PI) / 180));
+  const squash = viewSquash(lookDown);
   return (cx, cy, radius) => (x, y) => [
     cx + radius * (x * cos - y * sin),
     cy + radius * (x * sin + y * cos) * squash,

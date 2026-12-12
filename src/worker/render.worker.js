@@ -382,7 +382,7 @@ async function render(request, progress, stillCurrent) {
   // Lettering last, so the paper it clears is cleared of everything, the
   // compass and symbols included, and before the optimizer sorts the path
   // around it.
-  layers = addTextToLayers(marked.layers, filledText(request.text, values), page.drawable);
+  layers = addTextToLayers(marked.layers, filledText(request.text, values), page.drawable, { lookDown: 90 });
 
   if (!stillCurrent()) return null;
 
@@ -578,7 +578,7 @@ async function renderHorizon(request, progress, stillCurrent) {
     date: request.date,
   };
   const marked = addMarkersToLayers(layers, markers, places, page.drawable, values);
-  layers = addTextToLayers(marked.layers, filledText(request.text, values), page.drawable);
+  layers = addTextToLayers(marked.layers, filledText(request.text, values), page.drawable, { lookDown: camera.pitch });
   if (!stillCurrent()) return null;
 
   // One-pen plotting order; the optimiser itself waits for the export.

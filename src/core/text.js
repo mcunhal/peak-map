@@ -12,6 +12,7 @@
  */
 import { FONTS, FONT_ACKNOWLEDGEMENT } from './fonts/hershey';
 import { subtractPolygon } from './clip';
+import { viewSquash } from './compass';
 
 export { FONT_ACKNOWLEDGEMENT };
 
@@ -113,23 +114,38 @@ function anchorFractions(anchor) {
  * corner, inside the margins. `dx`/`dy` then nudge it, in millimetres, right and
  * down; `rotation` turns it about the anchor, in degrees clockwise.
  *
+ * With `item.at` ({x, y}, millimetres from the drawable area's top-left) the
+ * point of the block the anchor names is put on that spot instead of on the
+ * anchor's point of the drawable area.
+ *
+ * The block is turned first and then flattened vertically, about the anchor, by
+ * the tilt of the view, so a label that runs down the page is shortened like
+ * one lying on the ground. `item.perspective` (degrees below level, 90 flat)
+ * overrides `lookDown`; empty means follow it. No `lookDown`, no flattening.
+ *
+ * @param {object} [options]
+ * @param {number} [options.pad]      - clear paper around each line, mm
+ * @param {number} [options.lookDown] - the view's look-down angle, degrees
  * @returns {{polylines, cutouts}} page millimetres; one cut-out ring per line
  */
-export function placeText(item, drawable, { pad = 1 } = {}) {
+export function placeText(item, drawable, { pad = 1, lookDown } = {}) {
   const align = item.align || (String(item.anchor).includes('right') ? 'end' : String(item.anchor).includes('left') ? 'start' : 'middle');
   const block = layoutText(item.text, { font: item.font, size: Number(item.size) || 4, lineSpacing: item.lineSpacing, tracking: item.tracking, align });
   const [fx, fy] = anchorFractions(item.anchor);
-  const ax = drawable.x + fx * drawable.width + (Number(item.dx) || 0);
-  const ay = drawable.y + fy * drawable.height + (Number(item.dy) || 0);
+  const at = item.at && Number.isFinite(item.at.x) && Number.isFinite(item.at.y) ? item.at : null;
+  const ax = (at ? drawable.x + at.x : drawable.x + fx * drawable.width) + (Number(item.dx) || 0);
+  const ay = (at ? drawable.y + at.y : drawable.y + fy * drawable.height) + (Number(item.dy) || 0);
   const ox = fx * block.width;
   const oy = fy * block.height;
   const theta = ((Number(item.rotation) || 0) * Math.PI) / 180;
   const c = Math.cos(theta);
   const s = Math.sin(theta);
+  const own = item.perspective === '' || item.perspective == null ? NaN : Number(item.perspective);
+  const squash = viewSquash(Number.isFinite(own) ? own : lookDown);
   const to = (x, y) => {
     const lx = x - ox;
     const ly = y - oy;
-    return [ax + lx * c - ly * s, ay + lx * s + ly * c];
+    return [ax + lx * c - ly * s, ay + (lx * s + ly * c) * squash];
   };
 
   const polylines = block.polylines.map((line) => {
@@ -154,15 +170,35 @@ export function placeText(item, drawable, { pad = 1 } = {}) {
 }
 
 /**
+ * A pixel on the drawn sheet as millimetres from the drawable area's top-left,
+ * the position a click on the sheet gives a text item. `target` is where the
+ * drawable area is drawn ({x, y, width, height}, in the same pixels as the
+ * point), so this holds in the map view and the camera view alike. A click in
+ * the margin is kept inside the drawable area; the result is to 0.1 mm.
+ */
+export function pointOnSheet(px, py, target, drawable) {
+  const mm = (value, origin, span, size) => {
+    const along = Math.min(size, Math.max(0, ((value - origin) / span) * size));
+    return Math.round(along * 10) / 10;
+  };
+  return {
+    x: mm(px, target.x, target.width, drawable.width),
+    y: mm(py, target.y, target.height, drawable.height),
+  };
+}
+
+/**
  * Every text item as plot layers, plus the paper to clear beneath them.
  *
  * Items sharing a pen colour and width are one layer, because a layer is a pen
  * change on a plotter. Empty items are skipped.
  *
- * @param {Array} items - {text, font, size, anchor, dx, dy, rotation, color, width, clear}
+ * @param {Array} items - {text, font, size, anchor, at, dx, dy, rotation, perspective, color, width, clear}
  * @param {object} drawable
+ * @param {object} [options]
+ * @param {number} [options.lookDown] - the view's look-down angle, degrees
  */
-export function textLayers(items, drawable) {
+export function textLayers(items, drawable, { lookDown } = {}) {
   const byPen = new Map();
   const cutouts = [];
   (items || []).forEach((item) => {
@@ -173,7 +209,7 @@ export function textLayers(items, drawable) {
     // threading between them.
     const size = Number(item.size) || 4;
     const pad = Number.isFinite(item.pad) ? item.pad : Math.max(1, 0.36 * size);
-    const { polylines, cutouts: rings } = placeText(item, drawable, { pad });
+    const { polylines, cutouts: rings } = placeText(item, drawable, { pad, lookDown });
     if (item.clear !== false) cutouts.push(...rings);
     const color = item.color || '#161616';
     const width = Number(item.width) || 0.3;
@@ -193,8 +229,8 @@ export function textLayers(items, drawable) {
  * Run before the optimizer, like the compass cut-out, so the plot path is
  * sorted once, around the text.
  */
-export function addTextToLayers(layers, items, drawable) {
-  const { layers: text, cutouts } = textLayers(items, drawable);
+export function addTextToLayers(layers, items, drawable, options = {}) {
+  const { layers: text, cutouts } = textLayers(items, drawable, options);
   if (!text.length) return layers;
   let cleared = layers;
   for (const ring of cutouts) {
