@@ -172,6 +172,13 @@ terrain. Each item has its own size (the height of a capital, in mm), place
 on the sheet, nudge, rotation and pen. **Clear** removes the drawing under it,
 padded so a block of text reads as one.
 
+**Place on the sheet** (or **add on the sheet**) waits for a click on the drawn
+sheet and puts the text there, so there are no coordinates to type; Escape
+cancels. The anchor then says which part of the text sits on the spot. In a
+tilted view the lettering is foreshortened by the look-down angle, like the
+compass; **tilt** overrides that per item (90 is flat, as printed on the page).
+The heading never turns it.
+
 Words in braces are filled in from the view that is drawn; **insert variable**
 lists them.
 

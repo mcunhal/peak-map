@@ -14,7 +14,7 @@ import { requestRender, requestExport, isCancellation, cancelPending } from './r
 import { drawPreview, formatMetrics } from './preview';
 import { parseGpx } from './gpx/parse';
 import { makeTrackFile, flattenForRequest } from './gpx/trackFiles';
-import { createPage } from './core/page';
+import { createPage, pointOnSheet } from './core/page';
 import { MAX_RIDGE_LINES } from './core/horizon';
 import { getAlgorithm } from './core/algorithms/index';
 import { sheetFootprint, cameraForTarget, autoAltitude, liftWeight, MAX_PITCH } from './dem/horizonRegion';
@@ -53,6 +53,7 @@ appState.updateFootprint = updateFootprint;
 appState.updateMarkerDots = updateMarkerDots;
 appState.mapCentre = () => (map ? map.getCenter() : null);
 appState.pickPoint = pickPoint;
+appState.pickSheetPoint = pickSheetPoint;
 appState.cancelPick = cancelPick;
 appState.syncPitchToLookDown = syncPitchToLookDown;
 appState.cameraPreview = cameraPreview;
@@ -763,12 +764,45 @@ function pickPoint(done) {
   map.once('click', pickHandler);
 }
 
+/**
+ * Take the next click on the drawn sheet as a spot on the paper, in millimetres
+ * from the drawable area's top-left. Unlike `pickPoint` the sheet stays put:
+ * the click is read against where the sheet is drawn, not against the map under
+ * it, so it means the same thing in the map view and the camera view. Escape
+ * cancels. Returns false when there is no sheet drawn to click on yet.
+ */
+function pickSheetPoint(done) {
+  cancelPick();
+  const canvas = getPreviewCanvas();
+  if (!map || !canvas || !lastResult || !lastTarget) return false;
+  map.getCanvas().style.cursor = 'crosshair';
+  pickHandler = (event) => {
+    const box = canvas.getBoundingClientRect();
+    const { clientX, clientY } = event.originalEvent;
+    cancelPick();
+    // Read now, not when the pick began: a render that finishes in between
+    // redraws the sheet somewhere else, and the click is against what is drawn.
+    if (!lastResult || !lastTarget) return;
+    done(pointOnSheet(clientX - box.left, clientY - box.top, lastTarget, lastResult.page.drawable));
+  };
+  map.once('click', pickHandler);
+  pickKeyHandler = (event) => {
+    if (event.key === 'Escape') cancelPick();
+  };
+  window.addEventListener('keydown', pickKeyHandler);
+  return true;
+}
+
+let pickKeyHandler = null;
+
 function cancelPick() {
   if (map && pickHandler) {
     map.off('click', pickHandler);
     map.getCanvas().style.cursor = '';
   }
   pickHandler = null;
+  if (pickKeyHandler) window.removeEventListener('keydown', pickKeyHandler);
+  pickKeyHandler = null;
   const canvas = getPreviewCanvas();
   if (canvas) canvas.style.visibility = '';
   appState.picking = null;

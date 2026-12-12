@@ -480,7 +480,8 @@
           <div class='col'>Lettering<param-info k='textItems'></param-info></div>
           <div class='col c-2'>
             <a href='#' @click.prevent='addText(true)'>add title</a>&nbsp;&nbsp;
-            <a href='#' @click.prevent='addText(false)'>add text</a>
+            <a href='#' @click.prevent='addText(false)'>add text</a>&nbsp;&nbsp;
+            <a href='#' @click.prevent='addTextOnSheet()'>add on the sheet</a>
           </div>
         </div>
         <div class='text-item' v-for='item in textItems' :key='item.id'>
@@ -490,7 +491,7 @@
               <option v-for='f in textFonts' :value='f.id' :key='f.id'>{{f.name}}</option>
             </select>
             <label title='height of a capital letter, mm'>size <input type='number' step='0.5' min='1' max='60' v-model.number='item.size'></label>
-            <select v-model='item.anchor' title='where on the sheet'>
+            <select v-model='item.anchor' :title="item.at ? 'which part of the text sits on the spot you placed it' : 'where on the sheet'">
               <option v-for='a in textAnchors' :value='a' :key='a'>{{a}}</option>
             </select>
           </div>
@@ -498,10 +499,16 @@
             <label title='nudge right, mm'>x <input type='number' step='1' v-model.number='item.dx'></label>
             <label title='nudge down, mm'>y <input type='number' step='1' v-model.number='item.dy'></label>
             <label title='degrees clockwise'>turn <input type='number' step='5' v-model.number='item.rotation'></label>
+            <label title='look-down angle this text is drawn at, degrees. Empty follows the view, like the compass; 90 is flat, as printed on the page'>tilt <input type='number' step='5' min='0' max='90' placeholder='view' v-model.number='item.perspective'></label>
             <input type='color' v-model='item.color' title='pen colour'>
             <input type='number' step='0.05' min='0.05' max='2' v-model.number='item.width' title='pen width, mm'>
             <label title='clear the drawing under the text'><input type='checkbox' v-model='item.clear'> clear</label>
             <a href='#' @click.prevent='removeText(item.id)'>remove</a>
+          </div>
+          <div class='text-controls'>
+            <a href='#' @click.prevent='pickText(item.id)'>{{picking === 'text-' + item.id ? 'now click the sheet (cancel)' : item.at ? 'move on the sheet' : 'place on the sheet'}}</a>
+            <span v-if='item.at' class='text-spot' title='from the top-left of the drawable area, mm'>at {{item.at.x}}, {{item.at.y}} mm</span>
+            <a href='#' v-if='item.at' @click.prevent='unplaceText(item)'>unplace</a>
           </div>
           <div class='text-controls'>
             <select class='variables' title='add a value from the view that is drawn' @change='insertVariable(item, $event)'>
@@ -1139,14 +1146,49 @@ export default {
     addText(asTitle) {
       const id = nextTextId++;
       this.textItems.push(asTitle
-        ? { id, text: this.mapName || 'Title', font: 'serif', size: 7, anchor: 'bottom', dx: 0, dy: 0,
-            rotation: 0, color: this.lineColorHex, width: currentPenWidth(this), clear: true }
-        : { id, text: 'Text', font: 'sans', size: 4, anchor: 'top-left', dx: 0, dy: 0,
-            rotation: 0, color: this.lineColorHex, width: currentPenWidth(this), clear: true });
+        ? { id, text: this.mapName || 'Title', font: 'serif', size: 7, anchor: 'bottom', at: null, dx: 0, dy: 0,
+            rotation: 0, perspective: '', color: this.lineColorHex, width: currentPenWidth(this), clear: true }
+        : { id, text: 'Text', font: 'sans', size: 4, anchor: 'top-left', at: null, dx: 0, dy: 0,
+            rotation: 0, perspective: '', color: this.lineColorHex, width: currentPenWidth(this), clear: true });
+      return id;
+    },
+    /** A new text item, then wait for the click that says where on the sheet. */
+    addTextOnSheet() {
+      const id = this.addText(false);
+      this.pickText(id, () => this.removeText(id));
     },
     removeText(id) {
+      if (this.picking === 'text-' + id) appState.cancelPick();
       const at = this.textItems.findIndex((t) => t.id === id);
       if (at >= 0) this.textItems.splice(at, 1);
+    },
+    /**
+     * Wait for a click on the sheet to put this text there; again to cancel. The
+     * clicked spot is where the middle of the text goes, and the anchor menu then
+     * moves that to a corner or an edge if wanted. `unavailable` runs if there is
+     * no sheet drawn to click on.
+     */
+    pickText(id, unavailable) {
+      const key = 'text-' + id;
+      if (this.picking === key) {
+        appState.cancelPick();
+        return;
+      }
+      const ready = appState.pickSheetPoint((spot) => {
+        const item = this.textItems.find((t) => t.id === id);
+        if (!item) return;
+        this.$set(item, 'at', spot);
+        item.anchor = 'centre';
+      });
+      if (!ready) {
+        if (unavailable) unavailable();
+        this.error = 'There is no sheet drawn yet to click on.';
+        return;
+      }
+      this.picking = key;
+    },
+    unplaceText(item) {
+      this.$set(item, 'at', null);
     },
     /** Put `{name}` where the cursor is in that item's box, or at its end. */
     insertVariable(item, event) {
@@ -1295,6 +1337,9 @@ export default {
 .hint
   font-size 12px
   opacity 0.75
+.text-item .text-spot
+  opacity 0.7
+
 .text-item .coordinates, .text-item .marker-label
   flex 1
   min-width 0

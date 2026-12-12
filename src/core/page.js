@@ -116,3 +116,22 @@ export function createPageMapper(page, field) {
     },
   };
 }
+
+/**
+ * A pixel on the drawn sheet as millimetres from the drawable area's top-left,
+ * the position a click on the sheet gives a text item. Lives here, not in
+ * `text.js`, because the UI must not import the glyph data. `target` is where the
+ * drawable area is drawn ({x, y, width, height}, in the same pixels as the
+ * point), so this holds in the map view and the camera view alike. A click in
+ * the margin is kept inside the drawable area; the result is to 0.1 mm.
+ */
+export function pointOnSheet(px, py, target, drawable) {
+  const mm = (value, origin, span, size) => {
+    const along = Math.min(size, Math.max(0, ((value - origin) / span) * size));
+    return Math.round(along * 10) / 10;
+  };
+  return {
+    x: mm(px, target.x, target.width, drawable.width),
+    y: mm(py, target.y, target.height, drawable.height),
+  };
+}

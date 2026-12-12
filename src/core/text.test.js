@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layoutText, placeText, textLayers, addTextToLayers, pointOnSheet, FONT_IDS } from './text';
+import { layoutText, placeText, textLayers, addTextToLayers, FONT_IDS } from './text';
 import { pointInPolygon } from './clip';
 
 const bounds = (polylines) => {
@@ -176,21 +176,6 @@ describe('placing at a spot', () => {
     for (const at of [null, { x: NaN, y: 1 }, { x: 1 }, 'x']) {
       expect(placeText({ text: 'A', size: 5, anchor: 'bottom-right', at }, drawable)).toEqual(plain);
     }
-  });
-});
-
-describe('pointOnSheet', () => {
-  const target = { x: 100, y: 200, width: 100, height: 200 };
-  const drawable = { width: 190, height: 277 };
-
-  it('turns a pixel on the drawn sheet into millimetres from its top-left', () => {
-    expect(pointOnSheet(150, 250, target, drawable)).toEqual({ x: 95, y: 69.3 });
-    expect(pointOnSheet(100, 200, target, drawable)).toEqual({ x: 0, y: 0 });
-  });
-
-  it('keeps a click in the margin inside the drawable area', () => {
-    expect(pointOnSheet(10, 10, target, drawable)).toEqual({ x: 0, y: 0 });
-    expect(pointOnSheet(999, 999, target, drawable)).toEqual({ x: 190, y: 277 });
   });
 });
 

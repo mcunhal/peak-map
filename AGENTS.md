@@ -455,7 +455,20 @@ glyphs in `core/fonts/hershey.js` are generated from Inkscape's SVG fonts by
 with the data, so `FONT_ACKNOWLEDGEMENT` goes into the SVG attribution of any
 sheet that has text, and into the test sheet. The UI must not import
 `core/text.js` statically: it would pull 140 KB of glyphs into the page; the
-test sheet loads it on demand.
+test sheet loads it on demand. (For that reason `pointOnSheet`, which turns a
+click into millimetres, lives in `core/page.js`.)
+
+Text is flattened by the view's tilt like the compass: `placeText` turns the
+block, then scales the turned y by `viewSquash(lookDown)` (`core/compass.js`,
+the compass's own formula and 0.35 floor) about the anchor. The worker passes
+`lookDown` (90 in the map view, `camera.pitch` in the camera view); an item's
+`perspective` (degrees, `''` = follow the view) overrides it. Tilt only, never
+the heading. A caller that passes no `lookDown`, such as symbol labels, is not
+flattened. An item's `at` ({x, y}, mm from the drawable's top-left, set by
+clicking on the sheet) replaces the anchor's point of the drawable; the anchor
+then names which point of the text sits on it. Both are optional, so old items
+and presets load unchanged, except that in a tilted view their text is now
+foreshortened until `perspective` is set to 90.
 
 **The pen and paper test sheet calibrates the time estimate.**
 `core/calibration.js` builds an A4 sheet of spacing ladders, dot grids, short

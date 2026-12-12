@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PAPER_SIZES, createPage, createPageMapper } from './page';
+import { PAPER_SIZES, createPage, createPageMapper, pointOnSheet } from './page';
 
 describe('paper sizes', () => {
   it('knows A4 in millimetres', () => {
@@ -112,5 +112,20 @@ describe('createPageMapper with an over-plotted field', () => {
       const map = createPageMapper(page, { width: 100, height: 100, sheetHeight: bad });
       expect(map.scale).toBeCloseTo(plain.scale, 12);
     }
+  });
+});
+
+describe('pointOnSheet', () => {
+  const target = { x: 100, y: 200, width: 100, height: 200 };
+  const drawable = { width: 190, height: 277 };
+
+  it('turns a pixel on the drawn sheet into millimetres from its top-left', () => {
+    expect(pointOnSheet(150, 250, target, drawable)).toEqual({ x: 95, y: 69.3 });
+    expect(pointOnSheet(100, 200, target, drawable)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('keeps a click in the margin inside the drawable area', () => {
+    expect(pointOnSheet(10, 10, target, drawable)).toEqual({ x: 0, y: 0 });
+    expect(pointOnSheet(999, 999, target, drawable)).toEqual({ x: 190, y: 277 });
   });
 });
