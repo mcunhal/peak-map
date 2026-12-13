@@ -1,7 +1,7 @@
 # Lessons from erzberg: faster redraws, a layer stack, OpenStreetMap, a 3D framing view
 
 Date: 2026-12-13
-Status: design, awaiting approval
+Status: approved 2026-12-13
 
 ## Intent
 
