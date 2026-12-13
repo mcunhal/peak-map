@@ -52,8 +52,8 @@ peak-map, not to merge the two programs.
 ## Non-goals
 
 - Anything from erzberg's "dislike" list above.
-- Loading arbitrary heightmap files or GeoTIFFs in other CRSs. LiDAR drop-in
-  already covers the data case that matters here.
+- Loading arbitrary heightmap files or GeoTIFFs in other CRSs.
+- Any new LiDAR work. See "LiDAR is frozen" under Constraints.
 - A GPU renderer for the export. The SVG keeps coming from the worker.
 - G-code, HPGL, plotter drivers (unchanged from AGENTS.md).
 
@@ -73,6 +73,14 @@ peak-map, not to merge the two programs.
 - Vue 2.7 single-page app, Vite, deployed as static assets on a Cloudflare
   Worker. No server is added.
 - Network requests happen only when the user presses a button (OSM fetch).
+- **LiDAR is frozen pending its own review** (user, 2026-12-13: it is not
+  really being used). Every phase is built and tested on the tiled sources
+  only. The LiDAR path must keep working as it does today, through the True
+  preview, but gets none of the new speed-ups: Phase 1's caches, the drag
+  drafts and Phase 4's Frame mode may simply not apply when LiDAR tiles are
+  loaded, and say so. Its panel moves unchanged into the Area stage. Today
+  the worker decodes the LiDAR GeoTIFFs on every render (it bypasses
+  `fieldMemo`); fixing that belongs to the LiDAR review, not to this roadmap.
 - erzberg code or formulas that are ported carry an MIT credit in the file
   header.
 - No settings are persisted between visits today except pen profiles
@@ -224,7 +232,8 @@ existing `paramInfo.test.js` are the acceptance checks for the split.
 
 **The panel**, after erzberg:
 
-- A stage rail down the panel edge: **Area** (region, data source, LiDAR),
+- A stage rail down the panel edge: **Area** (region, data source, and the
+  LiDAR panel unchanged, folded by default),
   **Terrain** (smoothing, height scale, light, camera), **Layers**,
   **Overlays** (GPX, OSM, text, symbols, compass), **Sheet** (paper, margins,
   paper colour), **Output** (optimiser, pen plan, export).
