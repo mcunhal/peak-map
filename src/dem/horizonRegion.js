@@ -28,7 +28,7 @@
  * are the classic map view's profiles.
  *
  * It answers the same questions `createRegion` does (`sampleToLngLat` and its
- * inverse, a bbox for choosing tiles), so the tile loader, the LiDAR mosaic and
+ * inverse, a bbox for choosing tiles), so the tile loader and
  * GPX placement all work on it unchanged.
  *
  * The geometry is a local tangent plane at the camera. Over 60km that is good to

@@ -152,3 +152,9 @@ should change whichever option is picked.
 outlining buildings and tree canopy from `MDS − MDT`. That is something
 Terrarium cannot do at any scale. If the user wants that, choose B now and
 build on it. Otherwise A.
+
+## Outcome
+
+The user chose option A on 2026-12-13. LiDAR is removed, the code is tagged
+`lidar-last`, and everything learned is in
+[docs/archive/portugal-lidar.md](../archive/portugal-lidar.md).

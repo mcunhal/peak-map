@@ -10,8 +10,6 @@
  * Nothing in src/core touches the DOM, which is what makes this possible at all.
  */
 import { buildHeightField, loadTilePixels } from '../dem/buildHeightField';
-import { readGeoTiff, buildHeightFieldFromRasters } from '../dem/ptLidarRaster';
-import { ATTRIBUTION as LIDAR_ATTRIBUTION } from '../dem/ptLidarCatalog';
 import { getDemSource, unavailableReason } from '../dem/sources';
 import { createRegion, regionFromBbox, lngToTileX, latToTileY, tileXToLng, tileYToLat } from '../dem/tileMath';
 import { computeRange } from '../core/heightField';
@@ -182,7 +180,6 @@ async function render(request, progress, stillCurrent) {
     compass = null,
     weightMode = 'passes',
     weightPasses = 3,
-    lidarTiles = [],
     // Hang the planar algorithms on the relief instead of drawing them flat.
     drape = false,
     // How far past the bottom edge of the sheet to sample and draw, as a
@@ -193,13 +190,8 @@ async function render(request, progress, stillCurrent) {
     markers = [],
   } = request;
 
-  // LiDAR replaces the tiled sources rather than supplementing them: when the
-  // caller has supplied rasters, they already cover the sheet at a resolution
-  // no web-mercator tile pyramid reaches, and mixing the two would seam.
-  const usingLidar = Array.isArray(lidarTiles) && lidarTiles.length > 0;
-
-  const source = usingLidar ? null : getDemSource(sourceId);
-  if (!usingLidar && !source) throw new Error(unavailableReason(sourceId));
+  const source = getDemSource(sourceId);
+  if (!source) throw new Error(unavailableReason(sourceId));
 
   // The sheet is a rotated rectangle in general; a bounding box is the north-up
   // special case, kept so the worker can still be driven with one.
@@ -233,56 +225,25 @@ async function render(request, progress, stillCurrent) {
   const fieldHeight = Math.round(sheetRowCount * (1 + overplotFraction));
   const sheetHeight = overplotFraction > 0 ? fieldHeight / (1 + overplotFraction) : null;
 
-  let field, zoom = null, tileCount = 0, missingTiles = 0, lidarCoverage = null;
+  let field, zoom = null, tileCount = 0, missingTiles = 0;
 
-  if (usingLidar) {
-    // Decoding happens here rather than on the main thread: a 50cm tile is
-    // 2000x2000 floats, and decoding a sheetful of them would stall the map.
-    progress('Decoding LiDAR tiles', 0);
-    const { fromArrayBuffer } = await import('geotiff');
-
-    const rasters = [];
-    for (let i = 0; i < lidarTiles.length; ++i) {
-      const bytes = lidarTiles[i] && lidarTiles[i].bytes ? lidarTiles[i].bytes : lidarTiles[i];
-      try {
-        rasters.push(await readGeoTiff(bytes, { fromArrayBuffer }));
-      } catch (err) {
-        // One unreadable tile should leave a hole, not lose the whole sheet.
-        missingTiles += 1;
-      }
-      progress('Decoding LiDAR tiles', ((i + 1) / lidarTiles.length) * 0.5);
-      if (!stillCurrent()) return null;
+  ({ field, zoom, tileCount, missingTiles } = await memoField(
+    JSON.stringify(['map', sourceId, regionCorners || bbox, fieldWidth, fieldHeight, sheetHeight]),
+    progress,
+    () => {
+      progress('Downloading elevation tiles', 0);
+      return buildHeightField({
+        source,
+        region,
+        fieldWidth,
+        fieldHeight,
+        sheetHeight,
+        loadTile: loadTilePixels,
+        onProgress: ({ loaded, total, message }) =>
+          progress(message, total ? (loaded / total) * 0.5 : 0),
+      });
     }
-
-    const built = buildHeightFieldFromRasters({
-      region,
-      rasters,
-      fieldWidth,
-      fieldHeight,
-      sheetHeight,
-    });
-    field = built.field;
-    tileCount = built.tilesUsed;
-    lidarCoverage = built.coverage;
-  } else {
-    ({ field, zoom, tileCount, missingTiles } = await memoField(
-      JSON.stringify(['map', sourceId, regionCorners || bbox, fieldWidth, fieldHeight, sheetHeight]),
-      progress,
-      () => {
-        progress('Downloading elevation tiles', 0);
-        return buildHeightField({
-          source,
-          region,
-          fieldWidth,
-          fieldHeight,
-          sheetHeight,
-          loadTile: loadTilePixels,
-          onProgress: ({ loaded, total, message }) =>
-            progress(message, total ? (loaded / total) * 0.5 : 0),
-        });
-      }
-    ));
-  }
+  ));
   if (!stillCurrent()) return null;
 
   // Reported to the panel, so it describes the drawing rather than the data
@@ -413,7 +374,7 @@ async function render(request, progress, stillCurrent) {
   // changes what is drawn. What is returned is otherwise the drawing as the
   // algorithms made it, measured as it is.
   const title = request.title || 'peak map';
-  const attribution = attributionFor(usingLidar, [...(request.text || []), ...labels(markers)]);
+  const attribution = attributionFor([...(request.text || []), ...labels(markers)]);
   const raw = describePlot(layers, machine, optimizeSettings, title);
   keepForExport({ layers, page, title, background, attribution, machine, draft: !!request.draft });
 
@@ -426,9 +387,6 @@ async function render(request, progress, stillCurrent) {
     zoom,
     tileCount,
     missingTiles,
-    // Null unless LiDAR was used; a fraction below 1 means part of the sheet
-    // had no tile, which is worth saying rather than leaving as blank paper.
-    lidarCoverage,
     fieldSize: [fieldWidth, fieldHeight],
     elevation: { min: range.minHeight, max: range.maxHeight },
     metrics: raw.metrics,
@@ -461,7 +419,6 @@ async function renderHorizon(request, progress, stillCurrent) {
     optimize: optimizeSettings = {},
     machine = {},
     background = null,
-    lidarTiles = [],
     camera: cameraSettings = {},
     compass = null,
     markers = [],
@@ -513,48 +470,28 @@ async function renderHorizon(request, progress, stillCurrent) {
   const fieldWidth = Math.round(detail);
   const fieldHeight = Math.round(detail * 1.5);
 
-  const usingLidar = Array.isArray(lidarTiles) && lidarTiles.length > 0;
-  let field, zoom = null, tileCount = 0, missingTiles = 0, lidarCoverage = null;
-  if (usingLidar) {
-    progress('Decoding LiDAR tiles', 0);
-    const { fromArrayBuffer } = await import('geotiff');
-    const rasters = [];
-    for (let i = 0; i < lidarTiles.length; ++i) {
-      const bytes = lidarTiles[i] && lidarTiles[i].bytes ? lidarTiles[i].bytes : lidarTiles[i];
-      try {
-        rasters.push(await readGeoTiff(bytes, { fromArrayBuffer }));
-      } catch (err) {
-        missingTiles += 1;
-      }
-      if (!stillCurrent()) return null;
+  let field, zoom = null, tileCount = 0, missingTiles = 0;
+  const source = getDemSource(sourceId);
+  if (!source) throw new Error(unavailableReason(sourceId));
+  ({ field, zoom, tileCount, missingTiles } = await memoField(
+    JSON.stringify(['horizon', sourceId, regionInputs, fieldWidth, fieldHeight]),
+    progress,
+    () => {
+      progress('Downloading elevation tiles', 0);
+      return buildHeightField({
+        source,
+        region,
+        fieldWidth,
+        fieldHeight,
+        // A low view's ground is tens of kilometres across; the default budget
+        // would give the far ranges pixels a kilometre wide.
+        tileBudget: 128,
+        interpolation: 'bilinear',
+        loadTile: loadTilePixels,
+        onProgress: ({ loaded, total, message }) => progress(message, total ? (loaded / total) * 0.5 : 0),
+      });
     }
-    const built = buildHeightFieldFromRasters({ region, rasters, fieldWidth, fieldHeight });
-    field = built.field;
-    tileCount = built.tilesUsed;
-    lidarCoverage = built.coverage;
-  } else {
-    const source = getDemSource(sourceId);
-    if (!source) throw new Error(unavailableReason(sourceId));
-    ({ field, zoom, tileCount, missingTiles } = await memoField(
-      JSON.stringify(['horizon', sourceId, regionInputs, fieldWidth, fieldHeight]),
-      progress,
-      () => {
-        progress('Downloading elevation tiles', 0);
-        return buildHeightField({
-          source,
-          region,
-          fieldWidth,
-          fieldHeight,
-          // A low view's ground is tens of kilometres across; the default budget
-          // would give the far ranges pixels a kilometre wide.
-          tileBudget: 128,
-          interpolation: 'bilinear',
-          loadTile: loadTilePixels,
-          onProgress: ({ loaded, total, message }) => progress(message, total ? (loaded / total) * 0.5 : 0),
-        });
-      }
-    ));
-  }
+  ));
   if (!stillCurrent()) return null;
 
   const range = computeRange(field, {
@@ -603,7 +540,7 @@ async function renderHorizon(request, progress, stillCurrent) {
   // One-pen plotting order; the optimiser itself waits for the export.
   layers = settleShortStrokes(orderForPlotting(layers), optimizeSettings);
   const title = request.title || 'peak map';
-  const attribution = attributionFor(usingLidar, [...(request.text || []), ...labels(markers)]);
+  const attribution = attributionFor([...(request.text || []), ...labels(markers)]);
   const raw = describePlot(layers, machine, optimizeSettings, title);
   keepForExport({ layers, page, title, background, attribution, machine, draft: !!request.draft });
 
@@ -615,7 +552,6 @@ async function renderHorizon(request, progress, stillCurrent) {
     zoom,
     tileCount,
     missingTiles,
-    lidarCoverage,
     fieldSize: [fieldWidth, fieldHeight],
     elevation: { min: range.minHeight, max: range.maxHeight },
     metrics: raw.metrics,
@@ -637,13 +573,12 @@ function labels(markers) {
 }
 
 /**
- * The credits a sheet must carry: the LiDAR's CC-BY-4.0 attribution, and the
- * Hershey fonts' acknowledgement, which their licence requires to travel with
- * the font data — and a plotted letter is that data.
+ * The credits a sheet must carry: the Hershey fonts' acknowledgement, which
+ * their licence requires to travel with the font data — and a plotted letter is
+ * that data. Data sources with an attribution condition add theirs here.
  */
-function attributionFor(usingLidar, text) {
+function attributionFor(text) {
   const parts = [];
-  if (usingLidar) parts.push(LIDAR_ATTRIBUTION.text);
   if (Array.isArray(text) && text.some((t) => t && String(t.text || '').trim())) parts.push(FONT_ACKNOWLEDGEMENT);
   return parts.length ? parts.join(' | ') : null;
 }

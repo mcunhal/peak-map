@@ -522,7 +522,7 @@ function currentSheet() {
  * Everything needed to reproduce a drawing somewhere else: the settings, the
  * exact request the worker was given, the view, and what came back. For pasting
  * into a bug report, so it is plain JSON and leaves out the bulk (track points,
- * LiDAR bytes, polylines) in favour of counts.
+ * polylines) in favour of counts.
  */
 function debugInfo() {
   const short = (key, value) => {
@@ -543,7 +543,6 @@ function debugInfo() {
   const request = lastRequest ? { ...lastRequest } : null;
   if (request) {
     request.tracks = (request.tracks || []).map((t) => ({ name: t.name, points: (t.points || []).length, lineStyle: t.lineStyle }));
-    if (Array.isArray(request.lidarTiles)) request.lidarTiles = `${request.lidarTiles.length} tiles`;
   }
 
   const result = lastResult
@@ -553,7 +552,6 @@ function debugInfo() {
         missingTiles: lastResult.missingTiles,
         fieldSize: lastResult.fieldSize,
         elevation: lastResult.elevation,
-        lidarCoverage: lastResult.lidarCoverage,
         optimized: lastResult.optimized,
         metrics: appState.metrics,
         layers: (lastResult.layers || []).map((l) => ({
@@ -629,13 +627,7 @@ function buildRequest(corners, overplot, draft = false) {
 
   const minStroke = Number(appState.minStrokeLength) || 0;
 
-  const lidarTiles = appState.lidarEnabled
-    ? appState.lidarLoaded.filter((t) => t.bytes).map((t) => ({ cacheKey: t.cacheKey, bytes: t.bytes }))
-    : [];
-  // LiDAR is frozen: its tiles are the ground at full resolution, so never draft.
-  const detail = draft && !lidarTiles.length
-    ? draftDetail(Number(appState.detail))
-    : Number(appState.detail);
+  const detail = draft ? draftDetail(Number(appState.detail)) : Number(appState.detail);
 
   return {
     // Whether this render is a reduced-detail draft; the worker passes it back.
@@ -646,9 +638,6 @@ function buildRequest(corners, overplot, draft = false) {
     // How much of that region is below the sheet, and gets cut off at the edge.
     overplot,
     sourceId: appState.demSource,
-    // Only the tiles whose bytes are actually in hand; the worker treats an
-    // empty list as "use the ordinary tiled source".
-    lidarTiles,
     detail,
     algorithms: appState.selectedAlgorithms,
     drape: appState.drape,
@@ -853,7 +842,6 @@ function updateMap(options) {
   appState.sheetClamped = sheet.clamped;
 
   lastRequest = buildRequest(sheet.corners, sheet.overplot, draft);
-  // A draft has no lidar tiles to freeze only when none are loaded.
   const drafted = draft && lastRequest.detail !== Number(appState.detail);
   const requestedAt = performance.now();
   requestRender(lastRequest, (progress) => {
@@ -887,7 +875,6 @@ function updateMap(options) {
         field: result.fieldSize.join(' x '),
         minElevation: Math.round(result.elevation.min),
         maxElevation: Math.round(result.elevation.max),
-        lidarCoverage: result.lidarCoverage,
       };
       canvas.style.opacity = 1;
       lastTarget = target;

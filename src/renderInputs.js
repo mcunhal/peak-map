@@ -6,11 +6,9 @@
 
 /**
  * Settings that change the geometry, and so need the worker to render again.
- * `lidarLoaded` is here because new tiles change the ground.
  */
 export const GEOMETRY_INPUTS = [
   'demSource', 'detail', 'drape',
-  'lidarEnabled', 'lidarLoaded',
   'lineDensity', 'ridgeSpacing', 'heightScale', 'oceanLevel', 'occlude',
   'separation', 'contourInterval', 'contourCount', 'sunAzimuth', 'sunFollowsView', 'tanakaClasses',
   'hatchAngle', 'hatchSpacing', 'hatchLevels',

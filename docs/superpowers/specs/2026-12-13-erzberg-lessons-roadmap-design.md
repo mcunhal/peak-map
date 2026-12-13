@@ -16,8 +16,7 @@ The user likes four things about [erzberg](https://github.com/sorny/erzberg)
 The user dislikes three things, and peak-map already avoids all of them, so
 they must stay avoided:
 
-- erzberg only draws the file you loaded. peak-map draws anywhere, from tiles
-  and LiDAR.
+- erzberg only draws the file you loaded. peak-map draws anywhere, from tiles.
 - erzberg picks an area by place-name search. peak-map picks it visually on the
   map.
 - erzberg carries features this project does not want: soundscapes,
@@ -53,7 +52,7 @@ peak-map, not to merge the two programs.
 
 - Anything from erzberg's "dislike" list above.
 - Loading arbitrary heightmap files or GeoTIFFs in other CRSs.
-- Any new LiDAR work. See "LiDAR is frozen" under Constraints.
+- Any LiDAR work. It was removed; see "LiDAR is removed" under Constraints.
 - A GPU renderer for the export. The SVG keeps coming from the worker.
 - G-code, HPGL, plotter drivers (unchanged from AGENTS.md).
 
@@ -73,14 +72,11 @@ peak-map, not to merge the two programs.
 - Vue 2.7 single-page app, Vite, deployed as static assets on a Cloudflare
   Worker. No server is added.
 - Network requests happen only when the user presses a button (OSM fetch).
-- **LiDAR is frozen pending its own review** (user, 2026-12-13: it is not
-  really being used). Every phase is built and tested on the tiled sources
-  only. The LiDAR path must keep working as it does today, through the True
-  preview, but gets none of the new speed-ups: Phase 1's caches, the drag
-  drafts and Phase 4's Frame mode may simply not apply when LiDAR tiles are
-  loaded, and say so. Its panel moves unchanged into the Area stage. Today
-  the worker decodes the LiDAR GeoTIFFs on every render (it bypasses
-  `fieldMemo`); fixing that belongs to the LiDAR review, not to this roadmap.
+- **LiDAR is removed** (user, 2026-12-13, after
+  `docs/review/2026-12-13-portugal-lidar-review.md`). Every phase is built on
+  the tiled sources only, with no LiDAR special cases. If it comes back it
+  returns as its own piece of work, from `docs/archive/portugal-lidar.md` and
+  the tag `lidar-last`.
 - erzberg code or formulas that are ported carry an MIT credit in the file
   header.
 - No settings are persisted between visits today except pen profiles
@@ -93,7 +89,7 @@ peak-map, not to merge the two programs.
 For the overall shape:
 
 - **A. Port erzberg's ideas into peak-map, phase by phase (chosen).** Keeps the
-  map, the tiles, LiDAR, the millimetre pipeline and the 766 tests. Each phase
+  map, the tiles, the millimetre pipeline and the 766 tests. Each phase
   ships on its own.
 - B. Fork erzberg and add a map and tiles to it. Gets its panel and 80 modes for
   free, but it is React/three.js, desktop-only, file-based, and every one of
@@ -233,7 +229,7 @@ existing `paramInfo.test.js` are the acceptance checks for the split.
 **The panel**, after erzberg:
 
 - A stage rail down the panel edge: **Area** (region, data source, and the
-  LiDAR panel unchanged, folded by default),
+  elevation source),
   **Terrain** (smoothing, height scale, light, camera), **Layers**,
   **Overlays** (GPX, OSM, text, symbols, compass), **Sheet** (paper, margins,
   paper colour), **Output** (optimiser, pen plan, export).

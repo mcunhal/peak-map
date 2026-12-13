@@ -10,9 +10,9 @@ export default defineConfig({
     },
   },
   // The rendering worker is created with `type: 'module'`, so it must be
-  // bundled as one. The default here is IIFE, which cannot code-split — and the
-  // worker splits, because it loads the GeoTIFF decoder only when a sheet
-  // actually uses LiDAR rather than on every page load.
+  // bundled as one. The default here is IIFE, which cannot code-split; ES keeps
+  // a lazily imported decoder possible (Portugal LiDAR used one, see
+  // docs/archive/portugal-lidar.md).
   worker: {
     format: 'es',
   },
