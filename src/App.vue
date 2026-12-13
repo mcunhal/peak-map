@@ -777,6 +777,7 @@ import { createPage } from './core/page';
 import { loadProfiles, storeProfiles, captureProfile, applyProfile, currentPenWidth, BUILTIN_PROFILES } from './penProfiles';
 import { PRESETS, getPreset, applyPreset } from './presets';
 import { viewLightAzimuth, drapeAfterSelection } from './lighting';
+import { GEOMETRY_INPUTS, DEEP_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS } from './renderInputs';
 
 // Altitude is set on a log slider, 100 m to 100 km: the difference between
 // 200 and 400 m matters as much as between 20 and 40 km.
@@ -785,30 +786,6 @@ const ALT_DECADES = 3;
 
 let nextTextId = 1;
 let nextMarkerId = 1;
-
-/** Settings that change the drawing, and so should trigger a re-render. */
-const RENDER_INPUTS = [
-  'algorithmPens', 'demSource', 'detail', 'drape',
-  'lidarEnabled', 'lidarLoaded',
-  'lineDensity', 'ridgeSpacing', 'heightScale', 'oceanLevel', 'occlude',
-  'separation', 'contourInterval', 'contourCount', 'sunAzimuth', 'sunFollowsView', 'tanakaClasses',
-  'hatchAngle', 'hatchSpacing', 'hatchLevels',
-  'toneStyle', 'hatchDirection', 'dotSpacing', 'dotLength', 'toneThreshold', 'terrainSmoothing',
-  'lookDown', 'cameraAuto', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraCurvature', 'mapName',
-  'cameraExaggeration', 'distantDetail', 'showSkyline', 'depthBands',
-  'paper', 'orientation', 'margin',
-  'includeBackground', 'paperColor',
-  'hachureMinStroke', 'hachureMaxStroke', 'hachureGap',
-  'weightMode', 'weightPasses',
-  'riverCatchment', 'showLakes', 'hachureSpacing', 'bandInterval',
-  'showCompass', 'compassRadius', 'compassCorner', 'compassColor', 'compassPenWidth',
-  'angle',
-  'trackMode',
-  // Short strokes change what is drawn (they join up the dashes a hidden-line
-  // view leaves), so they redraw. The rest of the optimiser (dedup, sort,
-  // simplify) only acts when the SVG is exported, so it is deliberately not here.
-  'minStrokeLength', 'minLoopDiameter', 'shortStrokeAction', 'shortJoinDistance', 'optimizeMerge', 'mergeTolerance',
-];
 
 function download(blob, name) {
   const url = window.URL.createObjectURL(blob);
@@ -835,32 +812,27 @@ export default {
     appState.init();
     appState.penProfiles = loadProfiles();
 
-    // Re-render on any setting that changes the drawing. Doing this by list
-    // rather than a deep watcher keeps typing in a number field from firing a
-    // render per keystroke on unrelated state.
-    this.unwatch = RENDER_INPUTS.map((key) =>
-      this.$watch(key, () => { if (this.shouldDraw) this.scheduleRender(); })
-    );
-    // Pen, width and line style live inside each file and its sections, so they
-    // need their own deep watch.
-    this.unwatch.push(
-      this.$watch('trackFiles', () => { if (this.shouldDraw) this.scheduleRender(); }, { deep: true })
-    );
-    this.unwatch.push(
-      this.$watch('algorithmPens', () => { if (this.shouldDraw) this.scheduleRender(); }, { deep: true })
-    );
-    this.unwatch.push(
-      this.$watch('selectedAlgorithms', () => { if (this.shouldDraw) this.scheduleRender(); }, { deep: true })
-    );
-    this.unwatch.push(
-      this.$watch('textItems', () => { if (this.shouldDraw) this.scheduleRender(); }, { deep: true })
+    // Re-render on any setting that changes the geometry. Doing this by list
+    // rather than a deep watcher on everything keeps typing in a number field
+    // from firing a render per keystroke on unrelated state. Objects edited in
+    // place (track files, selections, text, markers) are watched deeply.
+    const rerender = () => { if (this.shouldDraw) this.scheduleRender(); };
+    this.unwatch = GEOMETRY_INPUTS.filter((key) => key !== 'markers').map((key) =>
+      this.$watch(key, rerender, { deep: DEEP_INPUTS.includes(key) })
     );
     this.unwatch.push(
       this.$watch('markers', () => {
         if (appState.updateMarkerDots) appState.updateMarkerDots();
-        if (this.shouldDraw) this.scheduleRender();
+        rerender();
       }, { deep: true })
     );
+    // Pens and paper only re-colour the last render; the geometry is unchanged.
+    // `algorithmPens` is an object edited in place, so it is watched deeply.
+    STYLE_INPUTS.forEach((key) => {
+      this.unwatch.push(
+        this.$watch(key, () => { if (this.shouldDraw && appState.restyle) appState.restyle(); }, { deep: key === 'algorithmPens' })
+      );
+    });
     // Display-only, so repaint from the last render rather than making a new one.
     // The sheet outline on the map follows the camera settings immediately; it
     // is cheap, so it is not debounced like a render.
@@ -872,12 +844,9 @@ export default {
     this.unwatch.push(
       this.$watch('lookDown', () => appState.syncPitchToLookDown && appState.syncPitchToLookDown())
     );
-    this.unwatch.push(
-      this.$watch('paperOpacity', () => appState.redrawPreview && appState.redrawPreview())
-    );
-    this.unwatch.push(
-      this.$watch('passOffset', () => appState.redrawPreview && appState.redrawPreview())
-    );
+    PREVIEW_INPUTS.forEach((key) => {
+      this.unwatch.push(this.$watch(key, () => appState.redrawPreview && appState.redrawPreview()));
+    });
   },
 
   beforeDestroy() {

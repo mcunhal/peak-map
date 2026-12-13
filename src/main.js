@@ -20,6 +20,7 @@ import { getAlgorithm } from './core/algorithms/index';
 import { sheetFootprint, cameraForTarget, autoAltitude, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { parseCoordinates } from './core/coordinates';
 import { writeSvg } from './core/svgWriter';
+import { styleOf, presentResult } from './restyle';
 
 
 window.addEventListener('error', logError);
@@ -49,6 +50,7 @@ appState.listenToEvents = listenToEvents;
 appState.addGpxFiles = addGpxFiles;
 appState.removeTrackFile = removeTrackFile;
 appState.redrawPreview = redrawPreview;
+appState.restyle = restyle;
 appState.updateFootprint = updateFootprint;
 appState.updateMarkerDots = updateMarkerDots;
 appState.mapCentre = () => (map ? map.getCenter() : null);
@@ -844,8 +846,11 @@ function updateMap() {
   requestRender(lastRequest, (progress) => {
     appState.renderProgress = progress;
   })
-    .then((result) => {
-      if (!result) return;
+    .then((landed) => {
+      if (!landed) return;
+      // Built with the pens the request carried; the user may have changed them
+      // since, and expects the current ones.
+      const result = presentResult(landed, styleOf(appState), planOf(lastRequest));
       lastResult = result;
       appState.renderLog.push({
         requestedAt,
@@ -889,12 +894,34 @@ function updateMap() {
  */
 async function exportToSVG() {
   if (!lastResult) return null;
-  const out = await requestExport(optimizeRequest());
+  const out = await requestExport(optimizeRequest(), styleOf(appState));
   appState.metrics = formatMetrics(out.metrics);
   appState.penPlan = out.penPlan || null;
   appState.vpypeRecipe = out.vpype;
   appState.metricsOptimized = true;
   return out.svg;
+}
+
+/** What `presentResult` needs besides the style, from the request behind a render. */
+function planOf(request) {
+  return { machine: request.machine, optimize: request.optimize, title: request.title };
+}
+
+/**
+ * Pens or paper changed: put them on the last render without making another.
+ * The geometry is unchanged, so this is a recolour, a reorder and a recount of
+ * the pen plan, on the main thread.
+ */
+function restyle() {
+  if (!lastResult || !lastRequest) return;
+  const requestedAt = performance.now();
+  lastResult = presentResult(lastResult, styleOf(appState), planOf(lastRequest));
+  if (import.meta.env.DEV) window.lastResult = lastResult;
+  if (!appState.metricsOptimized) appState.metrics = formatMetrics(lastResult.metrics);
+  appState.penPlan = lastResult.penPlan || null;
+  redrawPreview();
+  appState.renderLog.push({ requestedAt, finishedAt: performance.now(), draft: false, kind: 'restyle' });
+  if (appState.renderLog.length > 200) appState.renderLog.splice(0, appState.renderLog.length - 200);
 }
 
 /**

@@ -27,7 +27,8 @@ import { createHorizonRegion, liftWeight } from '../dem/horizonRegion';
 import { getAlgorithm } from '../core/algorithms/index';
 import { buildHorizonLayers, HORIZON_DEFAULTS } from '../core/horizon';
 import { addTextToLayers, FONT_ACKNOWLEDGEMENT } from '../core/text';
-import { orderForPlotting, penPlan, shortStrokeShare, planText } from '../core/penPlan';
+import { orderForPlotting, planFor, describePlot } from '../core/penPlan';
+import { applyPens } from '../core/pens';
 
 let currentJob = 0;
 
@@ -54,16 +55,6 @@ async function memoField(key, progress, build) {
 }
 
 /**
- * The pen plan for a finished plot: one step per pen in plotting order, with
- * its time, and the short-stroke share, for the panel and the SVG's <desc>.
- */
-function planFor(layers, measure, after, title) {
-  const plan = penPlan(layers, measure);
-  const shortStrokes = { ...shortStrokeShare(after), minStrokeLength: after.minStrokeLength };
-  return { plan, shortStrokes, text: planText(plan, { title, shortStrokes }) };
-}
-
-/**
  * What the last render produced, kept so the export can optimise and write it
  * without the page sending it back: the polylines are the bulk of a result.
  */
@@ -73,22 +64,21 @@ function keepForExport(parts) {
   lastExport = parts;
 }
 
-/** The plot's numbers as drawn, before any optimiser has touched it. */
-function describeRaw(layers, machine, optimizeSettings, title) {
-  const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
-  const raw = measurePlot(layers, measure);
-  return { metrics: compareMetrics(raw, raw), penPlan: planFor(layers, measure, raw, title) };
-}
-
 /**
  * Optimise the last render and write its SVG. This is the step that used to run
  * on every render: merging, sorting and simplifying every polyline is seconds of
  * work on a dense sheet, repeated for every slider nudge, to produce a result
  * that only the export needs.
  */
-function runExport(optimizeSettings = {}) {
+function runExport(optimizeSettings = {}, style = null) {
   if (!lastExport) throw new Error('Nothing has been rendered yet.');
-  const { layers, page, title, background, attribution, machine } = lastExport;
+  const { page, title, attribution, machine } = lastExport;
+  // The page sends the pens and paper as they are now, which may differ from the
+  // render's: a pen changed afterwards restyles the page without rendering.
+  const layers = style
+    ? orderForPlotting(applyPens(lastExport.layers, style.pens))
+    : lastExport.layers;
+  const background = style ? style.background : lastExport.background;
   const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
   const before = measurePlot(layers, measure);
   const optimized = optimizeLayers(layers, optimizeSettings);
@@ -408,7 +398,7 @@ async function render(request, progress, stillCurrent) {
   // algorithms made it, measured as it is.
   const title = request.title || 'peak map';
   const attribution = attributionFor(usingLidar, [...(request.text || []), ...labels(markers)]);
-  const raw = describeRaw(layers, machine, optimizeSettings, title);
+  const raw = describePlot(layers, machine, optimizeSettings, title);
   keepForExport({ layers, page, title, background, attribution, machine });
 
   return {
@@ -596,7 +586,7 @@ async function renderHorizon(request, progress, stillCurrent) {
   layers = settleShortStrokes(orderForPlotting(layers), optimizeSettings);
   const title = request.title || 'peak map';
   const attribution = attributionFor(usingLidar, [...(request.text || []), ...labels(markers)]);
-  const raw = describeRaw(layers, machine, optimizeSettings, title);
+  const raw = describePlot(layers, machine, optimizeSettings, title);
   keepForExport({ layers, page, title, background, attribution, machine });
 
   return {

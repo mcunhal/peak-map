@@ -15,7 +15,7 @@
  *           prints as a blot. More than a few percent of them is worth a warning
  *           before an hour of plotting, not after.
  */
-import { measurePlot } from './optimize';
+import { measurePlot, compareMetrics } from './optimize';
 
 /** Share of strokes under the minimum that is worth warning about. */
 export const SHORT_STROKE_WARNING = 0.05;
@@ -184,4 +184,21 @@ export function planText(plan, { title = null, shortStrokes = null } = {}) {
     );
   }
   return lines.join('\n');
+}
+
+/**
+ * The pen plan for a finished plot: one step per pen in plotting order, with
+ * its time, and the short-stroke share, for the panel and the SVG's <desc>.
+ */
+export function planFor(layers, measure, after, title) {
+  const plan = penPlan(layers, measure);
+  const shortStrokes = { ...shortStrokeShare(after), minStrokeLength: after.minStrokeLength };
+  return { plan, shortStrokes, text: planText(plan, { title, shortStrokes }) };
+}
+
+/** The plot's numbers as drawn, before any optimiser has touched it. */
+export function describePlot(layers, machine, optimizeSettings, title) {
+  const measure = { ...machine, minStrokeLength: optimizeSettings.minStrokeLength || machine.minStrokeLength };
+  const raw = measurePlot(layers, measure);
+  return { metrics: compareMetrics(raw, raw), penPlan: planFor(layers, measure, raw, title) };
 }
