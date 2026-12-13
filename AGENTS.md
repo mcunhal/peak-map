@@ -90,9 +90,12 @@ drawable.width`); and a high camera is near-orthographic. Fading the lift by
   `src/renderInputs.js` (`GEOMETRY_INPUTS`, `DEEP_INPUTS`, `STYLE_INPUTS`,
   `PREVIEW_INPUTS`, `NOT_INPUTS`). `renderInputs.test.js` reads `main.js` and
   fails on any request key in none of them, so a new key must be classified.
-- The render service never cancels the running render. It lets that job finish,
-  keeps at most one request queued (a newer one replaces it), and only sends
-  `abandon` for a job far slower than usual (`renderPolicy`). The worker handles
+- In normal use the render service never cancels the running render for a newer
+  one. It lets that job finish, keeps at most one request queued (a newer one
+  replaces it), and only sends `abandon` for a job far slower than usual
+  (`renderPolicy`). The exception is `cancelPending()`, which `main.js` calls when
+  drawing is switched off: it abandons the running job, clears the queue and
+  rejects any waiting exports. The worker handles
   `abandon` only when the job reaches an `await`, so a long synchronous
   algorithm loop runs to its end first.
 - Cached algorithm output and camera buffers (`src/core/renderCache.js`) are
