@@ -33,6 +33,7 @@
  * every line that grazes a silhouette from drawing a row of slivers along it.
  */
 import { createHeightField, isNoData, NODATA, computeRange, cutSea } from './heightField';
+import { cacheKey, memoOrCompute } from './renderCache';
 import { sampleGrid, computeDarkness } from './derived';
 import { contourLevels, chooseLevels, smoothedShadeClasses } from './algorithms/contours';
 import { blurGrid, chaikin } from './smooth';
@@ -650,6 +651,9 @@ export function depthLineDepths(count, near, far, distantDetail = 0.5) {
  *   the rest            computed on the ground, then kept where they are seen
  *
  * plus the skyline, as its own layer for a heavier pen.
+ *
+ * `cache` (a `createRenderCache()`) keeps the cut, the smoothed field and the
+ * screen buffers per field; without one nothing is kept.
  */
 export function buildHorizonLayers({
   field: suppliedField,
@@ -666,6 +670,7 @@ export function buildHorizonLayers({
   weightMode = 'passes',
   weightPasses = 3,
   points = [],
+  cache = null,
 }) {
   const view = { ...HORIZON_DEFAULTS, ...camera };
   // Heavier lines, as the map view makes them: retraced with one pen, or a
@@ -689,11 +694,32 @@ export function buildHorizonLayers({
   // a property of the ground, not of one way of drawing it. Without this the
   // camera view drew straight lines across a bay (False Bay) as if it were a
   // plain, so the coast and the flat land beside it read as one.
-  const field = smoothByDistance(cutSea(suppliedField, algorithmOptions.oceanLevel), region, view.smoothing);
+  //
+  // The cut, the smoothing and the buffers are kept per field (see `renderCache.js`):
+  // they depend on the ground and the camera, and on none of the algorithms, so
+  // changing a contour interval or a pen redraws from the same buffers. The
+  // smoothed field is the owner of the buffers, so a different sea level or
+  // smoothing gets new ones. Kept results are shared by every later render and are
+  // only read below: `Float32Array.from(buffers.Z)` and `new Float32Array(buffers.FY)`
+  // copy before they write, and the isolines read the buffers as they are.
+  const regionKey = cacheKey([region.camera, region.slopeMax, region.halfTan]);
+  const cut = Number.isFinite(algorithmOptions.oceanLevel)
+    ? memoOrCompute(cache, suppliedField, `cutSea:${algorithmOptions.oceanLevel}`, () =>
+        cutSea(suppliedField, algorithmOptions.oceanLevel))
+    : suppliedField;
+  const field = view.smoothing > 0 && regionKey !== null
+    ? memoOrCompute(cache, cut, cacheKey(['smoothByDistance', regionKey, view.smoothing]), () =>
+        smoothByDistance(cut, region, view.smoothing))
+    : smoothByDistance(cut, region, view.smoothing);
   const W = field.width;
   const H = field.height;
 
-  const buffers = rasteriseHorizon(field, region, { ...view, drawable });
+  // What `rasteriseHorizon` does not read is left out of the key, so the settings
+  // that only shape the drawing (skyline, depth bands, distant detail) reuse it.
+  const { skyline: _skyline, depthBands: _depthBands, distantDetail: _distantDetail, ...rasterView } = view;
+  const rasterOptions = { ...rasterView, drawable };
+  const rasterKey = regionKey === null ? null : cacheKey(['rasteriseHorizon', regionKey, rasterOptions]);
+  const buffers = memoOrCompute(cache, field, rasterKey, () => rasteriseHorizon(field, region, { ...view, drawable }));
   const { width: bw, height: bh, pxPerMm } = buffers;
   // Distances from the pivot (see horizonRegion.js): the buffers' D, and what
   // the ridge lines and depth bands are spaced in.

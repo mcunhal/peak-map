@@ -29,11 +29,12 @@ import { buildHorizonLayers, HORIZON_DEFAULTS } from '../core/horizon';
 import { addTextToLayers, FONT_ACKNOWLEDGEMENT } from '../core/text';
 import { orderForPlotting, planFor, describePlot } from '../core/penPlan';
 import { applyPens } from '../core/pens';
+import { createRenderCache, createRecentMemo } from '../core/renderCache';
 
 let currentJob = 0;
 
 /**
- * The last elevation field built, and what it was built from.
+ * The last two elevation fields built, and what each was built from.
  *
  * Every render used to start by downloading and sampling the elevation again,
  * so changing a pen colour or a spacing re-ran "Downloading tiles" for ground
@@ -41,16 +42,28 @@ let currentJob = 0;
  * it is sampled and which source it came from; anything else reuses it. Fields
  * are never modified in place (the ocean cut and the smoothing both copy), which
  * is what makes sharing one across renders safe.
+ *
+ * Two, not one: a draft render samples at a lower `detail`, so a different key,
+ * and with one entry the full render that follows it had to build its field again.
  */
-let fieldMemo = null;
+const fieldMemo = createRecentMemo(2);
+
+/**
+ * What each algorithm drew, and the camera view's buffers, kept per field (see
+ * `core/renderCache.js`). Cached before pens are applied, so a result is restyled
+ * rather than stored coloured, and never modified once stored. It holds its
+ * results by field in a WeakMap, so a field that falls out of `fieldMemo` takes
+ * its lines with it.
+ */
+const renderCache = createRenderCache();
 
 async function memoField(key, progress, build) {
-  if (fieldMemo && fieldMemo.key === key) {
+  if (fieldMemo.has(key)) {
     progress('Using the elevation already loaded', 0.5);
-    return fieldMemo.value;
+    return fieldMemo.get(key);
   }
   const value = await build();
-  fieldMemo = { key, value };
+  fieldMemo.set(key, value);
   return value;
 }
 
@@ -299,6 +312,7 @@ async function render(request, progress, stillCurrent) {
     drape,
     weightMode,
     weightPasses,
+    cache: renderCache,
   });
 
   // Its own layer, so it can be plotted in a different pen or left off the
@@ -570,6 +584,7 @@ async function renderHorizon(request, progress, stillCurrent) {
     trackMode,
     weightMode: request.weightMode,
     weightPasses: request.weightPasses,
+    cache: renderCache,
   });
   layers = addCompassToLayers(layers, page, compass, viewProjection(camera.heading || 0, camera.pitch));
   layers = layers.filter((layer) => layer.polylines.length > 0);

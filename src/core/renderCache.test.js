@@ -1,0 +1,119 @@
+import { describe, it, expect } from 'vitest';
+import { createRenderCache, createRecentMemo, cacheKey } from './renderCache';
+
+describe('createRenderCache', () => {
+  it('memo computes once per key', () => {
+    const cache = createRenderCache();
+    const owner = {};
+    let runs = 0;
+    const compute = () => { runs += 1; return { n: runs }; };
+    const a = cache.memo(owner, 'k', compute);
+    const b = cache.memo(owner, 'k', compute);
+    expect(runs).toBe(1);
+    expect(b).toBe(a);
+    cache.memo(owner, 'other', compute);
+    expect(runs).toBe(2);
+    expect(cache.stats()).toEqual({ hits: 1, misses: 2 });
+  });
+
+  it('separate owners do not share', () => {
+    const cache = createRenderCache();
+    let runs = 0;
+    const a = cache.memo({}, 'k', () => ++runs);
+    const b = cache.memo({}, 'k', () => ++runs);
+    expect(runs).toBe(2);
+    expect(a).not.toBe(b);
+  });
+
+  it('evicts least recently used past perField', () => {
+    const cache = createRenderCache({ perField: 2 });
+    const owner = {};
+    let runs = 0;
+    const make = (key) => cache.memo(owner, key, () => `${key}${++runs}`);
+    make('a');
+    make('b');
+    make('a'); // a is now the most recent; b is the oldest
+    make('c'); // evicts b
+    const before = runs;
+    make('a');
+    make('c');
+    expect(runs).toBe(before); // both still held
+    make('b');
+    expect(runs).toBe(before + 1); // b was evicted
+  });
+
+  it('null key always computes', () => {
+    const cache = createRenderCache();
+    const owner = {};
+    let runs = 0;
+    cache.memo(owner, null, () => ++runs);
+    cache.memo(owner, null, () => ++runs);
+    expect(runs).toBe(2);
+    expect(cache.stats().hits).toBe(0);
+  });
+
+  it('does not keep a result whose computation threw', () => {
+    const cache = createRenderCache();
+    const owner = {};
+    expect(() => cache.memo(owner, 'k', () => { throw new Error('no'); })).toThrow('no');
+    expect(cache.memo(owner, 'k', () => 'fine')).toBe('fine');
+  });
+});
+
+describe('cacheKey', () => {
+  it('is null for a function or Float32Array anywhere in the value', () => {
+    expect(cacheKey(() => 1)).toBeNull();
+    expect(cacheKey({ a: 1, b: () => 1 })).toBeNull();
+    expect(cacheKey({ a: { deep: [1, 2, { f() {} }] } })).toBeNull();
+    expect(cacheKey({ cells: new Float32Array(3) })).toBeNull();
+    expect(cacheKey([new Float64Array(1)])).toBeNull();
+    expect(cacheKey({ when: new Date(0) })).toBeNull();
+    expect(cacheKey({ m: new Map() })).toBeNull();
+    const cyclic = {};
+    cyclic.self = cyclic;
+    expect(cacheKey(cyclic)).toBeNull();
+  });
+
+  it('is stable JSON for plain data', () => {
+    expect(cacheKey({ a: 1, b: [true, null, 'x'] })).toBe('{"a":1,"b":[true,null,"x"]}');
+    expect(cacheKey({ b: 2, a: 1 })).toBe(cacheKey({ a: 1, b: 2 }));
+    expect(cacheKey({ a: 1, b: undefined })).toBe(cacheKey({ a: 1 }));
+  });
+
+  it('tells apart values JSON would write the same', () => {
+    const keys = [null, NaN, Infinity, -Infinity, 'NaN'].map((v) => cacheKey({ v }));
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(cacheKey({ v: 1 })).not.toBe(cacheKey({ v: '1' }));
+  });
+
+  it('shared, non-cyclic references are fine', () => {
+    const shared = { x: 1 };
+    expect(cacheKey([shared, shared])).toBe('[{"x":1},{"x":1}]');
+  });
+});
+
+describe('createRecentMemo', () => {
+  it('holds two and evicts the oldest on the third distinct key', () => {
+    const memo = createRecentMemo(2);
+    memo.set('a', 1);
+    memo.set('b', 2);
+    memo.set('c', 3);
+    expect(memo.has('a')).toBe(false);
+    expect(memo.get('b')).toBe(2);
+    expect(memo.get('c')).toBe(3);
+  });
+
+  it('a read counts as use, so a full render after a draft finds its field', () => {
+    const memo = createRecentMemo(2);
+    memo.set('full', 1);
+    memo.set('draft', 2);
+    expect(memo.get('full')).toBe(1); // full again; draft is now the oldest
+    memo.set('another', 3);
+    expect(memo.has('full')).toBe(true);
+    expect(memo.has('draft')).toBe(false);
+  });
+
+  it('returns undefined for a key it does not hold', () => {
+    expect(createRecentMemo(2).get('x')).toBeUndefined();
+  });
+});

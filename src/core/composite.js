@@ -27,6 +27,7 @@ import { heightAt } from './variables';
 import { LINE_STYLES } from './dash';
 import { regionCellSizes, regionFromBbox } from '../dem/tileMath';
 import { blurField } from './smooth';
+import { cacheKey, memoOrCompute } from './renderCache';
 
 /** Options the app supplies in millimetres, with the default each falls back to. */
 const MILLIMETRE_OPTIONS = {
@@ -64,6 +65,54 @@ const DEFAULT_SMOOTHING_MM = 0.5;
 const DEFAULT_PEN = { color: '#161616', width: 0.3 };
 
 /**
+ * The options each algorithm's lines depend on, for its cache key.
+ *
+ * The settings arrive as one bag shared by every algorithm, so keying on the
+ * whole bag would re-run all of them when one slider moved. Each list is what
+ * that algorithm (and the helpers it calls) reads, taken from the code, and
+ * `compositeCache.test.js` sets every *other* algorithm's option to something
+ * else and checks the lines do not move. Leaving a key out that is read gives
+ * stale lines, so when an algorithm learns to read a new option, add it here;
+ * an id missing from the table is keyed on everything. `groundCellSize` is left
+ * out of every list on purpose: it is a function of the field the result is
+ * cached under, not an independent setting.
+ */
+const CONTOUR_KEYS = ['count', 'interval', 'base', 'levels', 'chainTolerance', 'lineSmoothing', 'oceanLevel'];
+const STREAMLINE_KEYS = ['separation', 'testFactor', 'stepSize', 'maxSteps', 'mode', 'minLength', 'minMagnitude', 'maxLines', 'recordSpacing'];
+const LIGHT_KEYS = ['azimuth', 'altitude', 'zFactor', 'toneGamma'];
+export const ALGORITHM_OPTION_KEYS = {
+  ridgeline: ['rowCount', 'heightScale', 'oceanLevel', 'smoothSteps', 'occlude'],
+  contours: CONTOUR_KEYS,
+  'contours-by-level': [...CONTOUR_KEYS, 'indexEvery'],
+  tanaka: [...CONTOUR_KEYS, ...LIGHT_KEYS, 'classes', 'useHillshade', 'tanakaWindow', 'tanakaMinRun'],
+  streamlines: STREAMLINE_KEYS,
+  'streamlines-contour': STREAMLINE_KEYS,
+  hachures: [...STREAMLINE_KEYS, 'minStroke', 'maxStroke', 'gap', 'minSlope', 'maxSlope'],
+  'hachures-lehmann': [...LIGHT_KEYS, 'hachureSpacing', 'bandInterval', 'minSlopeDeg', 'minRing', 'maxLength', 'gapFraction', 'shadowAt'],
+  drainage: ['riverCatchment', 'majorFactor', 'lakes', 'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing'],
+  'hillshade-hatching': [
+    ...LIGHT_KEYS, 'stepSize', 'toneStyle', 'hatchDirection', 'angle', 'spacing', 'maxSpacing',
+    'dotSpacing', 'dotLength', 'toneLevels', 'toneThreshold',
+  ],
+};
+
+/**
+ * The cache key of one algorithm's run, or null when an option it reads is not
+ * plain data (a typed array, a function) and so cannot be compared by value.
+ */
+export function algorithmCacheKey(algorithmId, options) {
+  const keys = ALGORITHM_OPTION_KEYS[algorithmId];
+  const picked = {};
+  if (keys) {
+    for (const key of keys) if (options[key] !== undefined) picked[key] = options[key];
+  } else {
+    for (const key of Object.keys(options)) if (key !== 'groundCellSize') picked[key] = options[key];
+  }
+  const key = cacheKey(picked);
+  return key === null ? null : `terrain:${algorithmId}:${key}`;
+}
+
+/**
  * @param {object}   args
  * @param {object}   args.field          - the height field to draw
  * @param {object}   args.mapper         - page mapper, which also fixes the mm scale
@@ -72,6 +121,9 @@ const DEFAULT_PEN = { color: '#161616', width: 0.3 };
  * @param {object}   [args.pens]         - {terrain, tracks[], algorithmPens{}}
  * @param {Array}    [args.tracks]       - parsed GPX tracks
  * @param {boolean}  [args.drape]        - hang the planar algorithms on the relief
+ * @param {object}   [args.cache]        - a `createRenderCache()`: the cut, the smoothing
+ *   and each algorithm's lines are kept per field, so a change to one setting re-runs
+ *   only what it touches. Without one nothing is kept.
  * @param {Array<{lat, lon}>} [args.points] - places to locate on the finished sheet
  * @param {Function} [args.onPoints]     - given, for each point, {x, y, visible,
  *   elevation} in page millimetres, or null off the field
@@ -92,6 +144,7 @@ export function buildTerrainLayers({
   weightPasses = 3,
   points = [],
   onPoints = null,
+  cache = null,
 }) {
   const ids = algorithmIds && algorithmIds.length ? algorithmIds : ['ridgeline'];
 
@@ -110,7 +163,13 @@ export function buildTerrainLayers({
   //
   // The dimensions are untouched, so the page mapper the caller built from the
   // original field still fits this one exactly.
-  const field = cutSea(suppliedField, algorithmOptions.oceanLevel);
+  //
+  // Kept per field, like everything below: cutting is a pass over every sample,
+  // and its result is the owner the smoothing and the algorithms are kept under.
+  const field = Number.isFinite(algorithmOptions.oceanLevel)
+    ? memoOrCompute(cache, suppliedField, `cutSea:${algorithmOptions.oceanLevel}`, () =>
+        cutSea(suppliedField, algorithmOptions.oceanLevel))
+    : suppliedField;
 
   // Every setting with a size arrives in millimetres and is converted here.
   //
@@ -153,7 +212,22 @@ export function buildTerrainLayers({
   // raw field and smoothed each ridge line along its own row — so a draped
   // contour was computed on one surface and hung on another, and the two
   // disagreed by as much as the blur. See smooth.js for what the filter is for.
-  const surface = blurField(field, mm(algorithmOptions.smoothing, DEFAULT_SMOOTHING_MM));
+  const smoothingSigma = mm(algorithmOptions.smoothing, DEFAULT_SMOOTHING_MM);
+  const surface = smoothingSigma > 0
+    ? memoOrCompute(cache, field, cacheKey(['blur', smoothingSigma]), () => blurField(field, smoothingSigma))
+    : field;
+
+  /**
+   * One algorithm's groups, from the cache when its own settings are unchanged.
+   *
+   * The groups are in field samples, before pens and before millimetres, and are
+   * shared with every later render: nothing below may modify them. `toMm` builds
+   * new arrays, and the drape walk (`projectFieldPolyline`) only reads them and
+   * builds projected points.
+   */
+  const terrainGroups = (algorithmId, options) =>
+    memoOrCompute(cache, surface, algorithmCacheKey(algorithmId, options), () =>
+      renderTerrain(surface, algorithmId, options));
 
   const trackDots = { dotPitch: mm(dotPitch, 0.9), dotLength: mm(dotLength, 0.3) };
 
@@ -245,6 +319,7 @@ export function buildTerrainLayers({
       .filter((layer) => layer.polylines.length > 0);
   }
 
+  // Reads the (possibly cached) lines and returns new arrays: it must stay that way.
   const toMm = (polylines) => polylines.map((line) => mapper.polylineToMm(line));
 
   if (onPoints) onPoints(locate());
@@ -310,7 +385,7 @@ export function buildTerrainLayers({
         continue;
       }
 
-      const groups = renderTerrain(surface, algorithmId, options);
+      const groups = terrainGroups(algorithmId, options);
       layers.push(
         ...layersFromGroups(algorithmId, groups, (group) => toMm(group.polylines))
       );
@@ -338,7 +413,7 @@ export function buildTerrainLayers({
     const groupsById = new Map();
 
     for (const algorithmId of planarIds) {
-      const groups = renderTerrain(surface, algorithmId, optionsFor(algorithmId));
+      const groups = terrainGroups(algorithmId, optionsFor(algorithmId));
       groupsById.set(algorithmId, groups);
       for (const group of groups) {
         drapes.push({
