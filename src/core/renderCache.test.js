@@ -16,6 +16,37 @@ describe('createRenderCache', () => {
     expect(cache.stats()).toEqual({ hits: 1, misses: 2 });
   });
 
+  it('keeps few field-sized entries per owner, and leaves line entries alone', () => {
+    const cache = createRenderCache({ perField: 24, perBulky: 2 });
+    const owner = {};
+    let runs = 0;
+    const lines = (key) => cache.memo(owner, key, () => `${key}${++runs}`);
+    const field = (key) => cache.memo(owner, key, () => `${key}${++runs}`, { bulky: true });
+    for (let i = 0; i < 5; ++i) lines(`line${i}`);
+    field('f1');
+    field('f2');
+    field('f3'); // evicts f1, the oldest
+    const before = runs;
+    for (let i = 0; i < 5; ++i) lines(`line${i}`);
+    field('f2');
+    field('f3');
+    expect(runs).toBe(before); // lines and the two newest fields are held
+    field('f1');
+    expect(runs).toBe(before + 1); // f1 was evicted
+  });
+
+  it('a sweep of field-sized values keeps two alive', () => {
+    const cache = createRenderCache();
+    const owner = {};
+    let runs = 0;
+    for (let v = 0; v < 20; ++v) cache.memo(owner, `raster${v}`, () => ++runs, { bulky: true });
+    const before = runs;
+    cache.memo(owner, 'raster0', () => ++runs, { bulky: true });
+    expect(runs).toBe(before + 1);
+    cache.memo(owner, 'raster19', () => ++runs, { bulky: true });
+    expect(runs).toBe(before + 1);
+  });
+
   it('separate owners do not share', () => {
     const cache = createRenderCache();
     let runs = 0;

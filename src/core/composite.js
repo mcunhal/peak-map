@@ -29,6 +29,9 @@ import { regionCellSizes, regionFromBbox } from '../dem/tileMath';
 import { blurField } from './smooth';
 import { cacheKey, memoOrCompute } from './renderCache';
 
+// Field-sized results (cuts, blurs) are kept few per owner; algorithm lines are not.
+const BULKY = { bulky: true };
+
 /** Options the app supplies in millimetres, with the default each falls back to. */
 const MILLIMETRE_OPTIONS = {
   heightScale: 26,
@@ -168,7 +171,7 @@ export function buildTerrainLayers({
   // and its result is the owner the smoothing and the algorithms are kept under.
   const field = Number.isFinite(algorithmOptions.oceanLevel)
     ? memoOrCompute(cache, suppliedField, `cutSea:${algorithmOptions.oceanLevel}`, () =>
-        cutSea(suppliedField, algorithmOptions.oceanLevel))
+        cutSea(suppliedField, algorithmOptions.oceanLevel), BULKY)
     : suppliedField;
 
   // Every setting with a size arrives in millimetres and is converted here.
@@ -214,7 +217,7 @@ export function buildTerrainLayers({
   // disagreed by as much as the blur. See smooth.js for what the filter is for.
   const smoothingSigma = mm(algorithmOptions.smoothing, DEFAULT_SMOOTHING_MM);
   const surface = smoothingSigma > 0
-    ? memoOrCompute(cache, field, cacheKey(['blur', smoothingSigma]), () => blurField(field, smoothingSigma))
+    ? memoOrCompute(cache, field, cacheKey(['blur', smoothingSigma]), () => blurField(field, smoothingSigma), BULKY)
     : field;
 
   /**

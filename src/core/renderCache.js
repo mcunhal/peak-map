@@ -84,8 +84,11 @@ export function cacheKey(value) {
 /**
  * @param {object} [options]
  * @param {number} [options.perField] - results kept per owner, least recently used out first
+ * @param {number} [options.perBulky] - the same, for entries marked `bulky`: whole
+ *   fields and raster buffers, megabytes each, which a slider sweep would
+ *   otherwise pile up by the dozen. Counted apart from the others.
  */
-export function createRenderCache({ perField = 24 } = {}) {
+export function createRenderCache({ perField = 24, perBulky = 2 } = {}) {
   const owners = new WeakMap();
   let hits = 0;
   let misses = 0;
@@ -97,16 +100,18 @@ export function createRenderCache({ perField = 24 } = {}) {
      * A null key, or an owner that is not an object, always computes and stores
      * nothing: see `cacheKey`.
      */
-    memo(owner, key, compute) {
+    memo(owner, key, compute, { bulky = false } = {}) {
       if (key === null || key === undefined || owner === null || typeof owner !== 'object') {
         misses += 1;
         return compute();
       }
-      let entries = owners.get(owner);
-      if (!entries) {
-        entries = new Map();
-        owners.set(owner, entries);
+      let held = owners.get(owner);
+      if (!held) {
+        held = { lines: new Map(), bulky: new Map() };
+        owners.set(owner, held);
       }
+      const entries = bulky ? held.bulky : held.lines;
+      const cap = bulky ? perBulky : perField;
       if (entries.has(key)) {
         hits += 1;
         const value = entries.get(key);
@@ -118,7 +123,7 @@ export function createRenderCache({ perField = 24 } = {}) {
       misses += 1;
       const value = compute();
       entries.set(key, value);
-      while (entries.size > perField) entries.delete(entries.keys().next().value);
+      while (entries.size > cap) entries.delete(entries.keys().next().value);
       return value;
     },
 
@@ -154,6 +159,6 @@ export function createRecentMemo(size = 2) {
 }
 
 /** `cache.memo` when there is a cache, a plain call when there is not. */
-export function memoOrCompute(cache, owner, key, compute) {
-  return cache ? cache.memo(owner, key, compute) : compute();
+export function memoOrCompute(cache, owner, key, compute, options) {
+  return cache ? cache.memo(owner, key, compute, options) : compute();
 }

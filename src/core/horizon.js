@@ -44,6 +44,9 @@ import { heightAt } from './variables';
 import { buildLayers } from './layers';
 import { LINE_STYLES } from './dash';
 
+// Field-sized results (cuts, smoothed fields, raster buffers) are kept few per owner.
+const BULKY = { bulky: true };
+
 const EARTH_RADIUS = 6371000;
 // The paper spacing, in millimetres, that Distant detail 0.5 lets terrain lines
 // close up to. Twice that at 0, none at 1.
@@ -705,11 +708,11 @@ export function buildHorizonLayers({
   const regionKey = cacheKey([region.camera, region.slopeMax, region.halfTan]);
   const cut = Number.isFinite(algorithmOptions.oceanLevel)
     ? memoOrCompute(cache, suppliedField, `cutSea:${algorithmOptions.oceanLevel}`, () =>
-        cutSea(suppliedField, algorithmOptions.oceanLevel))
+        cutSea(suppliedField, algorithmOptions.oceanLevel), BULKY)
     : suppliedField;
   const field = view.smoothing > 0 && regionKey !== null
     ? memoOrCompute(cache, cut, cacheKey(['smoothByDistance', regionKey, view.smoothing]), () =>
-        smoothByDistance(cut, region, view.smoothing))
+        smoothByDistance(cut, region, view.smoothing), BULKY)
     : smoothByDistance(cut, region, view.smoothing);
   const W = field.width;
   const H = field.height;
@@ -719,7 +722,7 @@ export function buildHorizonLayers({
   const { skyline: _skyline, depthBands: _depthBands, distantDetail: _distantDetail, ...rasterView } = view;
   const rasterOptions = { ...rasterView, drawable };
   const rasterKey = regionKey === null ? null : cacheKey(['rasteriseHorizon', regionKey, rasterOptions]);
-  const buffers = memoOrCompute(cache, field, rasterKey, () => rasteriseHorizon(field, region, { ...view, drawable }));
+  const buffers = memoOrCompute(cache, field, rasterKey, () => rasteriseHorizon(field, region, { ...view, drawable }), BULKY);
   const { width: bw, height: bh, pxPerMm } = buffers;
   // Distances from the pivot (see horizonRegion.js): the buffers' D, and what
   // the ridge lines and depth bands are spaced in.
