@@ -34,14 +34,15 @@ async function benchInteractive() {
 
   // Waits for at least one landing after `changedAt`, then for the log to be
   // quiet for 800 ms, so a slow render cannot pass as settled.
-  async function settle(changedAt = performance.now(), timeoutMs = 60000) {
+  async function settle(changedAt = performance.now(), timeoutMs = 60000, wantFull = false) {
     const t0 = performance.now();
     let last = null;
     let quietSince = performance.now();
     while (performance.now() - t0 < timeoutMs) {
       const n = newest();
+      const tail = s.renderLog[s.renderLog.length - 1];
       if (n !== last) { last = n; quietSince = performance.now(); }
-      if (n > changedAt && performance.now() - quietSince >= 800) return true;
+      if (n > changedAt && (!wantFull || (tail && !tail.draft)) && performance.now() - quietSince >= 800) return true;
       await sleep(20);
     }
     timeouts++;
@@ -66,8 +67,10 @@ async function benchInteractive() {
       await sleep(50);
     }
     const dragEnd = performance.now();
+    const releasedAt = performance.now();
     window.dispatchEvent(new PointerEvent('pointerup'));
-    await settle(start);
+    // Wait for the post-release full render, not just any draft still landing.
+    await settle(releasedAt, 60000, true);
     const entries = s.renderLog.filter((e) => e.finishedAt > before && e.finishedAt >= start);
     const stamps = entries.map((e) => e.finishedAt);
     const during = entries.filter((e) => e.finishedAt <= dragEnd);
