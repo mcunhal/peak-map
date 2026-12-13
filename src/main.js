@@ -631,7 +631,7 @@ function buildRequest(corners, overplot, draft = false) {
 
   return {
     // Whether this render is a reduced-detail draft; the worker passes it back.
-    draft: detail !== Number(appState.detail),
+    draft: draft && detail !== Number(appState.detail),
     view: isHorizon() ? 'horizon' : 'map',
     camera: cameraSettings(),
     regionCorners: corners,
