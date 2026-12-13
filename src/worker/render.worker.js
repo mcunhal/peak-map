@@ -29,6 +29,7 @@ import { buildHorizonLayers, HORIZON_DEFAULTS } from '../core/horizon';
 import { addTextToLayers, FONT_ACKNOWLEDGEMENT } from '../core/text';
 import { orderForPlotting, planFor, describePlot } from '../core/penPlan';
 import { applyPens } from '../core/pens';
+import { assertExportable } from '../renderPolicy';
 import { createRenderCache, createRecentMemo } from '../core/renderCache';
 
 let currentJob = 0;
@@ -85,6 +86,7 @@ function keepForExport(parts) {
  */
 function runExport(optimizeSettings = {}, style = null) {
   if (!lastExport) throw new Error('Nothing has been rendered yet.');
+  assertExportable(lastExport);
   const { page, title, attribution, machine } = lastExport;
   // The page sends the pens and paper as they are now, which may differ from the
   // render's: a pen changed afterwards restyles the page without rendering.
@@ -413,9 +415,10 @@ async function render(request, progress, stillCurrent) {
   const title = request.title || 'peak map';
   const attribution = attributionFor(usingLidar, [...(request.text || []), ...labels(markers)]);
   const raw = describePlot(layers, machine, optimizeSettings, title);
-  keepForExport({ layers, page, title, background, attribution, machine });
+  keepForExport({ layers, page, title, background, attribution, machine, draft: !!request.draft });
 
   return {
+    draft: !!request.draft,
     page,
     layers,
     // Whether each symbol was drawn, hidden by the ground, or off the sheet.
@@ -602,9 +605,10 @@ async function renderHorizon(request, progress, stillCurrent) {
   const title = request.title || 'peak map';
   const attribution = attributionFor(usingLidar, [...(request.text || []), ...labels(markers)]);
   const raw = describePlot(layers, machine, optimizeSettings, title);
-  keepForExport({ layers, page, title, background, attribution, machine });
+  keepForExport({ layers, page, title, background, attribution, machine, draft: !!request.draft });
 
   return {
+    draft: !!request.draft,
     page,
     layers,
     markers: marked.report,

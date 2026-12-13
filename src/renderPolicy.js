@@ -32,3 +32,19 @@ export function draftDetail(detail) {
 export function shouldAbandon(elapsedMs, recentMs) {
   return elapsedMs > Math.max(ABANDON_FLOOR_MS, ABANDON_FACTOR * median(recentMs));
 }
+
+/**
+ * Must a full render happen before an export? Yes while a debounced render is
+ * still waiting on its timer (the service is idle then, so the export would go
+ * straight to the worker's last result) or while the preview is a draft.
+ */
+export function needsFullRenderBeforeExport({ timerPending, previewDraft }) {
+  return !!(timerPending || previewDraft);
+}
+
+/** The last guard: a draft render is never written out as the plot. */
+export function assertExportable(render) {
+  if (render && render.draft) {
+    throw new Error('The last render was a draft; render in full before exporting.');
+  }
+}

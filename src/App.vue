@@ -779,6 +779,7 @@ import { loadProfiles, storeProfiles, captureProfile, applyProfile, currentPenWi
 import { PRESETS, getPreset, applyPreset } from './presets';
 import { viewLightAzimuth, drapeAfterSelection } from './lighting';
 import { GEOMETRY_INPUTS, DEEP_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS } from './renderInputs';
+import { needsFullRenderBeforeExport } from './renderPolicy';
 
 // Altitude is set on a log slider, 100 m to 100 km: the difference between
 // 200 and 400 m matters as much as between 20 and 40 km.
@@ -1059,6 +1060,7 @@ export default {
     /** Coalesce a burst of slider movements into one render. */
     scheduleRender() {
       clearTimeout(this.renderTimer);
+      this.renderTimer = null;
       if (appState.dragging) {
         // A slider is held: ask for a draft now. The render service finishes the
         // running job and keeps only the newest request, so this is paced by it.
@@ -1066,7 +1068,10 @@ export default {
         appState.updateMap({ draft: true });
         return;
       }
-      this.renderTimer = setTimeout(() => this.updateMap(), 250);
+      this.renderTimer = setTimeout(() => {
+        this.renderTimer = null;
+        this.updateMap();
+      }, 250);
     },
 
     onRangePointerDown(event) {
@@ -1133,6 +1138,13 @@ export default {
     async doExportToSVG() {
       this.exporting = true;
       try {
+        // A debounced render not yet sent, or a draft on screen: render in full
+        // first. The service then holds the export until that render has landed.
+        if (needsFullRenderBeforeExport({ timerPending: !!this.renderTimer, previewDraft: appState.previewDraft })) {
+          clearTimeout(this.renderTimer);
+          this.renderTimer = null;
+          appState.updateMap();
+        }
         const svg = await appState.exportToSVG();
         if (!svg) {
           this.error = 'Nothing has been rendered yet.';

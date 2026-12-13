@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shouldAbandon, draftDetail } from './renderPolicy';
+import { shouldAbandon, draftDetail, needsFullRenderBeforeExport, assertExportable } from './renderPolicy';
 
 describe('draftDetail', () => {
   it('is a quarter of the detail, never under 150', () => {
@@ -20,5 +20,27 @@ describe('shouldAbandon', () => {
   });
   it('abandons past the floor when there is no history', () => {
     expect(shouldAbandon(2001, [])).toBe(true);
+  });
+});
+
+describe('needsFullRenderBeforeExport', () => {
+  it('is needed while a debounced render is pending', () => {
+    expect(needsFullRenderBeforeExport({ timerPending: true, previewDraft: false })).toBe(true);
+  });
+  it('is needed while the preview is a draft', () => {
+    expect(needsFullRenderBeforeExport({ timerPending: false, previewDraft: true })).toBe(true);
+  });
+  it('is not needed when nothing is pending and the preview is full', () => {
+    expect(needsFullRenderBeforeExport({ timerPending: false, previewDraft: false })).toBe(false);
+  });
+});
+
+describe('assertExportable', () => {
+  it('refuses a draft', () => {
+    expect(() => assertExportable({ draft: true })).toThrow(/draft/i);
+  });
+  it('accepts a full render and a missing flag', () => {
+    expect(() => assertExportable({ draft: false })).not.toThrow();
+    expect(() => assertExportable({})).not.toThrow();
   });
 });
