@@ -155,7 +155,6 @@
             </select>
           </div>
         </div>
-        <lidar-panel></lidar-panel>
 
         <div class='row'>
           <div class='col'>Detail<param-info k='detail'></param-info></div>
@@ -761,7 +760,6 @@ import Loading from './components/Loading.vue';
 import FindBounds from './components/FindBounds.vue';
 import EditableLabel from './components/EditableLabel.vue';
 import About from './components/About.vue';
-import LidarPanel from './components/LidarPanel.vue';
 import ParamInfo from './components/ParamInfo.vue';
 import { PARAM_INFO } from './paramInfo';
 import { SYMBOLS } from './core/symbols';
@@ -789,7 +787,6 @@ let nextMarkerId = 1;
 /** Settings that change the drawing, and so should trigger a re-render. */
 const RENDER_INPUTS = [
   'algorithmPens', 'demSource', 'detail', 'drape',
-  'lidarEnabled', 'lidarLoaded',
   'lineDensity', 'ridgeSpacing', 'heightScale', 'oceanLevel', 'occlude',
   'separation', 'contourInterval', 'contourCount', 'sunAzimuth', 'sunFollowsView', 'tanakaClasses',
   'hatchAngle', 'hatchSpacing', 'hatchLevels',
@@ -827,7 +824,7 @@ export default {
   data() {
     return appState;
   },
-  components: { Loading, About, EditableLabel, FindBounds, LidarPanel, ParamInfo },
+  components: { Loading, About, EditableLabel, FindBounds, ParamInfo },
 
   mounted() {
     this.onResize = () => { appState.windowWidth = window.innerWidth; appState.sizeDirty = true; if (appState.settingsDocked) appState.updateSizes(); };

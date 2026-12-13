@@ -89,7 +89,7 @@ export const PARAM_INFO = {
     label: 'Elevation data',
     units: 'source',
     what:
-      'Where the heights come from. Terrarium is the AWS terrain tiles: worldwide, no key, between about 2 m (UK, parts of Europe) and 30 m (most of the world) per sample at the finest zoom. Portugal LiDAR, below, replaces it entirely when loaded.',
+      'Where the heights come from. Terrarium is the AWS terrain tiles: worldwide, no key, between about 2 m (UK, parts of Europe) and 30 m (most of the world) per sample at the finest zoom.',
     related: ['detail'],
   },
   detail: {

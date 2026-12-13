@@ -129,9 +129,9 @@ describe('attribution', () => {
   });
 
   it('travels with the drawing, as a comment and as dc:rights', () => {
-    const svg = writeSvg({ page, layers: [], attribution: 'Dados LiDAR: DGT, CC-BY-4.0' });
-    expect(svg).toContain('<!-- Dados LiDAR: DGT, CC-BY-4.0 -->');
-    expect(svg).toContain('<dc:rights>Dados LiDAR: DGT, CC-BY-4.0</dc:rights>');
+    const svg = writeSvg({ page, layers: [], attribution: 'Data: Example Agency, CC-BY-4.0' });
+    expect(svg).toContain('<!-- Data: Example Agency, CC-BY-4.0 -->');
+    expect(svg).toContain('<dc:rights>Data: Example Agency, CC-BY-4.0</dc:rights>');
   });
 
   it('cannot be made to break the comment it sits in', () => {

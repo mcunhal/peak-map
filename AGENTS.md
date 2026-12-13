@@ -92,13 +92,13 @@ drawable.width`); and a high camera is near-orthographic. Fading the lift by
 | `src/core/` | Pure pipeline. Height fields, page, occlusion, layers, optimizer, SVG writer, compass. `dash.js` holds the line-style presets and draws them as geometry. `composite.js` chooses and combines the algorithms, flat or draped. `clip.js` cuts polylines against the page edge and against keep-out shapes. |
 | `src/core/algorithms/` | The ten terrain-to-line algorithms, behind one registry interface. `drainage.js` holds pit filling and rivers and lakes, `lehmann.js` the banded hachures. `tone.js` holds tone hatching (Jobard–Lefer, variable density), ruled hatching and stipple, for the shading algorithm. |
 | `src/core/horizon.js` | The horizon view: screen-buffer renderer and its layers. `smooth.js` holds the nodata-aware Gaussian and Chaikin smoothing. |
-| `src/dem/` | Tile math, elevation source registry, height-field construction. Plus the Portugal LiDAR path: `ptLidarGrid` (grid formula + TM06), `ptLidarCatalog` (public STAC search), `ptLidarRaster` / `rasterMosaic` (GeoTIFF to height field), `lidarCache` (bucket + dropped files), `resolution` (pen-vs-data). |
+| `src/dem/` | Tile math, elevation source registry, height-field construction. |
 | `src/gpx/` | GPX parsing, and `trackFiles.js`: routes grouped by source file, with per-section style overrides. |
 | `src/worker/` | The render worker: tiles in, SVG out. It owns no drawing logic. |
 | `src/main.js` | Map wiring, request building, preview. |
 | `src/App.vue` | The whole UI. Vue 2 SFC, one file. |
-| `src/components/` | `LidarPanel.vue` and the smaller UI pieces. |
-| `scripts/` | Guarded probes and benches, a Node PNG decoder, and the LiDAR fetcher (`fetchLidar.mjs` + `dgtAuth.mjs` + `lidarRegions.mjs`). |
+| `src/components/` | The smaller UI pieces. |
+| `scripts/` | Guarded probes and benches, and a Node PNG decoder. |
 
 ## Invariants
 
@@ -288,9 +288,7 @@ rather than the field, and both are silent when wrong:
 Everything asks `sheetRows(field)`, which falls back to `field.height`, so a
 field with no over-plot behaves exactly as it always did. The fraction is zero
 unless something actually lifts: a plan-view contour map would only sample ground
-it then throws away. **Note the over-plot band may fall outside the fetched LiDAR
-tiles**, since `LidarPanel` picks them from `appState.bounds` rather than the
-sheet; `rasterMosaic` tolerates the gap, so the bottom band simply will not fill.
+it then throws away.
 
 **The sheet is a projective region, not a bounding box.** `createRegion` in
 `src/dem/tileMath.js` maps the unit square onto four corners. A box cannot express
@@ -540,18 +538,6 @@ npm run dev
 npm run deploy    # builds and pushes to Cloudflare
 ```
 
-Portugal LiDAR, which needs a free DGT account in `.env` (see `.env.example`):
-
-```bash
-npm run lidar:list                                   # tile counts and storage budget
-node scripts/fetchLidar.mjs --region "Sintra" --dry-run
-node scripts/fetchLidar.mjs --region "Sintra" --out /path/to/cache
-node scripts/fetchLidar.mjs --bbox -9.5,38.75,-9.32,38.85 --resolution 2m
-```
-
-Nothing in `src/` ever reads those credentials, and nothing may: the site is
-public, so a credential in the bundle is a credential given to every visitor.
-
 **Use `./node_modules/.bin/vitest`, not `npx vitest`.** `npx` resolves to a
 different cached major version that swallows `console.log`, which will make you
 think a probe produced no output.
@@ -761,160 +747,17 @@ informative way.
   0.5m and 2m DTM under CC BY 4.0 via DGT. That is 15 to 60 times finer, and it is
   the only thing that changes what a pen can draw at small scales.
 
-- **Portuguese LiDAR is built and in use.** It is the one thing that changes what
-  a pen can draw at small scales, and it took a while to find the right route, so
-  the dead ends are recorded below to stop anyone walking back down them.
+- **Portugal LiDAR: built, then removed (2026-12-13).** DGT's 50cm and 2m
+  terrain models were wired in end to end, but the panel could not be used from
+  the page (it read the place-search result as the sheet, and DGT's catalogue
+  search refuses cross-origin calls), tiles had nowhere sanctioned to be hosted,
+  and the gain only reaches paper on sheets under about 3km across. The code is
+  in the tag `lidar-last`. Everything learned — the DGT STAC route, the tile-grid
+  formula, the licence trap, the CORS and Keycloak dead ends, the R2 and tunnel
+  hosting analysis, the fixes a revival needs first, and how to restore it — is
+  in `docs/archive/portugal-lidar.md`. Read that before rebuilding any of it.
+  The review is `docs/review/2026-12-13-portugal-lidar-review.md`.
 
-  **The route that works.** DGT publishes rasters through a STAC catalogue at
-  `https://cdd.dgterritorio.gov.pt/dgt-be/v1`, which is public and needs no
-  account to read:
-
-      MDT-50cm, MDT-2m    terrain, bare earth
-      MDS-50cm, MDS-2m    surface, including trees and buildings
-      LAZ                 the point cloud
-      ORTOS-1995..2025    orthophotos
-      ACORES-*            the Azores
-
-  `POST /search` with a bbox and a collection returns STAC items whose ids embed
-  the tile name (`MDT-50cm-197501-07-2025`). Each carries one asset: a Float32
-  GeoTIFF in EPSG:3763, one square kilometre, nodata -999. 50cm tiles are
-  2000x2000 and 21.35MB; 2m tiles are 500x500 and about 1.33MB.
-
-  **The tile index is a formula**, in `ptLidarGrid.js`. Tile names look opaque and
-  are not: they encode the tile's position on a one-kilometre grid in EPSG:3763.
-
-      col = floor(x / 1000)
-      row = floor(y / 1000)
-      name = (col + 200) * 1000 + (row + 301)
-
-  Checked against all 91196 tiles in DGT's published index
-  (`LiDAR2024_2025_Secciona.gpkg`, plain SQLite) with no mismatches, every tile
-  exactly 1000m square. That module also carries the ETRS89 / Portugal TM06
-  projection both ways with no dependency: Torre at 40.3217N 7.6136W projects to
-  (44154, 72684), naming tile LO-244373, which the service confirms belongs to
-  Covilha, Manteigas and Seia — the three municipalities meeting at the summit.
-  A real file closed the loop: `MDT-50cm-238372-04-2024_v01.tif` is 2000x2000 at
-  exactly 0.500m, extent x 38000..39000 y 71000..72000, precisely what
-  `tileBounds` predicts from the name.
-
-  **The minting endpoint is `/dgt-be/v1/download/<sha256>`, and the public search
-  hands it to you.** Each asset `href` is that URL, not a bucket path, and no
-  account is needed to read it — which is why adding to the cart works logged
-  out. Logged out, a GET answers `302 -> /auth/login`; logged in, the same GET
-  answers `302 -> <presigned URL>`. *The redirect is the mint.* A HAR of a real
-  download appears to contain no minting call because DevTools does not log the
-  `<a download>` navigation, only the presigned request it redirects to. That
-  absence is misleading and cost an afternoon.
-
-  Presigned URLs last an hour (`X-Amz-Expires: 3600`), sign only `host`, and
-  carry no `X-Amz-Security-Token` — so a static MinIO key signs them
-  server-side, not temporary credentials held by the browser. Nothing signs
-  anything client-side: all nine scripts in that HAR were checked and none
-  contains `aws4_request`, `hmac`, or a key.
-
-  **Why a page cannot do this, and a script can.** CORS is a rule browsers impose
-  on themselves; the server blocks nothing. `/dgt-be/v1` sends no
-  `Access-Control-Allow-Origin` for any origin, so a page cannot call it — its
-  preflight answers 204 with allow-credentials and allow-methods but no
-  allow-origin, which a browser rejects. `curl`, the QGIS plugin and
-  `scripts/fetchLidar.mjs` send no `Origin` and never ask. The object store
-  itself does reflect any origin, so a presigned URL *is* fetchable from a page;
-  only obtaining one is closed.
-
-  **Per-visitor login does not work, and it was worth checking.** Each person
-  using their own account would leak nothing and is how any OAuth app behaves.
-  Keycloak refuses it: the client is `aai-oidc-dgt` and its only registered
-  redirect is `https://cdd.dgterritorio.gov.pt/auth/callback`. An authorization
-  request naming any other origin answers 400. A direct grant answers
-  `unauthorized_client`, which is about the client rather than the credentials.
-  Only DGT can change this. The QGIS plugin sidesteps it by using DGT's own
-  callback and following the redirect itself — legal for a script, impossible for
-  a page, which would need to land somewhere it controls.
-
-  **Licence trap: STAC says `proprietary`, and it is wrong.** All five LiDAR
-  collections report `license: "proprietary"` and `summaries.access: ["private"]`.
-  That is STAC 1.0's placeholder for "not an SPDX id", left unfilled, and
-  `access` describes the download gate rather than the terms. Every collection's
-  `metadataLink` points at one INSPIRE record
-  (`077a8c94-8b46-4a8a-8796-0d7fc4662f0c`), which states *Acesso publico sem
-  restricoes* and CC-BY-4.0. **The INSPIRE record governs.** Redistribution is
-  permitted with attribution, which is what makes mirroring tiles legal at all.
-  Keep `ATTRIBUTION` from `ptLidarCatalog.js` with anything served from a cache.
-  Do not trust the STAC field; this repo talked itself out of the correct licence
-  once already on the strength of it.
-
-  **The point cloud is the wrong route**, though it works. `portugal3d.dgterritorio.gov.pt`
-  is CORS-open, accepts `Range`, and exposes `/info/{id}`, `/laz/meta/{file}`,
-  `/laz/{file}`, `/search/position/{lat},{lon}` and `/search/place/{name}`.
-  `/continente/LO-235379` gives `LO-235379-04-2024_v01.laz`, 323MB for one tile.
-  Against that, the raster for the same ground is twenty times smaller and
-  already gridded, so laz-perf, octree traversal and ground classification all
-  fall away. The other DGT channels are dead ends outright: WCS is switched off,
-  the WMS serves a coloured picture, and the INSPIRE ATOM download is 50m
-  hypsometry, coarser than Terrarium.
-
-### Portugal LiDAR: what is built
-
-- `ptLidarCatalog.js` names the tiles a sheet needs from the public search and
-  chooses the collection: 50cm only below about 600m across, 2m up to 2.3km,
-  nothing finer above that, because past three samples per millimetre the pen is
-  the limit. A 2m tile is sixteen times smaller, so this choice is most of the
-  storage budget.
-- `rasterMosaic.js` samples a set of projected rasters as one surface, tolerating
-  gaps, since a sheet routinely spans tiles that were never flown.
-  `ptLidarRaster.js` reads a GeoTIFF and samples it onto a sheet through the same
-  region the tiled path uses, so rotation and tilt carry over untouched, and
-  reports what fraction of the sheet the tiles actually cover.
-- `lidarCache.js` fetches tiles from a configured base URL and matches dropped
-  files to the sheet, tolerating the `_v01` suffix filenames carry and ids do
-  not. **Cache keys are the full item id, never the grid number**: tiles get
-  reflown, and `236380` alone would silently serve superseded data.
-- **The cache needs no S3 API.** The client does `GET <base>/<item-id>.tif`,
-  anonymous, with CORS. No listing, no auth, no signing, no multipart. MinIO,
-  Garage and SeaweedFS are all machinery for an interface this never calls; a
-  static file server is the whole requirement. The base is a runtime setting
-  (`appState.lidarCacheUrl`, remembered in `localStorage`), with
-  `VITE_LIDAR_CACHE_URL` only supplying its default, so one deployed page can be
-  pointed at a bucket or at a machine on the LAN without a rebuild.
-- `LidarPanel.vue` lists the tiles a sheet needs, links each to DGT for the user
-  to fetch signed in, and takes dropped files.
-- `scripts/fetchLidar.mjs` fills a local cache, with `scripts/dgtAuth.mjs` doing
-  the Keycloak flow. `npm run lidar:list` prints the budget. Credentials come
-  from `.env`, gitignored, and never from anything bundled.
-- The worker takes `lidarTiles` and decodes with a dynamic `import('geotiff')`.
-  That is why `vite.config.js` sets `worker.format = 'es'`: the default IIFE
-  cannot code-split, and the 221KB of decoder should not load for everyone.
-
-  Politeness, measured from the QGIS plugin rather than guessed: 0.2s between
-  downloads, session revalidation every 10 files, 5s between *retries*. An
-  earlier note in this file said 5s between downloads; that was wrong.
-
-### Portugal LiDAR: next
-
-- **Draw trees and buildings alongside the terrain.** `nDSM = MDS - MDT` gives
-  height above ground; the two products share a grid, a tiling and a projection,
-  so it is a per-pixel subtraction with no resampling. Threshold around 2m, run
-  the existing marching squares on the mask, and emit building footprints and
-  canopy outlines into their own SVG layer with their own pen, exactly as the GPX
-  layer works. Buildings and vegetation separate on local planarity: roofs are
-  flat, canopy is rough. Costs double the tiles for that ground.
-- **Mirroring to R2 is designed but deliberately not switched on.** Egress is
-  free and storage is $0.015/GB-month past 10GB (10GB-month free), so all 61GB
-  of the local mirror would be $0.77 a month. Reads are Class B with 10 million
-  free per month, and a sheet pulls tens of tiles, so they never bill. Fill it
-  lazily from real use rather than bulk-scraping the country: the licence permits
-  the latter, courtesy does not.
-
-- **Serving the tiles from home through a Cloudflare Tunnel is against the CDN
-  terms.** The content restriction moved out of the Self-Serve Subscription
-  Agreement into the Application Services service-specific terms, and it lets
-  Cloudflare limit the CDN where it is used "to serve video or a disproportionate
-  percentage of pictures, audio files, or other large files" — on Free, Pro and
-  Business alike. The stated exception is content served through the Developer
-  Platform, Images or Stream, which is what makes **R2 the sanctioned route** for
-  exactly this. There is no way around it with a tunnel: `cloudflared` always
-  egresses through Cloudflare's edge, so a tunnelled hostname is proxied by
-  definition — there is no grey-cloud tunnel. Serving from a LAN-only hostname
-  that Cloudflare never fronts is fine, because the CDN is not in the path.
+### Next
 
 - 2-opt path refinement. The sort interface is open for it.

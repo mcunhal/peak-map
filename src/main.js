@@ -519,7 +519,7 @@ function currentSheet() {
  * Everything needed to reproduce a drawing somewhere else: the settings, the
  * exact request the worker was given, the view, and what came back. For pasting
  * into a bug report, so it is plain JSON and leaves out the bulk (track points,
- * LiDAR bytes, polylines) in favour of counts.
+ * polylines) in favour of counts.
  */
 function debugInfo() {
   const short = (key, value) => {
@@ -540,7 +540,6 @@ function debugInfo() {
   const request = lastRequest ? { ...lastRequest } : null;
   if (request) {
     request.tracks = (request.tracks || []).map((t) => ({ name: t.name, points: (t.points || []).length, lineStyle: t.lineStyle }));
-    if (Array.isArray(request.lidarTiles)) request.lidarTiles = `${request.lidarTiles.length} tiles`;
   }
 
   const result = lastResult
@@ -550,7 +549,6 @@ function debugInfo() {
         missingTiles: lastResult.missingTiles,
         fieldSize: lastResult.fieldSize,
         elevation: lastResult.elevation,
-        lidarCoverage: lastResult.lidarCoverage,
         optimized: lastResult.optimized,
         metrics: appState.metrics,
         layers: (lastResult.layers || []).map((l) => ({
@@ -633,11 +631,6 @@ function buildRequest(corners, overplot) {
     // How much of that region is below the sheet, and gets cut off at the edge.
     overplot,
     sourceId: appState.demSource,
-    // Only the tiles whose bytes are actually in hand; the worker treats an
-    // empty list as "use the ordinary tiled source".
-    lidarTiles: appState.lidarEnabled
-      ? appState.lidarLoaded.filter((t) => t.bytes).map((t) => ({ cacheKey: t.cacheKey, bytes: t.bytes }))
-      : [],
     detail: Number(appState.detail),
     algorithms: appState.selectedAlgorithms,
     drape: appState.drape,
@@ -860,7 +853,6 @@ function updateMap() {
         field: result.fieldSize.join(' x '),
         minElevation: Math.round(result.elevation.min),
         maxElevation: Math.round(result.elevation.max),
-        lidarCoverage: result.lidarCoverage,
       };
       canvas.style.opacity = 1;
       lastTarget = target;
