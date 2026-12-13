@@ -62,4 +62,6 @@ export const NOT_INPUTS = [
   'optimizeDedup', 'dedupTolerance', 'optimizeSimplify', 'simplifyTolerance',
   'optimizeSort', 'optimizeReloop',
   'drawSpeed', 'travelSpeed', 'penLiftTime',
+  // Drag state: it picks the detail of a render, it is not a reason to start one.
+  'dragging', 'previewDraft',
 ];

@@ -18,6 +18,14 @@ function median(values) {
 }
 
 /**
+ * The detail to render at while a slider is held: a quarter of the chosen one,
+ * never below 150, so a drag shows the shape of the change quickly.
+ */
+export function draftDetail(detail) {
+  return Math.max(150, Math.round(detail / 4));
+}
+
+/**
  * @param {number} elapsedMs - how long the running render has been going
  * @param {number[]} recentMs - durations of recently finished renders
  */

@@ -242,6 +242,11 @@ const appState = {
   // Newest last, capped at 200: { requestedAt, finishedAt, draft, kind }, times
   // from performance.now(). kind is 'render' | 'restyle'.
   renderLog: [],
+  // A range slider is held: renders are drafts until it is let go. Neither this
+  // nor previewDraft is a render input.
+  dragging: false,
+  // The preview on show came from a draft render.
+  previewDraft: false,
   showLess: false,
   showThemeDetails: false,
   selectedTheme: 'white',

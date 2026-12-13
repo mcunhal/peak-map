@@ -21,6 +21,7 @@ import { sheetFootprint, cameraForTarget, autoAltitude, liftWeight, MAX_PITCH } 
 import { parseCoordinates } from './core/coordinates';
 import { writeSvg } from './core/svgWriter';
 import { styleOf, presentResult } from './restyle';
+import { draftDetail } from './renderPolicy';
 
 
 window.addEventListener('error', logError);
@@ -622,11 +623,19 @@ function ridgeRowCount() {
   return Math.max(2, Math.min(MAX_RIDGE_LINES, Math.floor(drawable.height / spacing) + 1));
 }
 
-function buildRequest(corners, overplot) {
+function buildRequest(corners, overplot, draft = false) {
   // Files carry the styling; the worker takes a flat list and a pen per entry.
   const { tracks: trackList, pens: trackPens } = flattenForRequest(appState.trackFiles);
 
   const minStroke = Number(appState.minStrokeLength) || 0;
+
+  const lidarTiles = appState.lidarEnabled
+    ? appState.lidarLoaded.filter((t) => t.bytes).map((t) => ({ cacheKey: t.cacheKey, bytes: t.bytes }))
+    : [];
+  // LiDAR is frozen: its tiles are the ground at full resolution, so never draft.
+  const detail = draft && !lidarTiles.length
+    ? draftDetail(Number(appState.detail))
+    : Number(appState.detail);
 
   return {
     view: isHorizon() ? 'horizon' : 'map',
@@ -637,10 +646,8 @@ function buildRequest(corners, overplot) {
     sourceId: appState.demSource,
     // Only the tiles whose bytes are actually in hand; the worker treats an
     // empty list as "use the ordinary tiled source".
-    lidarTiles: appState.lidarEnabled
-      ? appState.lidarLoaded.filter((t) => t.bytes).map((t) => ({ cacheKey: t.cacheKey, bytes: t.bytes }))
-      : [],
-    detail: Number(appState.detail),
+    lidarTiles,
+    detail,
     algorithms: appState.selectedAlgorithms,
     drape: appState.drape,
     algorithmOptions: {
@@ -815,7 +822,9 @@ let lastResult = null;
 let lastRequest = null;
 let lastTarget = null;
 
-function updateMap() {
+function updateMap(options) {
+  // Also a map event handler, which passes an event: only an explicit flag counts.
+  const draft = !!(options && options.draft === true);
   if (!map) return;
 
   const canvas = getPreviewCanvas();
@@ -841,7 +850,9 @@ function updateMap() {
   appState.sheetPitch = Math.round(sheet.pitch);
   appState.sheetClamped = sheet.clamped;
 
-  lastRequest = buildRequest(sheet.corners, sheet.overplot);
+  lastRequest = buildRequest(sheet.corners, sheet.overplot, draft);
+  // A draft has no lidar tiles to freeze only when none are loaded.
+  const drafted = draft && lastRequest.detail !== Number(appState.detail);
   const requestedAt = performance.now();
   requestRender(lastRequest, (progress) => {
     appState.renderProgress = progress;
@@ -855,11 +866,12 @@ function updateMap() {
       appState.renderLog.push({
         requestedAt,
         finishedAt: performance.now(),
-        draft: false,
+        draft: drafted,
         kind: 'render',
       });
       if (appState.renderLog.length > 200) appState.renderLog.splice(0, appState.renderLog.length - 200);
       if (import.meta.env.DEV) window.lastResult = result;
+      appState.previewDraft = drafted;
       appState.metricsOptimized = false;
       appState.renderProgress = null;
       appState.metrics = formatMetrics(result.metrics);

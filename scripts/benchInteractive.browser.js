@@ -16,55 +16,75 @@ async function benchInteractive() {
   };
   const round = (n) => (n == null ? null : Math.round(n));
 
-  // Resolves with the performance.now() of the next landing, or null on timeout.
-  async function nextLanding(fromLength, timeoutMs = 60000) {
+  let timeouts = 0;
+  // Newest landing time. The log is capped at 200, so length stops changing when
+  // full; finishedAt keeps moving.
+  const newest = () => (s.renderLog.length ? s.renderLog[s.renderLog.length - 1].finishedAt : -1);
+
+  // Resolves with the finishedAt of the next landing after `since`, or null on timeout.
+  async function nextLanding(since, timeoutMs = 60000) {
     const t0 = performance.now();
     while (performance.now() - t0 < timeoutMs) {
-      if (s.renderLog.length > fromLength) return s.renderLog[s.renderLog.length - 1].finishedAt;
+      if (newest() > since) return newest();
       await sleep(10);
     }
+    timeouts++;
     return null;
   }
-  // The log is capped, so track landings by the newest finishedAt as well.
-  const landings = () => s.renderLog.map((e) => e.finishedAt);
 
-  async function settle() {
-    // Let any pending render finish and the debounce drain.
-    await sleep(600);
-    let n;
-    do {
-      n = s.renderLog.length;
-      await sleep(800);
-    } while (s.renderLog.length !== n);
+  // Waits for at least one landing after `changedAt`, then for the log to be
+  // quiet for 800 ms, so a slow render cannot pass as settled.
+  async function settle(changedAt = performance.now(), timeoutMs = 60000) {
+    const t0 = performance.now();
+    let last = null;
+    let quietSince = performance.now();
+    while (performance.now() - t0 < timeoutMs) {
+      const n = newest();
+      if (n !== last) { last = n; quietSince = performance.now(); }
+      if (n > changedAt && performance.now() - quietSince >= 800) return true;
+      await sleep(20);
+    }
+    timeouts++;
+    return false;
   }
 
   const results = [];
-  await settle();
+  // Nothing has changed yet: just let the log go quiet.
+  await sleep(1500);
 
   // contour-drag
   {
     const original = s.contourInterval;
-    const seen = new Set(landings());
+    const before = newest();
+    // A real slider drag: pointerdown on a range input marks the drag (the panel
+    // must be open); pointerup on window ends it.
+    const grip = document.querySelector('input[type=range]');
+    if (grip) grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const start = performance.now();
     for (let v = 10; v <= 40; v++) {
       s.contourInterval = v;
       await sleep(50);
     }
     const dragEnd = performance.now();
-    // Let the last render land, then count landings that happened since start.
-    await settle();
-    const stamps = s.renderLog
-      .map((e) => e.finishedAt)
-      .filter((t) => !seen.has(t) && t >= start);
-    const during = stamps.filter((t) => t <= dragEnd);
+    window.dispatchEvent(new PointerEvent('pointerup'));
+    await settle(start);
+    const entries = s.renderLog.filter((e) => e.finishedAt > before && e.finishedAt >= start);
+    const stamps = entries.map((e) => e.finishedAt);
+    const during = entries.filter((e) => e.finishedAt <= dragEnd);
     const points = [start, ...stamps];
     let maxGap = 0;
     for (let i = 1; i < points.length; i++) maxGap = Math.max(maxGap, points[i] - points[i - 1]);
-    // Gap between the last landing during the drag and the end of the drag also counts.
+    // The gap from the last landing during the drag (or its start) to the drag end counts too.
+    const lastDuring = during.length ? during[during.length - 1].finishedAt : start;
+    maxGap = Math.max(maxGap, dragEnd - lastDuring);
     results.push({
       case: 'contour-drag',
-      samples: stamps.length,
+      sliderFound: !!grip,
+      samples: entries.length,
       landedDuringDrag: during.length,
+      draftsDuringDrag: during.filter((e) => e.draft).length,
+      fullDuringDrag: during.filter((e) => !e.draft).length,
+      finalDraft: entries.length ? entries[entries.length - 1].draft : null,
       medianMs: round(median(points.slice(1).map((t, i) => t - points[i]))),
       maxGapMs: round(maxGap),
     });
@@ -75,12 +95,12 @@ async function benchInteractive() {
   async function timed(change, n) {
     const times = [];
     for (let i = 0; i < n; i++) {
-      const len = s.renderLog.length;
+      const since = newest();
       const t0 = performance.now();
       change(i);
-      const t1 = await nextLanding(len);
+      const t1 = await nextLanding(since);
       if (t1 != null) times.push(t1 - t0);
-      await settle();
+      await settle(t0);
     }
     return times;
   }
@@ -96,6 +116,7 @@ async function benchInteractive() {
       samples: times.length,
       medianMs: round(median(times)),
       maxGapMs: round(Math.max(0, ...times)),
+      timeouts,
     });
     pen.color = original;
     await settle();
@@ -114,11 +135,13 @@ async function benchInteractive() {
       samples: times.length,
       medianMs: round(median(times)),
       maxGapMs: round(Math.max(0, ...times)),
+      timeouts,
     });
     s.selectedAlgorithms = original;
     await settle();
   }
 
+  results.forEach((r) => { if (r.timeouts === undefined) r.timeouts = timeouts; });
   console.table(results);
   return results;
 }

@@ -617,6 +617,15 @@ Median of three runs; "samples" is landings. Times in ms.
 For contour-drag the one landing arrives about 3.2 s after the drag starts: the
 drag lasts 1.5 s, then the 250 ms debounce and the render. Nothing lands during it.
 
+After drafts (Task 6, 2026-12-13, same machine): `pointerdown` on a range input
+sets `appState.dragging`; while it is set `scheduleRender` calls
+`updateMap({ draft: true })` at once, and the request uses `draftDetail(detail)`
+(a quarter, at least 150; never with LiDAR tiles loaded). `pointerup`,
+`pointercancel`, window `blur` or `change` ends it with one full render. The
+bench now simulates the drag (panel must be open) and reports `timeouts`,
+`landedDuringDrag`, `draftsDuringDrag`. Three runs, contour-drag: 19-21 landings
+during the drag, median gap 94-103 ms, maxGapMs 488-497.
+
 ## Driving the app in a browser
 
 `window.appState` is exposed in dev builds only. In production, find the Vue

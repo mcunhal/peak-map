@@ -2,6 +2,7 @@
   <div class='app-container' :class='{docked: settingsDocked}'>
     <div id='map' ref='map'></div>
     <canvas class='absolute height-map' ref='heightMap'></canvas>
+    <div v-if='shouldDraw && previewDraft' class='draft-badge'>draft</div>
     <div id='progress' :style="{opacity: renderProgress ? 1 : 0}">
       {{renderProgress && renderProgress.message}}
     </div>
@@ -809,6 +810,14 @@ export default {
   mounted() {
     this.onResize = () => { appState.windowWidth = window.innerWidth; appState.sizeDirty = true; if (appState.settingsDocked) appState.updateSizes(); };
     window.addEventListener('resize', this.onResize, true);
+    this.onDragEnd = () => this.endDrag();
+    this.onDragStart = (event) => this.onRangePointerDown(event);
+    window.addEventListener('pointerdown', this.onDragStart, true);
+    window.addEventListener('pointerup', this.onDragEnd, true);
+    window.addEventListener('pointercancel', this.onDragEnd, true);
+    window.addEventListener('blur', this.onDragEnd);
+    // Keyboard arrows fire change per step without a pointer; harmless when not dragging.
+    window.addEventListener('change', this.onDragEnd, true);
     appState.init();
     appState.penProfiles = loadProfiles();
 
@@ -851,6 +860,11 @@ export default {
 
   beforeDestroy() {
     window.removeEventListener('resize', this.onResize, true);
+    window.removeEventListener('pointerdown', this.onDragStart, true);
+    window.removeEventListener('pointerup', this.onDragEnd, true);
+    window.removeEventListener('pointercancel', this.onDragEnd, true);
+    window.removeEventListener('blur', this.onDragEnd);
+    window.removeEventListener('change', this.onDragEnd, true);
     (this.unwatch || []).forEach((stop) => stop());
     clearTimeout(this.renderTimer);
   },
@@ -1045,7 +1059,28 @@ export default {
     /** Coalesce a burst of slider movements into one render. */
     scheduleRender() {
       clearTimeout(this.renderTimer);
+      if (appState.dragging) {
+        // A slider is held: ask for a draft now. The render service finishes the
+        // running job and keeps only the newest request, so this is paced by it.
+        this.draftsRequested = true;
+        appState.updateMap({ draft: true });
+        return;
+      }
       this.renderTimer = setTimeout(() => this.updateMap(), 250);
+    },
+
+    onRangePointerDown(event) {
+      const t = event.target;
+      if (t && t.tagName === 'INPUT' && t.type === 'range') appState.dragging = true;
+    },
+
+    /** Let go of a slider (or lose the pointer, or the window): one full render. */
+    endDrag() {
+      if (!appState.dragging) return;
+      appState.dragging = false;
+      // Only when a draft went out: a click that moved nothing needs no render.
+      if (this.draftsRequested && this.shouldDraw) this.scheduleRender();
+      this.draftsRequested = false;
     },
 
     toggleFile(id) {
@@ -1375,6 +1410,20 @@ h3 {
   background: secondary-background;
   border: 1px solid border-color;
   border-bottom: 0;
+}
+.draft-badge {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  left: 8px;
+  padding: 1px 6px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  border-radius: 3px;
+  pointer-events: none;
 }
 .height-map {
   position: absolute;

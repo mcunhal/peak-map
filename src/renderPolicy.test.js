@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { shouldAbandon } from './renderPolicy';
+import { shouldAbandon, draftDetail } from './renderPolicy';
+
+describe('draftDetail', () => {
+  it('is a quarter of the detail, never under 150', () => {
+    expect(draftDetail(900)).toBe(225);
+    expect(draftDetail(400)).toBe(150);
+    expect(draftDetail(1600)).toBe(400);
+  });
+});
 
 describe('shouldAbandon', () => {
   it('never abandons under the two second floor', () => {
