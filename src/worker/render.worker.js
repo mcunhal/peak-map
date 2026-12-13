@@ -116,11 +116,22 @@ function runExport(optimizeSettings = {}) {
 }
 
 self.onmessage = async (event) => {
-  const { id, request, type, optimize } = event.data;
+  const { id, request, type, optimize, style } = event.data;
+
+  if (type === 'abandon') {
+    // Handled only when the running job yields at an await, so one stuck in a long
+    // synchronous algorithm loop finishes that loop first. Clearing currentJob
+    // makes its stillCurrent() checks end it from there.
+    if (currentJob === id) {
+      currentJob = 0;
+      self.postMessage({ id, type: 'abandoned' });
+    }
+    return;
+  }
 
   if (type === 'export') {
     try {
-      self.postMessage({ id, type: 'done', result: runExport(optimize) });
+      self.postMessage({ id, type: 'done', result: runExport(optimize, style) });
     } catch (error) {
       self.postMessage({ id, type: 'error', message: error.message || String(error) });
     }

@@ -1,15 +1,89 @@
 /**
  * Promise wrapper around the rendering worker.
  *
- * Only the newest request matters. Panning the map or nudging a slider while a
- * dense algorithm is still running would otherwise queue work that is already
- * stale, so a new request supersedes the one in flight and the old promise settles
- * as cancelled rather than being left hanging.
+ * One render runs at a time and at most one waits behind it. A newer request
+ * replaces the waiting one (which settles as cancelled), but the running render
+ * is left to finish so the preview keeps updating while someone drags a slider;
+ * only a job far slower than usual is abandoned (see renderPolicy). An export
+ * waits until nothing is running or queued, since it works on the last result.
  */
+
+import { shouldAbandon } from './renderPolicy';
+
+const CHECK_INTERVAL_MS = 500;
+const HISTORY = 5;
 
 let worker = null;
 let nextId = 1;
+/** id -> {resolve, reject, onProgress} for everything awaiting an answer. */
 const pending = new Map();
+/** The render the worker is on: {id, startedAt, abandonSent}. */
+let running = null;
+/** The one waiting render: {id, request}. */
+let queued = null;
+/** Exports waiting for the renders to drain: {id, optimize, style}. */
+let exportQueue = [];
+let recentMs = [];
+let timer = null;
+
+function cancelled(reason) {
+  return Object.assign(new Error(reason), { cancelled: true });
+}
+
+function settle(id, how, value) {
+  const job = pending.get(id);
+  if (!job) return;
+  pending.delete(id);
+  job[how](value);
+}
+
+function stopTimer() {
+  if (timer !== null) {
+    clearInterval(timer);
+    timer = null;
+  }
+}
+
+function checkAbandon() {
+  if (!running || !queued) {
+    stopTimer();
+    return;
+  }
+  if (running.abandonSent) return;
+  if (shouldAbandon(Date.now() - running.startedAt, recentMs)) {
+    running.abandonSent = true;
+    ensureWorker().postMessage({ type: 'abandon', id: running.id });
+  }
+}
+
+function watchForOutlier() {
+  if (timer === null) timer = setInterval(checkAbandon, CHECK_INTERVAL_MS);
+}
+
+/** Start whatever should go next, now that the worker may be free. */
+function pump() {
+  if (!running && queued) {
+    const { id, request } = queued;
+    queued = null;
+    running = { id, startedAt: Date.now(), abandonSent: false };
+    ensureWorker().postMessage({ id, request });
+  }
+  if (!running && !queued) {
+    stopTimer();
+    const waiting = exportQueue;
+    exportQueue = [];
+    for (const { id, optimize, style } of waiting) {
+      ensureWorker().postMessage({ id, type: 'export', optimize, style });
+    }
+  }
+}
+
+function finishRunning(id, ok) {
+  if (!running || running.id !== id) return;
+  if (ok) recentMs = [...recentMs, Date.now() - running.startedAt].slice(-HISTORY);
+  running = null;
+  pump();
+}
 
 function ensureWorker() {
   if (worker) return worker;
@@ -28,12 +102,23 @@ function ensureWorker() {
       return;
     }
 
-    pending.delete(id);
-    if (type === 'done') job.resolve(result);
-    else job.reject(new Error(message));
+    if (type === 'abandoned') {
+      settle(id, 'reject', cancelled('Abandoned for a newer render'));
+      finishRunning(id, false);
+    } else if (type === 'done') {
+      settle(id, 'resolve', result);
+      finishRunning(id, true);
+    } else {
+      settle(id, 'reject', new Error(message));
+      finishRunning(id, false);
+    }
   };
 
   worker.onerror = (event) => {
+    running = null;
+    queued = null;
+    exportQueue = [];
+    stopTimer();
     for (const [id, job] of pending) {
       pending.delete(id);
       job.reject(new Error(event.message || 'Rendering worker failed'));
@@ -43,11 +128,19 @@ function ensureWorker() {
   return worker;
 }
 
-/** Abandon anything still in flight. */
+/** Abandon anything running, queued or waiting. */
 export function cancelPending(reason = 'Superseded by a newer render') {
+  if (running) {
+    // Tell the worker to stop spending time on it; its reply is then unknown and ignored.
+    ensureWorker().postMessage({ type: 'abandon', id: running.id });
+  }
+  running = null;
+  queued = null;
+  exportQueue = [];
+  stopTimer();
   for (const [id, job] of pending) {
     pending.delete(id);
-    job.reject(Object.assign(new Error(reason), { cancelled: true }));
+    job.reject(cancelled(reason));
   }
 }
 
@@ -57,14 +150,19 @@ export function cancelPending(reason = 'Superseded by a newer render') {
  * @returns {Promise<object>}
  */
 export function requestRender(request, onProgress) {
-  cancelPending();
+  if (queued) {
+    settle(queued.id, 'reject', cancelled('Superseded by a newer render'));
+    queued = null;
+  }
 
   const id = nextId++;
   const promise = new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, onProgress });
   });
+  queued = { id, request };
 
-  ensureWorker().postMessage({ id, request });
+  pump();
+  if (running && queued) watchForOutlier();
   return promise;
 }
 
@@ -72,17 +170,20 @@ export function requestRender(request, onProgress) {
  * Optimise the last render and write its SVG, in the worker that holds it.
  *
  * Kept apart from `requestRender` because it must not cancel a render, and a
- * render should not be needed to change an optimiser setting.
+ * render should not be needed to change an optimiser setting. It does wait for
+ * the running and queued renders, so it exports the newest result.
  *
  * @param {object} optimize - the optimiser settings, as the render request carries them
+ * @param {object} [style] - export styling, passed through to the worker
  * @returns {Promise<{svg: string, metrics: object, penPlan: object, vpype: string}>}
  */
-export function requestExport(optimize) {
+export function requestExport(optimize, style) {
   const id = nextId++;
   const promise = new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, onProgress: null });
   });
-  ensureWorker().postMessage({ id, type: 'export', optimize });
+  exportQueue.push({ id, optimize, style });
+  pump();
   return promise;
 }
 
