@@ -334,6 +334,7 @@ export function addCompassToLayers(layers, page, compass, project) {
         label: 'compass',
         penColor: compass.color || '#161616',
         penWidth: compass.width ?? 0.35,
+        penRef: 'compass',
         polylines,
       },
     ]);

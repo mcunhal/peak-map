@@ -672,10 +672,12 @@ export function buildHorizonLayers({
   // wider pen per layer. See `layersFromGroups` in composite.js.
   const byPasses = (weightMode || 'passes') === 'passes';
   const maxPasses = Math.max(1, Math.round(weightPasses || 3));
-  const weighted = (pen, weight) =>
-    byPasses
+  const weighted = (pen, weight, id) => ({
+    penRef: `algorithm:${id}`,
+    ...(byPasses
       ? { penWidth: Number(pen.width), passes: Math.max(1, Math.round(weight * maxPasses)) }
-      : { penWidth: Number((0.15 + weight * 0.35).toFixed(2)), passes: 1 };
+      : { penWidth: Number((0.15 + weight * 0.35).toFixed(2)), passes: 1, widthFromWeight: true }),
+  });
   const ids = algorithmIds && algorithmIds.length ? algorithmIds : ['ridgeline'];
   const drawable = page.drawable;
   // The foreground is sampled far finer than any DEM: a 10 m pixel spans dozens
@@ -846,7 +848,7 @@ export function buildHorizonLayers({
     toBands(lines).forEach((polylines, b) => {
       if (!polylines.length) return;
       const name = bandName(id, b);
-      layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), polylines, ...(extra.dots ? { dots: true } : {}) });
+      layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), penRef: `algorithm:${extra.penOf || id}`, polylines, ...(extra.dots ? { dots: true } : {}) });
     });
   };
 
@@ -892,7 +894,7 @@ export function buildHorizonLayers({
         const name = bandName('index-contours', b);
         // Index contours are heavier, as on a printed map: a second pass with one
         // pen, or a wider pen if the plot is set up for swapping.
-        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(pen, 1), polylines });
+        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(pen, 1, id), polylines });
       });
       continue;
     }
@@ -913,7 +915,7 @@ export function buildHorizonLayers({
             id: name,
             label: name,
             penColor: pen.color,
-            ...weighted(pen, group.weight),
+            ...weighted(pen, group.weight, id),
             polylines,
           });
         });
@@ -1011,7 +1013,7 @@ export function buildHorizonLayers({
       toBands(visible).forEach((polylines, b) => {
         if (!polylines.length) return;
         const name = bandName(group.name, b);
-        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(pen, group.weight), polylines });
+        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(pen, group.weight, id), polylines });
       });
     }
   }
@@ -1035,7 +1037,7 @@ export function buildHorizonLayers({
       return out;
     });
     if (polylines.length) {
-      layers.push({ id: 'skyline', label: 'skyline', penColor: pen.color, penWidth: Number(pen.width), passes: 2, polylines });
+      layers.push({ id: 'skyline', label: 'skyline', penColor: pen.color, penWidth: Number(pen.width), penRef: 'skyline', passes: 2, polylines });
     }
   }
 

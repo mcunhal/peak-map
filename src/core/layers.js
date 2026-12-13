@@ -54,6 +54,8 @@ export function buildLayers(scene, mapper, options = {}) {
     // Several algorithms can share one sheet, and each needs an id of its own:
     // a plotter driven from these layers selects them by name.
     terrainId = 'terrain',
+    // Which style setting terrainPen came from, so a restyle can swap it.
+    terrainPenRef,
   } = options;
 
   const layers = [];
@@ -64,6 +66,7 @@ export function buildLayers(scene, mapper, options = {}) {
       label: terrainId,
       penColor: terrainPen.color,
       penWidth: terrainPen.width,
+      ...(terrainPenRef ? { penRef: terrainPenRef } : {}),
       polylines: scene.terrain.map((line) => mapper.polylineToMm(line)),
     });
   }

@@ -218,6 +218,7 @@ export function buildTerrainLayers({
           label: algorithmId,
           penColor: pen.color,
           penWidth: Number(pen.width),
+          penRef: `algorithm:${algorithmId}`,
           polylines,
           // Stipple is meant to be short; the short-stroke filter skips it.
           ...(groups[0].dots ? { dots: true } : {}),
@@ -237,6 +238,8 @@ export function buildTerrainLayers({
           ? Number(pen.width)
           : Number((0.15 + group.weight * 0.35).toFixed(2)),
         passes: byPasses ? Math.max(1, Math.round(group.weight * maxPasses)) : 1,
+        penRef: `algorithm:${algorithmId}`,
+        ...(byPasses ? {} : { widthFromWeight: true }),
         polylines: polylinesOf(group),
       }))
       .filter((layer) => layer.polylines.length > 0);
@@ -300,6 +303,7 @@ export function buildTerrainLayers({
             terrainPen: penFor(algorithmId),
             trackPens: pens.tracks || [],
             terrainId: algorithmId,
+            terrainPenRef: `algorithm:${algorithmId}`,
           })
         );
         tracksDrawn = true;
@@ -359,6 +363,7 @@ export function buildTerrainLayers({
       terrainPen: penFor(reliefId || 'ridgeline'),
       trackPens: pens.tracks || [],
       terrainId: reliefId || 'terrain',
+      terrainPenRef: `algorithm:${reliefId || 'ridgeline'}`,
     });
 
     for (const algorithmId of planarIds) {
