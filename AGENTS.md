@@ -85,6 +85,22 @@ converted to ground metres at the map centre's scale (`frameWidth /
 drawable.width`); and a high camera is near-orthographic. Fading the lift by
 60° instead left a trough of flat-looking relief between 90 and 30.
 
+**Responsiveness notes (three things the code relies on).**
+- Which settings restyle and which re-render is decided by the lists in
+  `src/renderInputs.js` (`GEOMETRY_INPUTS`, `DEEP_INPUTS`, `STYLE_INPUTS`,
+  `PREVIEW_INPUTS`, `NOT_INPUTS`). `renderInputs.test.js` reads `main.js` and
+  fails on any request key in none of them, so a new key must be classified.
+- The render service never cancels the running render. It lets that job finish,
+  keeps at most one request queued (a newer one replaces it), and only sends
+  `abandon` for a job far slower than usual (`renderPolicy`). The worker handles
+  `abandon` only when the job reaches an `await`, so a long synchronous
+  algorithm loop runs to its end first.
+- Cached algorithm output and camera buffers (`src/core/renderCache.js`) are
+  shared by every later render: never mutate them, copy or only read. Pens are
+  applied after the cache. The per-algorithm option table `ALGORITHM_OPTION_KEYS`
+  in `src/core/composite.js` must list every option an algorithm reads, or its
+  cache key ignores a change and its lines go stale.
+
 ## Layout
 
 | Path | What lives there |
@@ -625,6 +641,27 @@ sets `appState.dragging`; while it is set `scheduleRender` calls
 bench now simulates the drag (panel must be open) and reports `timeouts`,
 `landedDuringDrag`, `draftsDuringDrag`. Three runs, contour-drag: 19-21 landings
 during the drag, median gap 94-103 ms, maxGapMs 488-497.
+
+After phase 1 (Task 7, 2026-12-13, same machine, same sheet, contours only,
+settings panel open; one warm-up run discarded, then three recorded; median of
+the three, `timeouts` 0 throughout):
+
+| case | after: samples | after: medianMs | after: maxGapMs |
+| --- | --- | --- | --- |
+| contour-drag (interval 10..40, 50 ms steps) | 23 (22 during the drag) | 93 | 479 |
+| pen-colour (x5) | 5 | 14 | 16 |
+| layer-toggle (hachures on/off, x10) | 10 | 377 | 438 |
+
+Targets: pen colour under 100 ms (met, 14-19 ms) and drag gap under 500 ms (met,
+442-480 ms across the runs). The drag figure has two parts. The longest gap
+*during* the drag was 273-402 ms (median 338; every landing in it a draft). The
+rest of maxGapMs is the gap before the full-detail render after release, which
+is a full render and not a draft: 438-474 ms from release (median 449). Both
+sit under 500 ms here, but a run on the same checkout earlier the same day
+recorded 488-497 ms and others 757-925 ms, so the margin is thin and varies
+with the machine's load; do not read 500 as a guarantee. The during-drag and
+release figures come from the bench snippet extended in the page, not from the
+committed file, which reports only the combined maxGapMs.
 
 ## Driving the app in a browser
 
