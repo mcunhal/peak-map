@@ -840,12 +840,20 @@ function updateMap() {
   appState.sheetClamped = sheet.clamped;
 
   lastRequest = buildRequest(sheet.corners, sheet.overplot);
+  const requestedAt = performance.now();
   requestRender(lastRequest, (progress) => {
     appState.renderProgress = progress;
   })
     .then((result) => {
       if (!result) return;
       lastResult = result;
+      appState.renderLog.push({
+        requestedAt,
+        finishedAt: performance.now(),
+        draft: false,
+        kind: 'render',
+      });
+      if (appState.renderLog.length > 200) appState.renderLog.splice(0, appState.renderLog.length - 200);
       if (import.meta.env.DEV) window.lastResult = result;
       appState.metricsOptimized = false;
       appState.renderProgress = null;

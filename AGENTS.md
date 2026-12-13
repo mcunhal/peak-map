@@ -592,6 +592,31 @@ To rasterise an SVG for inspection, headless Chrome works and needs no dependenc
   --screenshot=out.png wrapper.html
 ```
 
+## Interactive timings
+
+`appState.renderLog` (newest last, capped at 200) holds one
+`{ requestedAt, finishedAt, draft, kind }` per landed render, times from
+`performance.now()`; `kind` is `'render' | 'restyle'`.
+`scripts/benchInteractive.browser.js` is a snippet, not a module: frame the
+sheet, select contours, let one render finish, evaluate it in the dev page
+(`(0,eval)(await (await fetch('/scripts/benchInteractive.browser.js')).text())`),
+then `await benchInteractive()`. It takes about 60 s, longer than one
+javascript_tool call allows: start it with `.then(r => window.__r = r)` and poll.
+It waits by polling `renderLog.length` with setTimeout, never rAF.
+
+Baseline, 2026-12-13, Windows 11 desktop (32 logical cores, 32 GB), Serra da
+Estrela at `#11.3/40.3217/-7.6136`, A3 landscape, contours, field 900 x 616.
+Median of three runs; "samples" is landings. Times in ms.
+
+| case | before: samples | before: medianMs | before: maxGapMs |
+| --- | --- | --- | --- |
+| contour-drag (interval 10..40, 50 ms steps) | 1 (0 during the drag) | 3173 | 3173 |
+| pen-colour (x5) | 5 | 781 | 835 |
+| layer-toggle (hachures on/off, x10) | 10 | 904 | 1052 |
+
+For contour-drag the one landing arrives about 3.2 s after the drag starts: the
+drag lasts 1.5 s, then the 250 ms debounce and the render. Nothing lands during it.
+
 ## Driving the app in a browser
 
 `window.appState` is exposed in dev builds only. In production, find the Vue

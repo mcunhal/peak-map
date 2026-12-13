@@ -239,6 +239,9 @@ const appState = {
   windowWidth: typeof window === 'undefined' ? 0 : window.innerWidth,
   shouldDraw: false,
   renderProgress: null,
+  // Newest last, capped at 200: { requestedAt, finishedAt, draft, kind }, times
+  // from performance.now(). kind is 'render' | 'restyle'.
+  renderLog: [],
   showLess: false,
   showThemeDetails: false,
   selectedTheme: 'white',
