@@ -126,22 +126,70 @@ describe('what an algorithm\'s cache key leaves out', () => {
       'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing', 'minStroke', 'maxStroke', 'gap',
     ]),
   ].filter((key) => key !== 'groundCellSize');
-  const candidates = [7, false, 'dots'];
   const bases = [{}, { toneStyle: 'dots' }, { hatchDirection: 'angle', useHillshade: false }];
+
+  // Values that fit each option's type. A value of the wrong type is ignored by
+  // the code that reads the option (an enum falls back to its default, a list
+  // option wants an array), so it would let a dropped key go unnoticed.
+  const ENUMS = {
+    mode: ['slope', 'contour'],
+    toneStyle: ['hatch', 'dots'],
+    hatchDirection: ['contour', 'angle', 'fall'],
+  };
+  const LIST_OPTIONS = ['levels'];
+  const defaultOf = (key) => {
+    for (const id of ids) {
+      const value = getAlgorithm(id).defaults[key];
+      if (value !== undefined && value !== null) return value;
+    }
+    return undefined;
+  };
+  function valuesFor(key) {
+    if (ENUMS[key]) return ENUMS[key];
+    if (LIST_OPTIONS.includes(key)) return [[100, 300], [250]];
+    const sample = defaultOf(key);
+    if (typeof sample === 'boolean') return [true, false];
+    if (typeof sample === 'string') return ['zz'];
+    return [7, 40];
+  }
+
+  /** Every `key=value` among `keys` that changes `id`'s lines though `own` leaves it out. */
+  function leaks(id, own, keys) {
+    const found = [];
+    for (const base of bases) {
+      const baseline = JSON.stringify(renderTerrain(small, id, base));
+      for (const key of keys) {
+        if (own.has(key)) continue;
+        for (const value of valuesFor(key)) {
+          const changed = JSON.stringify(renderTerrain(small, id, { ...base, [key]: value }));
+          if (changed !== baseline) found.push(`${key}=${JSON.stringify(value)}`);
+        }
+      }
+    }
+    return found;
+  }
 
   for (const id of ids) {
     it(`${id}: no omitted option changes its lines`, () => {
-      const own = new Set(ALGORITHM_OPTION_KEYS[id]);
-      for (const base of bases) {
-        const baseline = JSON.stringify(renderTerrain(small, id, base));
-        for (const key of every) {
-          if (own.has(key)) continue;
-          for (const value of candidates) {
-            const changed = JSON.stringify(renderTerrain(small, id, { ...base, [key]: value }));
-            expect(changed, `${id} read ${key}=${value}`).toBe(baseline);
-          }
-        }
-      }
+      expect(leaks(id, new Set(ALGORITHM_OPTION_KEYS[id]), every), id).toEqual([]);
+    });
+  }
+
+  // The audit is only worth having if dropping a key it should know about makes it fail.
+  const KNOWN_READS = [
+    ['streamlines', 'mode'],
+    ['contours', 'levels'],
+    ['contours', 'interval'],
+    ['hillshade-hatching', 'toneStyle'],
+    ['hillshade-hatching', 'hatchDirection'],
+    ['hillshade-hatching', 'angle'],
+    ['tanaka', 'useHillshade'],
+  ];
+  for (const [id, key] of KNOWN_READS) {
+    it(`bites: removing ${key} from ${id}'s keys is detected`, () => {
+      expect(ALGORITHM_OPTION_KEYS[id]).toContain(key);
+      const without = new Set(ALGORITHM_OPTION_KEYS[id].filter((k) => k !== key));
+      expect(leaks(id, without, [key]).length).toBeGreaterThan(0);
     });
   }
 });
