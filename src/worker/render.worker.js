@@ -34,22 +34,25 @@ let currentJob = 0;
  *
  * Two, not one: a draft render samples at a lower `detail`, so a different key,
  * and with one entry the full render that follows it had to build its field again.
- * Four, not two: the map view and the camera view sample different fields, so
- * with two, switching views dropped the other view's draft and full fields, and
- * every line cached under them, and switching back built it all again. A field
- * is a few MB plus its cached lines; this is a one-person tool on a machine with
- * memory to spare.
+ * Bounded by bytes (600 MB), not by a small count: the map view and the camera
+ * view sample different fields, and a camera that pans or a frame that moves
+ * wants many recent fields alive, whose size varies from a few MB to far more.
+ * With a count of four, switching views or panning back dropped fields and every
+ * line cached under them, and building them all again. This is a one-person tool
+ * on a machine with memory to spare, so memory is not the limit; the count (16)
+ * is only a backstop for fields too small for the byte budget to matter. A single
+ * field over budget is still kept, alone.
  */
-const fieldMemo = createRecentMemo(4);
+const fieldMemo = createRecentMemo({ maxBytes: 600 * 1024 * 1024, maxCount: 16 });
 
 /**
  * What each algorithm drew, and the camera view's buffers, kept per field (see
  * `core/renderCache.js`). Cached before pens are applied, so a result is restyled
  * rather than stored coloured, and never modified once stored. It holds its
  * results by field in a WeakMap, so a field that falls out of `fieldMemo` takes
- * its lines with it.
+ * its lines with it. At most 600 MB per field across its buckets, oldest first.
  */
-const renderCache = createRenderCache();
+const renderCache = createRenderCache({ maxBytes: 600 * 1024 * 1024 });
 
 /** Where a field was sampled, as `fieldMemo`'s key: rounded, see `GEOMETRY_PRECISION`. */
 function fieldKey(parts) {

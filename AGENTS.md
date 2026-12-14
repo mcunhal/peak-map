@@ -110,8 +110,11 @@ drawable.width`); and a high camera is near-orthographic. Fading the lift by
   elevation and rasterised the camera buffers again, whatever the cache size.
   The worker's field keys and the camera view's `regionKey` go through
   `cacheKey(…, { precision: GEOMETRY_PRECISION })`. A new key made from where
-  the sheet is must do the same. The worker keeps four fields (`fieldMemo`): a
-  draft and a full one for each view.
+  the sheet is must do the same. The worker keeps its fields (`fieldMemo`) in a
+  byte-bounded memo: 600 MB by `sizeOf` (typed-array bytes, polylines at 16 bytes
+  a point), at most 16 fields, least recently used out first, a single oversize
+  field kept alone. Draft and full fields of each view, and several framings,
+  survive; do not go back to a count of four.
 
 ## The layer stack
 
@@ -182,10 +185,14 @@ set to nodata. Both are in `core/mask.js`.
   under the surface as `mask:<cacheKey>` in its own allowance (`perMask`, 16 per
   surface), not the BULKY one. The copy is also the owner its lines are cached
   under, so an edited mask is a different owner and never finds the old lines.
-- **TRAP: the allowance.** In BULKY (two per surface) a third masked layer
-  evicted the first on every render, taking its lines with it: every masked
+- **TRAP: the allowance.** In BULKY (now four per surface) a fifth masked layer
+  would evict the first on every render, taking its lines with it: every masked
   layer was drawn again on every change, however unrelated. One copy is in use
-  per masked layer, so the allowance has to cover a whole sheet of them.
+  per masked layer, so the mask allowance (16) has to cover a whole sheet of
+  them, and masks stay out of BULKY. Each surface also has a byte budget
+  (`maxBytes`, 600 MB in the worker) across lines, bulky and mask entries
+  together, oldest first, the newest entry always kept; the counts are the
+  backstop when `sizeOf` under-counts.
 - **TRAP: `rangeFrom`.** The copy carries `rangeFrom`, the surface it was cut
   from, and `computeRange` follows it. Without it the range is that of the
   surviving samples: auto contours re-space their levels and ridge lines rescale

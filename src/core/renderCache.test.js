@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createRenderCache, createRecentMemo, cacheKey, GEOMETRY_PRECISION } from './renderCache';
+import { createRenderCache, createRecentMemo, cacheKey, sizeOf, GEOMETRY_PRECISION } from './renderCache';
 
 describe('createRenderCache', () => {
   it('memo computes once per key', () => {
@@ -158,5 +158,152 @@ describe('createRecentMemo', () => {
 
   it('returns undefined for a key it does not hold', () => {
     expect(createRecentMemo(2).get('x')).toBeUndefined();
+  });
+});
+
+describe('sizeOf', () => {
+  it('counts a field-like value by its typed array', () => {
+    expect(sizeOf({ width: 10, data: new Float32Array(100) })).toBe(400);
+  });
+
+  it('sums buffers-like values and counts a shared buffer once', () => {
+    const shared = new Float32Array(50);
+    const view = new Float32Array(shared.buffer, 0, 10);
+    expect(sizeOf({ a: new Float32Array(10), b: { c: new Float32Array(20) }, d: shared, e: view })).toBe(40 + 80 + 200);
+  });
+
+  it('estimates polylines at 16 bytes a point without walking the points', () => {
+    const line = (n) => Array.from({ length: n }, (_, i) => [i, i]);
+    expect(sizeOf([line(10), line(5)])).toBe(15 * 16);
+    expect(sizeOf(line(7))).toBe(7 * 16);
+    expect(sizeOf([])).toBe(0);
+    expect(sizeOf('text')).toBe(0);
+    expect(sizeOf(null)).toBe(0);
+  });
+
+  it('survives cycles', () => {
+    const a = { data: new Float32Array(2) };
+    a.self = a;
+    expect(sizeOf(a)).toBe(8);
+  });
+});
+
+describe('createRecentMemo by bytes', () => {
+  const blob = (n) => ({ data: new Float32Array(n) }); // 4n bytes
+
+  it('evicts the oldest entries until the total is within budget', () => {
+    const memo = createRecentMemo({ maxBytes: 100, maxCount: 99 });
+    memo.set('a', blob(10)); // 40
+    memo.set('b', blob(10)); // 80
+    memo.set('c', blob(10)); // 120 -> a goes
+    expect(memo.keys()).toEqual(['b', 'c']);
+    expect(memo.bytes()).toBe(80);
+  });
+
+  it('keeps one value larger than the budget, alone', () => {
+    const memo = createRecentMemo({ maxBytes: 100 });
+    memo.set('small', blob(5));
+    memo.set('huge', blob(1000));
+    expect(memo.keys()).toEqual(['huge']);
+    expect(memo.get('huge')).toBeDefined();
+  });
+
+  it('a get touches the entry, so the untouched one goes first', () => {
+    const memo = createRecentMemo({ maxBytes: 100 });
+    memo.set('a', blob(10));
+    memo.set('b', blob(10));
+    memo.get('a');
+    memo.set('c', blob(10));
+    expect(memo.keys()).toEqual(['a', 'c']);
+  });
+
+  it('keeps the count as a backstop', () => {
+    const memo = createRecentMemo({ maxBytes: 1e9, maxCount: 2 });
+    memo.set('a', blob(1));
+    memo.set('b', blob(1));
+    memo.set('c', blob(1));
+    expect(memo.keys()).toEqual(['b', 'c']);
+  });
+
+  it('replacing a key does not double count, and a custom sizeOf is used', () => {
+    const memo = createRecentMemo({ maxBytes: 12, sizeOf: (v) => v });
+    memo.set('a', 6);
+    memo.set('a', 7);
+    expect(memo.bytes()).toBe(7);
+    memo.set('b', 4);
+    expect(memo.keys()).toEqual(['a', 'b']);
+    memo.set('c', 3); // 14 > 12: a goes
+    expect(memo.keys()).toEqual(['b', 'c']);
+  });
+
+  it('the numeric form still works unbounded by bytes', () => {
+    const memo = createRecentMemo(2);
+    memo.set('a', blob(1e6));
+    memo.set('b', blob(1e6));
+    expect(memo.keys()).toEqual(['a', 'b']);
+  });
+});
+
+describe('createRenderCache by bytes', () => {
+  const blob = (n) => ({ data: new Float32Array(n) });
+
+  it('bounds an owner across its buckets, oldest first', () => {
+    const cache = createRenderCache({ maxBytes: 100 });
+    const owner = {};
+    let runs = 0;
+    const get = (key, opts) => cache.memo(owner, key, () => (runs += 1, blob(10)), opts); // 40 each
+    get('line');
+    get('field', { bulky: true });
+    get('mask', { mask: true }); // 120 -> 'line' (oldest) goes
+    const before = runs;
+    get('field', { bulky: true });
+    get('mask', { mask: true });
+    expect(runs).toBe(before);
+    get('line');
+    expect(runs).toBe(before + 1);
+  });
+
+  it('a hit refreshes recency across buckets', () => {
+    const cache = createRenderCache({ maxBytes: 100 });
+    const owner = {};
+    let runs = 0;
+    const get = (key, opts) => cache.memo(owner, key, () => (runs += 1, blob(10)), opts);
+    get('a');
+    get('b', { bulky: true });
+    get('a'); // a is newer than b
+    get('c', { mask: true }); // b goes
+    const before = runs;
+    get('a');
+    get('c', { mask: true });
+    expect(runs).toBe(before);
+    get('b', { bulky: true });
+    expect(runs).toBe(before + 1);
+  });
+
+  it('keeps a single oversize entry, and owners have separate budgets', () => {
+    const cache = createRenderCache({ maxBytes: 100 });
+    const a = {};
+    const b = {};
+    let runs = 0;
+    const make = (n) => () => (runs += 1, blob(n));
+    cache.memo(a, 'big', make(1000));
+    cache.memo(a, 'big', make(1000));
+    expect(runs).toBe(1);
+    cache.memo(b, 'x', make(20));
+    cache.memo(a, 'big', make(1000));
+    expect(runs).toBe(2);
+  });
+
+  it('the bulky allowance is four by default, and counts still back-stop', () => {
+    const cache = createRenderCache({ maxBytes: 1e12 });
+    const owner = {};
+    let runs = 0;
+    for (let i = 0; i < 4; ++i) cache.memo(owner, `r${i}`, () => ++runs, { bulky: true });
+    const before = runs;
+    cache.memo(owner, 'r0', () => ++runs, { bulky: true });
+    expect(runs).toBe(before);
+    cache.memo(owner, 'r4', () => ++runs, { bulky: true });
+    cache.memo(owner, 'r1', () => ++runs, { bulky: true }); // r0 was touched; r1 went
+    expect(runs).toBe(before + 2);
   });
 });
