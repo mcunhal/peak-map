@@ -172,6 +172,9 @@ const appState = {
   settingsOpen: false,
   // Which stage the panel shows (see panelStages.js). Panel state, not a render input.
   panelStage: 'layers',
+  // The Layers stage: which row is expanded (a layer id) and which handle is being dragged. Panel state too.
+  expandedLayerId: null,
+  layerDrag: null,
   // Whether the plot figures describe the optimised path (after an export) or the drawing as made.
   metricsOptimized: false,
   exporting: false,

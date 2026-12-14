@@ -195,11 +195,18 @@ export const PARAM_INFO = {
     related: ['hachureMinStroke', 'hachureGap'],
   },
   hachureMinStroke: {
-    label: 'Stroke length',
-    units: 'mm, shortest and longest',
+    label: 'Shortest stroke',
+    units: 'mm',
     what:
-      'Hachures are short strokes down the slope: shortest on the gentlest ground drawn, longest on the steepest, so length carries steepness. The range is taken from the steepness actually present on the sheet, so contrast is spent where the terrain varies. Strokes shorter than about 1 mm blot with a Cricut pen.',
-    related: ['hachureGap', 'separation', 'minStrokeLength'],
+      'Hachures are short strokes down the slope: shortest on the gentlest ground drawn, longest on the steepest, so length carries steepness. This is the shortest, used on the gentlest ground. The range is taken from the steepness actually present on the sheet, so contrast is spent where the terrain varies. Strokes shorter than about 1 mm blot with a Cricut pen.',
+    related: ['hachureMaxStroke', 'hachureGap', 'separation', 'minStrokeLength'],
+  },
+  hachureMaxStroke: {
+    label: 'Longest stroke',
+    units: 'mm',
+    what:
+      'The longest hachure stroke, used on the steepest ground drawn. Together with the shortest stroke it sets how much length can say about steepness: a wide range gives strong contrast, a narrow one an even texture. Longer strokes need more room between neighbours (see Line spacing).',
+    related: ['hachureMinStroke', 'hachureGap', 'separation'],
   },
   hachureGap: {
     label: 'Stroke gap',

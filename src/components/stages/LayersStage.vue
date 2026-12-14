@@ -16,54 +16,27 @@
     </div>
 
     <h3>Layers</h3>
+    <div class='layer-list' ref='list'
+         @pointermove='onDragMove' @pointerup='onDragEnd' @pointercancel='onDragEnd'>
+      <layer-row v-for='(layer, index) in layers' :key='layer.id'
+                 :layer='layer'
+                 :expanded='expandedLayerId === layer.id'
+                 :dragging='!!layerDrag && layerDrag.id === layer.id'
+                 @toggle='toggleRow(layer.id)'
+                 @duplicate='duplicate(index)'
+                 @delete='remove(index)'
+                 @handle-down='onHandleDown($event, layer)'></layer-row>
+      <div class='hint' v-if='layers.length === 0'>No layers: nothing will be drawn. Add one below.</div>
+    </div>
     <div class='row'>
-      <div class='col'>Algorithms<param-info k='layerTechniques'></param-info></div>
-      <div class='col c-2 algorithm-list'>
-        <div class='algorithm' v-for='a in algorithms' :key='a.id'>
-          <label class='algorithm-name'>
-            <input type='checkbox' :checked='techniques.includes(a.id)' @change='toggleTechnique(a.id, $event.target.checked)'>
-            {{a.name}}
-          </label>
-          <div class='algorithm-pen' v-if='techniques.includes(a.id)'>
-            <input type='color' v-model='techniquePen(a.id).color'>
-            <input type='number' step='0.05' min='0.1' max='2'
-                   v-model.number='techniquePen(a.id).width'>
-            <span class='unit'>mm</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class='row' v-if="algorithmDescription"><div class='col'></div><div class='col c-2 hint'>{{algorithmDescription}}</div></div>
-
-    <div class='row' v-if='showsLineCount'>
-      <div class='col'>Line count<param-info k='lineDensity'></param-info></div>
+      <div class='col'>Add layer<param-info k='layerTechniques'></param-info></div>
       <div class='col c-2'>
-        <input type='range' min='10' max='200' step='1' v-model='lineDensity'>
-        <input type='number' step='1' v-model='lineDensity' min='10' max='200'>
+        <select :value="''" @change='addLayer($event.target)'>
+          <option value=''>Choose a technique...</option>
+          <option v-for='a in algorithms' :value='a.id' :key='a.id'>{{a.name}}</option>
+        </select>
       </div>
     </div>
-    <div class='row' v-if='showsLineCount'>
-      <div class='col'>Line distance (mm)<param-info k='ridgeSpacing'></param-info></div>
-      <div class='col c-2'>
-        <input type='number' step='0.1' min='0.2' v-model='ridgeSpacing' placeholder='use the count'>
-        <span class='hint' v-if='ridgeSpacingLines'>&nbsp;about {{ridgeSpacingLines}} lines</span>
-      </div>
-    </div>
-    <template v-if='isContourFamily'>
-      <div class='row'>
-        <div class='col'>Interval (m)<param-info k='contourInterval'></param-info></div>
-        <div class='col c-2'>
-          <input type='number' step='10' v-model='contourInterval' placeholder='auto' min='1'>
-        </div>
-      </div>
-      <div class='row'>
-        <div class='col'>Contours, if auto<param-info k='contourCount'></param-info></div>
-        <div class='col c-2'>
-          <input type='range' min='5' max='80' step='1' v-model='contourCount'>
-          <input type='number' step='1' v-model='contourCount' min='5' max='80'>
-        </div>
-      </div>
-    </template>
 
     <div class='row' v-if='variesWeight'>
       <div class='col'>Heavier lines by<param-info k='weightMode'></param-info></div>
@@ -76,186 +49,41 @@
         <input v-if="weightMode === 'passes'" type='number' step='0.05' min='0' v-model='passOffset' title='how far apart the passes are drawn, mm (0 = on top of each other)'>
       </div>
     </div>
-    <div class='row' v-if="techniques.includes('tanaka')">
-      <div class='col'>Weight classes<param-info k='tanakaClasses'></param-info></div>
+
+    <h3>Pen defaults</h3>
+    <div class='row'>
+      <div class='col'>Hatch spacing (mm)</div>
       <div class='col c-2'>
-        <input type='range' min='1' max='6' step='1' v-model='tanakaClasses'>
-        <input type='number' step='1' v-model='tanakaClasses' min='1' max='6'>
+        <input type='number' step='0.1' v-model='hatchSpacing' min='0.2' max='4'>
+        <span class='hint'>a layer can override it</span>
       </div>
     </div>
-
-    <div class='row' v-if='isFlowFamily'>
-      <div class='col'>Line spacing (mm)<param-info k='separation'></param-info></div>
-      <div class='col c-2'>
-        <input type='range' min='0.8' max='15' step='0.1' v-model='separation'>
-        <input type='number' step='0.1' v-model='separation' min='0.8' max='15'>
-      </div>
+    <div class='row'>
+      <div class='col'>Dot spacing (mm)</div>
+      <div class='col c-2'><input type='number' step='0.05' v-model='dotSpacing' min='0.3' max='4'></div>
     </div>
-    <template v-if="techniques.includes('hachures')">
-      <div class='row'>
-        <div class='col'>Stroke length (mm)<param-info k='hachureMinStroke'></param-info></div>
-        <div class='col c-2'>
-          <input type='number' step='0.1' min='0.2' max='10' v-model='hachureMinStroke'>
-          <input type='number' step='0.1' min='0.4' max='20' v-model='hachureMaxStroke'>
-        </div>
-      </div>
-      <div class='row'>
-        <div class='col'>Stroke gap (mm)<param-info k='hachureGap'></param-info></div>
-        <div class='col c-2'>
-          <input type='range' min='0.2' max='8' step='0.1' v-model='hachureGap'>
-          <input type='number' step='0.1' min='0.2' max='8' v-model='hachureGap'>
-        </div>
-      </div>
-      </template>
-
-    <template v-if="techniques.includes('hachures-lehmann')">
-      <div class='row'>
-        <div class='col'>Hachure spacing (mm)<param-info k='hachureSpacing'></param-info></div>
-        <div class='col c-2'>
-          <input type='range' min='0.5' max='4' step='0.1' v-model='hachureSpacing'>
-          <input type='number' step='0.1' min='0.5' max='4' v-model='hachureSpacing'>
-        </div>
-      </div>
-      <div class='row'>
-        <div class='col'>Band interval (m)<param-info k='bandInterval'></param-info></div>
-        <div class='col c-2'>
-          <input type='number' step='5' min='5' v-model='bandInterval' placeholder='auto'>
-        </div>
-      </div>
-    </template>
-
-    <template v-if="techniques.includes('drainage')">
-      <div class='row'>
-        <div class='col'>Rivers from (% of sheet)<param-info k='riverCatchment'></param-info></div>
-        <div class='col c-2'>
-          <input type='range' min='0.01' max='2' step='0.01' v-model='riverCatchment'>
-          <input type='number' class='wide-number' step='0.01' min='0.005' max='5' v-model='riverCatchment'>
-        </div>
-      </div>
-      <div class='row'>
-        <div class='col'>Lakes<param-info k='showLakes'></param-info></div>
-        <div class='col c-2'><label><input type='checkbox' v-model='showLakes'> outline level water</label></div>
-      </div>
-    </template>
-
-    <template v-if="techniques.includes('hillshade-hatching')">
-      <div class='row'>
-        <div class='col'>Style<param-info k='toneStyle'></param-info></div>
-        <div class='col c-2'>
-          <select v-model='toneStyle'>
-            <option value='hatch'>Hatching</option>
-            <option value='dots'>Dots</option>
-          </select>
-        </div>
-      </div>
-      <template v-if="toneStyle === 'hatch'">
-        <div class='row' v-if='!isHorizon'>
-          <div class='col'>Direction<param-info k='hatchDirection'></param-info></div>
-          <div class='col c-2'>
-            <select v-model='hatchDirection'>
-              <option value='contour'>Along contours</option>
-              <option value='fall'>Down the slope</option>
-              <option value='angle'>Fixed angle</option>
-            </select>
-          </div>
-        </div>
-        <div class='row' v-if="hatchDirection === 'angle' && !isHorizon">
-          <div class='col'>Hatch angle<param-info k='hatchAngle'></param-info></div>
-          <div class='col c-2'>
-            <input type='range' min='0' max='179' step='1' v-model='hatchAngle'>
-            <input type='number' step='1' v-model='hatchAngle' min='0' max='179'>
-          </div>
-        </div>
-        <div class='row'>
-          <div class='col'>Hatch spacing (mm)<param-info k='hatchSpacing'></param-info></div>
-          <div class='col c-2'>
-            <input type='range' min='0.2' max='4' step='0.1' v-model='hatchSpacing'>
-            <input type='number' step='0.1' v-model='hatchSpacing' min='0.2' max='4'>
-          </div>
-        </div>
-      </template>
-      <template v-else>
-        <div class='row'>
-          <div class='col'>Dot spacing (mm)<param-info k='dotSpacing'></param-info></div>
-          <div class='col c-2'>
-            <input type='range' min='0.3' max='4' step='0.05' v-model='dotSpacing'>
-            <input type='number' step='0.05' v-model='dotSpacing' min='0.3' max='4'>
-          </div>
-        </div>
-        <div class='row'>
-          <div class='col'>Dot length (mm)<param-info k='dotLength'></param-info></div>
-          <div class='col c-2'>
-            <input type='range' min='0.05' max='1' step='0.05' v-model='dotLength'>
-            <input type='number' step='0.05' v-model='dotLength' min='0.05' max='1'>
-          </div>
-        </div>
-      </template>
-      <div class='row' v-if='usesTonalLevels'>
-        <div class='col'>Tonal levels<param-info k='hatchLevels'></param-info></div>
-        <div class='col c-2'>
-          <input type='range' min='1' max='8' step='1' v-model='hatchLevels'>
-          <input type='number' step='1' v-model='hatchLevels' min='1' max='8'>
-        </div>
-      </div>
-      <div class='row'>
-        <div class='col'>Threshold<param-info k='toneThreshold'></param-info></div>
-        <div class='col c-2'>
-          <input type='range' min='0' max='0.5' step='0.01' v-model='toneThreshold'>
-          <input type='number' step='0.01' v-model='toneThreshold' min='0' max='0.5'>
-        </div>
-      </div>
-    </template>
+    <div class='row'>
+      <div class='col'>Dot length (mm)</div>
+      <div class='col c-2'><input type='number' step='0.05' v-model='dotLength' min='0.05' max='1'></div>
+    </div>
   </div>
 </template>
 
 <script>
 import ParamInfo from '../ParamInfo.vue';
+import LayerRow from '../layers/LayerRow.vue';
 import panelMixin from './panelMixin';
 import appState from '../../appState';
-import { getAlgorithm } from '../../core/algorithms/index';
-import { createPage } from '../../core/page';
 import { PRESETS, getPreset, applyPreset } from '../../presets';
-import { newLayer } from '../../layers';
+import { newLayer, moveLayer, duplicateLayerAt, deleteLayerAt } from '../../layers';
 
-/** The techniques drawn on the sheet, their pens and settings, and the presets that build them. */
+/** The layer stack, the presets that build it, and the sheet settings about weight and pen defaults. */
 export default {
   name: 'LayersStage',
   mixins: [panelMixin],
-  components: { ParamInfo },
+  components: { ParamInfo, LayerRow },
 
   computed: {
-    /**
-     * Tonal levels quantise hatch spacing into steps. From above that only
-     * applies to fixed-angle hatching; the camera view always hatches by level.
-     */
-    usesTonalLevels() {
-      return this.toneStyle === 'hatch' && (this.isHorizon || this.hatchDirection === 'angle');
-    },
-    algorithmDescription() {
-      const distinct = [...new Set(this.techniques)];
-      if (distinct.length === 0) return '';
-      if (distinct.length > 1) return 'Multiple algorithms selected. Results may overlap.';
-      const found = this.algorithms.find((a) => a.id === distinct[0]);
-      return found ? found.description : '';
-    },
-    /**
-     * The camera view hatches with lines between the depth lines, so their
-     * count sets the shading too, whether or not the ridge lines are drawn.
-     */
-    /** What a line distance comes to on this sheet, in the map view; the camera view's depends on the ground. */
-    ridgeSpacingLines() {
-      const spacing = Number(this.ridgeSpacing);
-      if (!(spacing > 0) || this.isHorizon) return null;
-      const page = createPage({ paper: this.paper, orientation: this.orientation, margin: Number(this.margin) });
-      return Math.floor(page.drawable.height / spacing) + 1;
-    },
-    showsLineCount() {
-      return this.drawsRows || (this.isHorizon && this.toneStyle === 'hatch' &&
-        this.techniques.includes('hillshade-hatching'));
-    },
-    isContourFamily() {
-      return this.techniques.some(a => a.indexOf('contours') === 0 || a === 'tanaka');
-    },
     variesWeight() {
       return this.techniques.some(a => ['tanaka', 'contours-by-level', 'hachures-lehmann', 'drainage'].includes(a));
     },
@@ -265,27 +93,60 @@ export default {
     currentPreset() {
       return getPreset(this.presetId);
     },
-    isFlowFamily() {
-      return this.techniques.some(a => a.indexOf('streamlines') === 0 || a === 'hachures');
-    },
   },
 
   methods: {
-    /** An algorithm's checkbox: checked when an enabled layer of it exists. */
-    toggleTechnique(id, on) {
-      if (on) {
-        const off = this.layers.find((layer) => layer.technique === id && !layer.enabled);
-        if (off) off.enabled = true;
-        else if (!this.techniques.includes(id)) this.layers.push(newLayer(appState, id));
-      } else {
-        this.layers = this.layers.filter((layer) => layer.technique !== id);
-      }
+    toggleRow(id) {
+      this.expandedLayerId = this.expandedLayerId === id ? null : id;
     },
 
-    /** The pen the panel shows for a technique: its first layer's, first slot. */
-    techniquePen(id) {
-      const layer = this.layers.find((l) => l.technique === id && l.enabled);
-      return layer ? layer.pens[getAlgorithm(id).pens[0].slot] : { color: '#161616', width: 0.25 };
+    /** A technique chosen in the Add layer select: a new layer at the end of the stack, opened. */
+    addLayer(select) {
+      const technique = select.value;
+      select.value = '';
+      if (!technique) return;
+      const layer = newLayer(appState, technique);
+      this.layers.push(layer);
+      this.expandedLayerId = layer.id;
+    },
+
+    duplicate(index) {
+      const copy = duplicateLayerAt(appState, index);
+      if (copy) this.expandedLayerId = copy.id;
+    },
+
+    remove(index) {
+      const layer = this.layers[index];
+      deleteLayerAt(appState, index);
+      if (layer && this.expandedLayerId === layer.id) this.expandedLayerId = null;
+    },
+
+    // --- drag to reorder ------------------------------------------------------
+    // Pointer events on the handle, captured by the list (a stable element: a
+    // row's own node is moved in the DOM as the order changes, which would drop
+    // a capture held on it). Works for mouse, pen and touch alike.
+    onHandleDown(event, layer) {
+      const list = this.$refs.list;
+      if (list.setPointerCapture) {
+        try { list.setPointerCapture(event.pointerId); } catch (e) { /* the pointer is already gone */ }
+      }
+      this.layerDrag = { id: layer.id, pointerId: event.pointerId };
+    },
+    onDragMove(event) {
+      if (!this.layerDrag || event.pointerId !== this.layerDrag.pointerId) return;
+      const rows = Array.from(this.$refs.list.querySelectorAll('.layer-row'));
+      let target = rows.findIndex((row) => event.clientY < row.getBoundingClientRect().bottom);
+      if (target < 0) target = rows.length - 1;
+      const from = this.layers.findIndex((l) => l.id === this.layerDrag.id);
+      if (from >= 0 && target !== from) moveLayer(appState, from, target);
+    },
+    onDragEnd(event) {
+      if (!this.layerDrag || (event && event.pointerId !== this.layerDrag.pointerId)) return;
+      const list = this.$refs.list;
+      if (list.releasePointerCapture && event) {
+        try { list.releasePointerCapture(event.pointerId); } catch (e) { /* already released */ }
+      }
+      this.layerDrag = null;
     },
 
     onPresetChosen(id) {
@@ -300,3 +161,9 @@ export default {
   },
 };
 </script>
+
+<style lang='stylus'>
+.layer-list
+  margin 6px 0
+  touch-action pan-y
+</style>

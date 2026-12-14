@@ -54,3 +54,40 @@ export function duplicateLayer(state, layer) {
   copy.name = `${layer.name} copy`;
   return copy;
 }
+
+/** Move the layer at `from` so it sits at index `to` (both clamped to the list); no-op for a bad `from`. */
+export function moveLayer(state, from, to) {
+  const list = state.layers;
+  if (!(from >= 0 && from < list.length)) return;
+  const target = Math.max(0, Math.min(list.length - 1, to));
+  if (target === from) return;
+  const [layer] = list.splice(from, 1);
+  list.splice(target, 0, layer);
+}
+
+/** Insert a duplicate of the layer at `index` right after it; returns the copy (or null). */
+export function duplicateLayerAt(state, index) {
+  const layer = state.layers[index];
+  if (!layer) return null;
+  const copy = duplicateLayer(state, layer);
+  state.layers.splice(index + 1, 0, copy);
+  return copy;
+}
+
+/** Remove the layer at `index`. */
+export function deleteLayerAt(state, index) {
+  if (index >= 0 && index < state.layers.length) state.layers.splice(index, 1);
+}
+
+/**
+ * What typing `raw` into an option's input means, in state form: a number for
+ * 'number' options, '' or a number for 'blankable' ones, `undefined` (ignore the
+ * keystroke) for anything unreadable, such as a number input emptied of a
+ * required value.
+ */
+export function parseOptionInput(option, raw) {
+  const text = String(raw === null || raw === undefined ? '' : raw).trim();
+  if (text === '') return option.kind === 'blankable' ? '' : undefined;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : undefined;
+}
