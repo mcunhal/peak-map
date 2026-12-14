@@ -17,7 +17,9 @@
         </a>
         <a href="#" class='draw peaks' :title='mainActionTitle' @click.prevent='onMainActionClick'>{{mainActionText}}</a>
       </div>
-      <div class='settings-shell' v-if='settingsOpen && shouldDraw'>
+      <div class='settings-panel' v-if='settingsOpen && shouldDraw'>
+      <settings-search></settings-search>
+      <div class='settings-shell'>
       <nav class='stage-rail' role='tablist' aria-label='Settings stages'>
         <a v-for='s in panelStages' :key='s.id' href='#' role='tab'
            :class='{active: panelStage === s.id}'
@@ -51,6 +53,7 @@
         </div>
       </div>
       </div>
+      </div>
 
     </div>
 
@@ -71,6 +74,7 @@ import appState from './appState';
 import About from './components/About.vue';
 import EditableLabel from './components/EditableLabel.vue';
 import Loading from './components/Loading.vue';
+import SettingsSearch from './components/SettingsSearch.vue';
 import AreaStage from './components/stages/AreaStage.vue';
 import TerrainStage from './components/stages/TerrainStage.vue';
 import LayersStage from './components/stages/LayersStage.vue';
@@ -97,7 +101,7 @@ const DOCK_MIN_WIDTH = 1000;
 export default {
   name: 'App',
   mixins: [panelMixin],
-  components: { Loading, About, EditableLabel, AreaStage, TerrainStage, LayersStage, OverlaysStage, SheetStage, OutputStage },
+  components: { Loading, About, EditableLabel, SettingsSearch, AreaStage, TerrainStage, LayersStage, OverlaysStage, SheetStage, OutputStage },
 
   mounted() {
     this.onResize = () => { appState.windowWidth = window.innerWidth; appState.sizeDirty = true; if (appState.settingsDocked) appState.updateSizes(); };
@@ -705,6 +709,12 @@ a {
   flex-direction: column;
   box-shadow: none;
   border-right: 1px solid border-color;
+}
+.docked .settings-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .docked .settings-shell {
   flex: 1;
