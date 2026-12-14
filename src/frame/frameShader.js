@@ -22,6 +22,15 @@ export const LIFT_EXPR = '2.0 * uLift * (z - uLiftBase) / uPageHeightMm';
 
 export const MAX_STRIPES = 4;
 
+/**
+ * Stripes fade with their spacing on screen (spacing / fwidth of the distance,
+ * in pixels): full at STRIPE_FADE_FULL_PX or more, gone at STRIPE_FADE_ZERO_PX or
+ * less, a smoothstep between. Dense far ground turns into an even tone instead
+ * of dropouts or moire.
+ */
+export const STRIPE_FADE_FULL_PX = 4.0;
+export const STRIPE_FADE_ZERO_PX = 1.5;
+
 const VERTEX_UNIFORMS = `uniform mat4 uView;
 uniform mat4 uProjection;
 uniform float uGround;
@@ -77,11 +86,14 @@ void main() {
     if (i >= uStripeCount) break;
     // Lines of constant distance ahead of the foot, along the heading.
     float t = dot(vWorld.xy - uFoot, uStripeDir) / uStripeSpacing[i];
-    float w = fwidth(t);
-    if (w > 0.5) continue; // finer than a pixel: skip rather than moire
+    float w = max(fwidth(t), 1e-6); // spacings per pixel
+    float spacingPx = 1.0 / w;
+    float fade = smoothstep(${STRIPE_FADE_ZERO_PX.toFixed(1)}, ${STRIPE_FADE_FULL_PX.toFixed(1)}, spacingPx);
     float dist = abs(fract(t + 0.5) - 0.5);
-    float line = 1.0 - smoothstep(0.0, max(w * uStripeWidthPx * 0.5, 1e-5), dist);
-    colour = mix(colour, uStripeColor[i], line);
+    float line = (1.0 - smoothstep(0.0, max(w * uStripeWidthPx * 0.5, 1e-5), dist)) * fade;
+    // What the faded stripes would cover, as an even tone.
+    float tone = min(0.6, uStripeWidthPx * w) * (1.0 - fade);
+    colour = mix(colour, uStripeColor[i], clamp(line + tone, 0.0, 1.0));
   }
   outColor = vec4(colour, 1.0);
 }

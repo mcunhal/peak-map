@@ -17,6 +17,7 @@ import { cameraLiftMm, liftFromRange, planCameraView } from '../core/sheet';
 import { pageSettings, buildRenderRequest } from '../renderRequest';
 import { sheetAzimuth } from '../lighting';
 import { sampleDims } from './frameJob';
+import { frameGeometryKey } from './frameKey';
 
 /**
  * Camera settings as sent to the worker.
@@ -209,8 +210,8 @@ export function nearMetresPerSample(area, lat) {
  * that bearing and map bearing 0, so `layersFor`/`sheetOptionsFor` put it in
  * every layer's options as they would on a north-up map.
  *
- * `geometryKey` is the JSON of the layers (options, mask and technique, not
- * pens) and the sheet options: a pen colour never changes it.
+ * `geometryKey` is `frameGeometryKey`'s: layers, mask, technique and sheet
+ * options, not pens, names, or the light for layers that do not read it.
  *
  * @returns {{camera, layers, sheetOptions, sourceId, lightAzimuth, geometryKey}}
  */
@@ -226,11 +227,7 @@ export function frameRequestParts(state, frame) {
     }) + frame.heading + 360) % 360;
   const worldState = { ...state, lookDown, sunFollowsView: false, sunAzimuth: lightAzimuth };
   const request = buildRenderRequest(worldState, { camera, bearing: 0, horizon: true, corners: null, overplot: 0 });
-  const geometryKey = JSON.stringify({
-    sourceId: request.sourceId,
-    layers: request.layers.map(({ pens, ...layer }) => layer),
-    sheetOptions: request.sheetOptions,
-  });
+  const geometryKey = frameGeometryKey(request);
   return {
     camera,
     layers: request.layers,

@@ -11,7 +11,8 @@
 <script>
 import appState from '../appState';
 import { requestFrame, isCancellation } from '../renderService';
-import { frameArea, contains } from '../frame/frameArea';
+import { frameArea } from '../frame/frameArea';
+import { needsFrameJob } from '../frame/frameKey';
 import { frameCamera } from '../frame/frameCamera';
 import { frameSetup, frameRequestParts, nearMetresPerSample, fitSheetRect } from '../frame/frameState';
 import { sheetFootprint } from '../dem/horizonRegion';
@@ -127,8 +128,7 @@ export default {
       const { drawable } = createPage(pageSettings(appState));
       const footprint = sheetFootprint({ ...parts.camera, aspect: drawable.width / drawable.height });
 
-      const stale = !this.area || !contains(this.area, footprint) || parts.geometryKey !== this.geometryKey;
-      if (stale) this.request(parts, footprint, drawable);
+      if (needsFrameJob(this.geometryKey, parts.geometryKey, this.area, footprint)) this.request(parts, footprint, drawable);
       if (this.result) this.draw(parts);
     },
 

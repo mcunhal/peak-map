@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   HEIGHT_EXPR, LIFT_EXPR, VERTEX_SHADER, TERRAIN_FRAGMENT_SHADER, LINE_FRAGMENT_SHADER,
-  declaredUniforms, uniformsFor, lineUniformsFor, stripeUniforms, lightDirection, hexToRgb,
+  declaredUniforms, STRIPE_FADE_FULL_PX, STRIPE_FADE_ZERO_PX, uniformsFor, lineUniformsFor, stripeUniforms, lightDirection, hexToRgb,
 } from './frameShader';
 import { frameCamera, frameHeight } from './frameCamera';
 
@@ -153,5 +153,15 @@ describe('GLSL sanity', () => {
     const outs = io(VERTEX_SHADER, 'out');
     expect(outs).toEqual({ vWorld: 'vec3' });
     for (const frag of [TERRAIN_FRAGMENT_SHADER, LINE_FRAGMENT_SHADER]) expect(io(frag, 'in')).toEqual(outs);
+  });
+});
+
+describe('stripe fade', () => {
+  it('fades smoothly between the constants instead of skipping', () => {
+    expect(STRIPE_FADE_FULL_PX).toBe(4);
+    expect(STRIPE_FADE_ZERO_PX).toBe(1.5);
+    expect(TERRAIN_FRAGMENT_SHADER).toContain('smoothstep(1.5, 4.0, spacingPx)');
+    expect(TERRAIN_FRAGMENT_SHADER).not.toContain('continue');
+    expect(TERRAIN_FRAGMENT_SHADER).not.toMatch(/w\s*>\s*0\.5/);
   });
 });
