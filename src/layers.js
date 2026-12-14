@@ -15,6 +15,7 @@
  */
 import { getAlgorithm } from './core/algorithms/index';
 import { defaultLayerOptions } from './core/layerOptions';
+import { PARAM_INFO } from './paramInfo';
 
 /** What a new pen starts as: what `algorithmPens` held for every technique. */
 export const DEFAULT_LAYER_PEN = { color: '#161616', width: 0.25 };
@@ -90,4 +91,11 @@ export function parseOptionInput(option, raw) {
   if (text === '') return option.kind === 'blankable' ? '' : undefined;
   const value = Number(text);
   return Number.isFinite(value) ? value : undefined;
+}
+
+/** An option's label with its unit: `Interval (m)`. The label is the setting's PARAM_INFO label, else its key. */
+export function optionLabel(option) {
+  const entry = PARAM_INFO[option.stateKey];
+  const label = entry ? entry.label : option.key;
+  return option.units ? `${label} (${option.units})` : label;
 }

@@ -76,6 +76,17 @@ const litDarkness = (field, options) =>
 const smoothLines = (lines, iterations) =>
   iterations > 0 ? lines.map((line) => chaikin(line, iterations)) : lines;
 
+/**
+ * Conditions for the shading layer's options (`showIf` in the schema), carried
+ * over from the panel before the layer stack: an option that the layer's own
+ * style, direction or the view would ignore is hidden, and keeps its value.
+ * `options` is the layer's option bag in state form, `context.horizon` says
+ * the camera view is on.
+ */
+const hatchStyle = (options) => (options.toneStyle ?? 'hatch') === 'hatch';
+const dotStyle = (options) => !hatchStyle(options);
+const fixedAngle = (options) => (options.hatchDirection ?? 'contour') === 'angle';
+
 export const ALGORITHMS = {
   ridgeline: {
     id: 'ridgeline',
@@ -373,13 +384,13 @@ export const ALGORITHMS = {
     family: 'shading',
     pens: [{ slot: 'hillshade-hatching', label: 'Shading' }],
     options: [
-      { key: 'angle', stateKey: 'hatchAngle', default: 45, units: '°', kind: 'number' },
-      { key: 'spacing', stateKey: 'hatchSpacing', default: 0.6, units: 'mm', kind: 'number' },
-      { key: 'toneLevels', stateKey: 'hatchLevels', default: 4, units: null, kind: 'number' },
+      { key: 'angle', stateKey: 'hatchAngle', default: 45, units: '°', kind: 'number', showIf: (o, c) => hatchStyle(o) && fixedAngle(o) && !c.horizon },
+      { key: 'spacing', stateKey: 'hatchSpacing', default: 0.6, units: 'mm', kind: 'number', showIf: hatchStyle },
+      { key: 'toneLevels', stateKey: 'hatchLevels', default: 4, units: null, kind: 'number', showIf: (o, c) => hatchStyle(o) && (c.horizon || fixedAngle(o)) },
       { key: 'toneStyle', stateKey: 'toneStyle', default: 'hatch', units: null, kind: 'choice', choices: ['hatch', 'dots'] },
-      { key: 'hatchDirection', stateKey: 'hatchDirection', default: 'contour', units: null, kind: 'choice', choices: ['contour', 'fall', 'angle'] },
-      { key: 'dotSpacing', stateKey: 'dotSpacing', default: 0.6, units: 'mm', kind: 'number' },
-      { key: 'dotLength', stateKey: 'dotLength', default: 0.05, units: 'mm', kind: 'number' },
+      { key: 'hatchDirection', stateKey: 'hatchDirection', default: 'contour', units: null, kind: 'choice', choices: ['contour', 'fall', 'angle'], showIf: (o, c) => hatchStyle(o) && !c.horizon },
+      { key: 'dotSpacing', stateKey: 'dotSpacing', default: 0.6, units: 'mm', kind: 'number', showIf: dotStyle },
+      { key: 'dotLength', stateKey: 'dotLength', default: 0.05, units: 'mm', kind: 'number', showIf: dotStyle },
       { key: 'toneThreshold', stateKey: 'toneThreshold', default: 0.06, units: null, kind: 'number' },
     ],
     defaults: {
@@ -444,6 +455,11 @@ export const ALGORITHMS = {
     },
   },
 };
+
+/** Whether a schema entry is shown for `options` (state form) in `context` ({ horizon }); entries without `showIf` always are. */
+export function optionVisible(option, options, context = {}) {
+  return typeof option.showIf === 'function' ? !!option.showIf(options || {}, context) : true;
+}
 
 export const DEFAULT_ALGORITHM = 'ridgeline';
 

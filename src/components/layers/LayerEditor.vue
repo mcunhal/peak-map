@@ -1,8 +1,8 @@
 <template>
   <div class='layer-editor'>
     <div class='hint'>{{algorithm.description}}</div>
-    <div class='row' v-for='option in options' :key='option.key'>
-      <div class='col'>{{labelOf(option)}}<span class='unit' v-if='option.units'> ({{option.units}})</span><param-info :k='option.stateKey' v-if='hasInfo(option)'></param-info></div>
+    <div class='row' v-for='option in options' :key='option.key' :data-option='option.key'>
+      <div class='col'>{{fullLabel(option)}}<param-info :k='option.stateKey' v-if='hasInfo(option)'></param-info></div>
       <div class='col c-2'>
         <select v-if="option.kind === 'choice'" :value='layer.options[option.key]'
                 @change='setOption(option, $event.target.value)'>
@@ -39,10 +39,11 @@
 <script>
 import ParamInfo from '../ParamInfo.vue';
 import appState from '../../appState';
-import { getAlgorithm } from '../../core/algorithms/index';
+import { getAlgorithm, optionVisible } from '../../core/algorithms/index';
+import { MAX_PITCH } from '../../dem/horizonRegion';
 import { PEN_DEFAULT_KEYS } from '../../core/layerOptions';
 import { PARAM_INFO } from '../../paramInfo';
-import { parseOptionInput } from '../../layers';
+import { parseOptionInput, optionLabel } from '../../layers';
 
 const CHOICE_LABELS = {
   hatch: 'Hatching',
@@ -65,12 +66,22 @@ export default {
   components: { ParamInfo },
   props: { layer: { type: Object, required: true } },
 
+  data() {
+    return { state: appState };
+  },
+
   computed: {
     algorithm() {
       return getAlgorithm(this.layer.technique);
     },
+    /** The schema entries that apply to this layer's current options and view; hidden ones keep their values. */
     options() {
-      return this.algorithm.options;
+      const context = { horizon: this.isHorizon };
+      return this.algorithm.options.filter((o) => optionVisible(o, this.layer.options, context));
+    },
+    /** The camera view is on (see isHorizon in panelMixin). */
+    isHorizon() {
+      return Number(this.state.lookDown) < MAX_PITCH + 0.25;
     },
     pens() {
       return this.algorithm.pens.filter((p) => this.layer.pens[p.slot]);
@@ -81,6 +92,10 @@ export default {
     labelOf(option) {
       const entry = PARAM_INFO[option.stateKey];
       return entry ? entry.label : option.key;
+    },
+    /** The label and its unit as one string: a separate unit span lost its space in the flex row. */
+    fullLabel(option) {
+      return optionLabel(option);
     },
     hasInfo(option) {
       return !!PARAM_INFO[option.stateKey];
@@ -116,3 +131,9 @@ export default {
   },
 };
 </script>
+
+<style lang='stylus'>
+.layer-editor .unit
+  margin-left 4px
+  opacity 0.7
+</style>
