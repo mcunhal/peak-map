@@ -85,21 +85,26 @@ function insideRing(ring, x, y) {
  * @param {object|null} mask
  * @param {number|{x,y}} groundCellSize - metres a sample covers, as `computeGradient` takes it
  * @param {object} [region] - how samples relate to the Earth, for polygons; the field's own by default
- * @returns {Uint8Array|null} one byte per sample, 1 = draw; null for a mask that limits nothing
+ * @returns {Uint8Array|null} one byte per sample, 1 = draw; null for a mask that limits nothing,
+ *   including one whose only criterion is polygons that cannot be placed (an exclude
+ *   mask would otherwise rule out the whole sheet)
  */
 export function maskBitmap(field, surface, mask, groundCellSize, region = field.region) {
   const criteria = maskCriteria(mask);
   if (!criteria) return null;
   const { width, height } = field;
   const inside = new Uint8Array(width * height).fill(1);
+  let limited = false;
 
   if (criteria.elevation) {
+    limited = true;
     for (let i = 0; i < inside.length; ++i) {
       if (!within(field.data[i], criteria.elevation)) inside[i] = 0;
     }
   }
 
   if (criteria.slope) {
+    limited = true;
     const slope = computeSlopeDegrees(computeGradient(surface, { cellSize: groundCellSize }));
     for (let i = 0; i < inside.length; ++i) {
       if (!within(slope.data[i], criteria.slope)) inside[i] = 0;
@@ -119,6 +124,7 @@ export function maskBitmap(field, surface, mask, groundCellSize, region = field.
           .filter((ring) => ring.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)))
       : [];
     if (rings.length) {
+      limited = true;
       for (let y = 0; y < height; ++y) {
         for (let x = 0; x < width; ++x) {
           const i = y * width + x;
@@ -128,17 +134,19 @@ export function maskBitmap(field, surface, mask, groundCellSize, region = field.
     }
   }
 
+  if (!limited) return null;
   if (criteria.exclude) {
     for (let i = 0; i < inside.length; ++i) inside[i] = inside[i] ? 0 : 1;
   }
   return inside;
 }
 
-/** `surface` with every sample the bitmap rules out set to nodata. */
+/** `surface` with every sample the bitmap rules out set to nodata, keeping its range; `surface` itself for a null bitmap. */
 export function maskedField(surface, bitmap) {
+  if (!bitmap) return surface;
   const data = new Float32Array(surface.data);
   for (let i = 0; i < data.length; ++i) if (!bitmap[i]) data[i] = NODATA;
-  return createHeightField({
+  const masked = createHeightField({
     width: surface.width,
     height: surface.height,
     data,
@@ -146,4 +154,8 @@ export function maskedField(surface, bitmap) {
     region: surface.region,
     sheetHeight: surface.sheetHeight,
   });
+  // Scaled as the whole surface is (see computeRange), as the camera view's
+  // clipped lines are: the mask only takes lines away.
+  masked.rangeFrom = surface.rangeFrom || surface;
+  return masked;
 }

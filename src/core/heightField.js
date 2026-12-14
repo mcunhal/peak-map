@@ -124,8 +124,13 @@ export function cutBelow(field, level) {
  *
  * `rowWithHighestPoint` is what the ridgeline iterator aligns its rows to, so the
  * summit always falls on a drawn line rather than between two of them.
+ *
+ * A masked copy (`core/mask.js`) carries `rangeFrom`, the field it was cut from,
+ * and takes its range from that: a mask decides where a layer draws, never how
+ * its contours are spaced or its rows scaled.
  */
 export function computeRange(field, { floor = NODATA } = {}) {
+  if (field.rangeFrom) return computeRange(field.rangeFrom, { floor });
   const { width, height, data } = field;
 
   let minHeight = Infinity;

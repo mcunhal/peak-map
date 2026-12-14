@@ -40,9 +40,6 @@ export const SETTING_STAGE = {
   presetId: 'layers',
   layerTechniques: 'layers',
   weightMode: 'layers',
-  maskMode: 'layers',
-  maskElevation: 'layers',
-  maskSlope: 'layers',
 
   showCompass: 'overlays',
   trackFiles: 'overlays',
@@ -67,6 +64,9 @@ export const SETTING_STAGE = {
   penPlan: 'output',
 };
 
+/** Every layer's mask settings; each is found at the mask section's heading. */
+export const MASK_KEYS = ['maskMode', 'maskElevation', 'maskSlope'];
+
 /** At most this many results. */
 export const MAX_RESULTS = 12;
 
@@ -77,7 +77,8 @@ const isHorizon = (state) => Number(state.lookDown) < MAX_PITCH + 0.25;
  * with an (i), then each current layer's options. `key` is the `PARAM_INFO` key
  * (a layer option's `stateKey`) and `text` is the explanation. Layer options
  * that the layer's current style or the view hides (`showIf`) are left out,
- * as there is no control to go to.
+ * as there is no control to go to. Each layer's mask settings lead to the
+ * mask section's heading, which an expanded layer always shows.
  */
 export function settingsIndex(state) {
   const entries = [];
@@ -98,6 +99,17 @@ export function settingsIndex(state) {
         layerId: layer.id,
         layerName: layer.name,
         optionKey: option.key,
+      });
+    }
+    for (const key of MASK_KEYS) {
+      entries.push({
+        key,
+        label: PARAM_INFO[key].label,
+        text: PARAM_INFO[key].what,
+        stage: 'layers',
+        layerId: layer.id,
+        layerName: layer.name,
+        optionKey: 'maskMode',
       });
     }
   }

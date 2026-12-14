@@ -4,7 +4,8 @@ import { buildTerrainLayers } from './composite';
 import { createRenderCache } from './renderCache';
 import { createPage, createPageMapper } from './page';
 import { coneField, rampField } from './testFields';
-import { isNoData } from './heightField';
+import { isNoData, computeRange } from './heightField';
+import { chooseLevels } from './algorithms/contours';
 
 const page = createPage({ paper: 'A4', orientation: 'landscape', margin: 10 });
 
@@ -120,6 +121,15 @@ describe('maskBitmap', () => {
     expect(reverse[10 * SIZE + 10]).toBe(0);
     expect(reverse[30 * SIZE + 30]).toBe(1);
   });
+
+  it('limits nothing when its only polygons cannot be placed', () => {
+    const field = coneField(SIZE, SIZE);
+    const square = [[5, 5], [20, 5], [20, 20], [5, 20]];
+    // No region, or one that puts the ring behind the camera: an exclude mask must not rule out the sheet.
+    expect(maskBitmap(field, field, { mode: 'exclude', polygons: [square] }, 1, null)).toBe(null);
+    const behind = { sampleFromLngLat: () => ({ x: NaN, y: NaN }) };
+    expect(maskBitmap(field, field, { mode: 'exclude', polygons: [square] }, 1, behind)).toBe(null);
+  });
 });
 
 describe('maskedField', () => {
@@ -132,6 +142,13 @@ describe('maskedField', () => {
       else expect(isNoData(cut.data[i])).toBe(true);
     }
     expect(field.data[0]).toBe(0);
+  });
+
+  it('keeps the whole surface\'s range, so auto contours keep their levels', () => {
+    const field = coneField(SIZE, SIZE);
+    const cut = maskedField(field, maskBitmap(field, field, { mode: 'include', elevation: [50, null] }, 1));
+    expect(computeRange(cut)).toEqual(computeRange(field));
+    expect(chooseLevels(cut, { count: 10 })).toEqual(chooseLevels(field, { count: 10 }));
   });
 });
 

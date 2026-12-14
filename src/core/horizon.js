@@ -1132,6 +1132,8 @@ export function buildHorizonLayers({
       });
     }
   }
+  // The skyline and whatever follows the layers are never masked.
+  activeMask = null;
 
   if (view.skyline) {
     const lines = [];

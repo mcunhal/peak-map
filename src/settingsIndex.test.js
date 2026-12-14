@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { settingsIndex, searchSettings, controlSelector, SETTING_STAGE, MAX_RESULTS } from './settingsIndex';
+import { settingsIndex, searchSettings, controlSelector, SETTING_STAGE, MAX_RESULTS, MASK_KEYS } from './settingsIndex';
 import { PANEL_STAGES } from './panelStages';
 import { PARAM_INFO } from './paramInfo';
 import { ALGORITHMS } from './core/algorithms/index';
@@ -62,7 +62,7 @@ describe('settingsIndex', () => {
     const own = settingsIndex(state).filter((e) => e.layerId);
     for (const layer of state.layers) {
       const keys = own.filter((e) => e.layerId === layer.id).map((e) => e.key);
-      expect(keys).toEqual(ALGORITHMS[layer.technique].options.map((o) => o.stateKey));
+      expect(keys).toEqual([...ALGORITHMS[layer.technique].options.map((o) => o.stateKey), ...MASK_KEYS]);
     }
     expect(own.filter((e) => e.layerId === 'L3').every((e) => e.layerName === 'Fine contours' && e.stage === 'layers')).toBe(true);
   });
@@ -84,7 +84,7 @@ describe('settingsIndex', () => {
 
   it('indexes every PARAM_INFO setting somewhere, on a sheet or in a schema', () => {
     const schemaKeys = new Set(Object.values(ALGORITHMS).flatMap((a) => a.options.map((o) => o.stateKey)));
-    const missing = Object.keys(PARAM_INFO).filter((k) => !SETTING_STAGE[k] && !schemaKeys.has(k));
+    const missing = Object.keys(PARAM_INFO).filter((k) => !SETTING_STAGE[k] && !schemaKeys.has(k) && !MASK_KEYS.includes(k));
     expect(missing).toEqual([]);
   });
 });
@@ -138,5 +138,14 @@ describe('controlSelector', () => {
   it('names an option key that the layer editor really renders', () => {
     const entry = settingsIndex(stateWith('contours')).find((e) => e.layerId);
     expect(ALGORITHMS.contours.options.map((o) => o.key)).toContain(entry.optionKey);
+  });
+});
+
+describe('masks in the search', () => {
+  it('finds each layer\'s mask at its section heading', () => {
+    const state = stateWith('contours', 'hachures');
+    const found = searchSettings(settingsIndex(state), 'mask').filter((e) => e.key === 'maskMode');
+    expect(found.map((e) => e.layerId)).toEqual(state.layers.map((l) => l.id));
+    expect(controlSelector(found[0])).toBe(`[data-layer="${state.layers[0].id}"] [data-option="maskMode"]`);
   });
 });
