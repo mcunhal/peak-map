@@ -34,6 +34,7 @@
  */
 import { createHeightField, isNoData, NODATA, computeRange, cutSea } from './heightField';
 import { cacheKey, memoOrCompute } from './renderCache';
+import { maskCriteria, maskBitmap } from './mask';
 import { sampleGrid, computeDarkness } from './derived';
 import { contourLevels, chooseLevels, smoothedShadeClasses } from './algorithms/contours';
 import { blurGrid, chaikin } from './smooth';
@@ -774,8 +775,56 @@ export function buildHorizonLayers({
     return Math.min(bands - 1, Math.max(0, Math.floor((Math.log(d / near) / Math.log(far / near)) * bands)));
   };
 
+  // The layer being drawn's mask as a bitmap over the field's samples, or null.
+  // Techniques draw unmasked, and the lines are clipped to it on the way to
+  // millimetres (`toBands`), which is where every layer's output passes.
+  let activeMask = null;
+  const maskBitmaps = new Map();
+  const maskOf = (layer) => {
+    if (!maskCriteria(layer.mask)) return null;
+    if (!maskBitmaps.has(layer)) {
+      const key = cacheKey(layer.mask);
+      maskBitmaps.set(layer, memoOrCompute(cache, field, key === null ? null : `mask:${key}`, () =>
+        maskBitmap(cut, field, layer.mask, groundCells(), region)));
+    }
+    return maskBitmaps.get(layer);
+  };
+
+  /**
+   * Whether the pixel (u, v) shows ground the mask lets through, read through the
+   * buffers' `FX`/`FY` (the field sample each pixel shows). A pixel with no
+   * ground is let through: nothing there to mask, and it keeps the ends of a
+   * line from being cut on a neighbour that happens to be sky.
+   */
+  const unmasked = (bitmap, u, v) => {
+    const i = Math.min(bh - 1, Math.max(0, Math.round(v))) * bw + Math.min(bw - 1, Math.max(0, Math.round(u)));
+    if (isNoData(buffers.FX[i]) || isNoData(buffers.FY[i])) return true;
+    const x = Math.min(W - 1, Math.max(0, Math.round(buffers.FX[i])));
+    const y = Math.min(H - 1, Math.max(0, Math.round(buffers.FY[i])));
+    return bitmap[y * W + x] === 1;
+  };
+
+  /** The runs of `lines` that stay inside the mask: lines are cut where it begins, not dropped. */
+  const clipToMask = (lines, bitmap) => {
+    const out = [];
+    for (const line of lines) {
+      let run = [];
+      for (let i = 0; i < line.length; i += 2) {
+        if (unmasked(bitmap, line[i], line[i + 1])) {
+          run.push(line[i], line[i + 1]);
+        } else {
+          if (run.length >= 4) out.push(run);
+          run = [];
+        }
+      }
+      if (run.length >= 4) out.push(run);
+    }
+    return out;
+  };
+
   /** Pixel polylines to millimetres, split into depth bands. */
-  const toBands = (lines) => {
+  const toBands = (allLines) => {
+    const lines = activeMask ? clipToMask(allLines, activeMask) : allLines;
     const out = Array.from({ length: bands }, () => []);
     for (const line of lines) {
       let run = [];
@@ -933,6 +982,7 @@ export function buildHorizonLayers({
     // from the sheet's bag.
     const bag = layer.options;
     const options = { ...definition.defaults, ...bag };
+    activeMask = maskOf(layer);
 
     if (id === 'ridgeline') {
       pushBanded(layer, 'ridgeline', isolines(buffers.FY, depthRowsFor(bag)));

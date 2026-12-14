@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createHorizonRegion, viewExtent, cameraForTarget, liftWeight } from '../dem/horizonRegion';
 import { createHeightField, isNoData } from './heightField';
 import { polylineLength } from './optimize';
+import { createRenderCache } from './renderCache';
 import { horizonGradient, rasteriseHorizon, buildHorizonLayers, depthLineDepths, contourTiers, thinCrowded, depthLinesBySpacing, MAX_RIDGE_LINES } from './horizon';
 
 const drawable = { x: 10, y: 10, width: 180, height: 120 };
@@ -454,5 +455,107 @@ describe('depthLinesBySpacing', () => {
 
   it('skips depths behind the camera', () => {
     expect(depthLinesBySpacing(500, 20000, 8, () => null)).toEqual([]);
+  });
+});
+
+describe('masks in the camera view', () => {
+  const W = 120, H = 180;
+  // Seen at 35 degrees below level, over a cone 1000 m high at (6000 m ahead, 0 across).
+  const tilted = createHorizonRegion({ lng: -7.6, lat: 40.3, heading: 0, pitch: 35, altitude: 3000, aspect: 1.5, maxDistance: 40000 });
+  const camera = { altitude: 3000, pitch: 35 };
+  const cone = (depth, across) => 1000 * Math.max(0, 1 - Math.hypot(depth - 6000, across) / 5000);
+  const field = fieldOn(tilted, W, H, cone);
+  const draw = (layer, extra = {}) =>
+    buildHorizonLayers({ field, region: tilted, page, layers: [layer], sheetOptions: {}, camera, ...extra });
+  const contours = (mask) => ({ id: 'L1', technique: 'contours', options: { interval: 100 }, pens: {}, ...(mask === undefined ? {} : { mask }) });
+  const band = { mode: 'include', elevation: [250, 650], slope: null, polygons: [] };
+
+  /** The elevation under each point of every line drawn, read back through the buffers. */
+  function elevationsUnder(result) {
+    const { buffers } = result;
+    const out = [];
+    for (const layer of result.layers) {
+      if (layer.id === 'skyline') continue;
+      for (const line of layer.polylines) {
+        for (let i = 0; i < line.length; i += 2) {
+          const u = Math.round((line[i] - drawable.x) * buffers.pxPerMm - 0.5);
+          const v = Math.round((line[i + 1] - drawable.y) * buffers.pxPerMm - 0.5);
+          const at = Math.min(buffers.height - 1, Math.max(0, v)) * buffers.width + Math.min(buffers.width - 1, Math.max(0, u));
+          const x = Math.round(buffers.FX[at]);
+          const y = Math.round(buffers.FY[at]);
+          if (!isNoData(buffers.FX[at])) out.push(field.data[y * W + x]);
+        }
+      }
+    }
+    return out;
+  }
+
+  it('keeps the lines inside an elevation band and nothing outside it', () => {
+    const free = elevationsUnder(draw(contours(null)));
+    expect(free.some((e) => e < 150)).toBe(true);
+    expect(free.some((e) => e > 750)).toBe(true);
+    const masked = elevationsUnder(draw(contours(band)));
+    expect(masked.length).toBeGreaterThan(20);
+    // A sample's elevation differs from the line's level by the slope across a pixel.
+    for (const e of masked) {
+      expect(e).toBeGreaterThan(250 - 60);
+      expect(e).toBeLessThan(650 + 60);
+    }
+  });
+
+  it('draws the rest of the sheet when the band is excluded', () => {
+    const masked = elevationsUnder(draw(contours({ ...band, mode: 'exclude' })));
+    expect(masked.length).toBeGreaterThan(20);
+    for (const e of masked) expect(e < 250 + 60 || e > 650 - 60).toBe(true);
+    expect(masked.some((e) => e < 150)).toBe(true);
+    expect(masked.some((e) => e > 750)).toBe(true);
+  });
+
+  it('cuts a line where the mask begins instead of dropping it whole', () => {
+    // A ridge line across the cone climbs over 450 m in the middle: only that
+    // stretch goes, and the rest of the line, each side of it, stays.
+    const ridges = (mask) => ({ id: 'L1', technique: 'ridgeline', options: { rowCount: 30 }, pens: {}, ...(mask === undefined ? {} : { mask }) });
+    const length = (result) => result.layers.find((l) => l.id.startsWith('ridgeline')).polylines.reduce((n, line) => n + polylineLength(line), 0);
+    const free = draw(ridges(null));
+    const masked = draw(ridges({ mode: 'include', elevation: [null, 450], slope: null, polygons: [] }));
+    expect(length(masked)).toBeLessThan(length(free));
+    expect(length(masked)).toBeGreaterThan(0.5 * length(free));
+    for (const e of elevationsUnder(masked)) expect(e).toBeLessThan(450 + 60);
+  });
+
+  it('does not change a layer without a mask, or with one that limits nothing', () => {
+    const plain = draw(contours(undefined)).layers;
+    expect(draw(contours(null)).layers).toEqual(plain);
+    expect(draw(contours({ mode: 'exclude', elevation: null, slope: null, polygons: [] })).layers).toEqual(plain);
+  });
+
+  it('leaves the skyline alone', () => {
+    // A level view, where the far hills against the sky make a skyline.
+    const level = fieldOn(region, W, H, (depth, across) =>
+      500 + 400 * Math.exp(-((depth - 6000) ** 2 + (across - 500) ** 2) / 2.5e6) + 900 * Math.exp(-((depth - 14000) ** 2 + (across + 2000) ** 2) / 1.5e7));
+    const skyline = (mask) => buildHorizonLayers({ field: level, region, page, sheetOptions: {}, layers: [contours(mask)] })
+      .layers.find((l) => l.id === 'skyline');
+    const free = skyline(null);
+    expect(free).toBeTruthy();
+    expect(skyline({ mode: 'include', elevation: [800, null], slope: null, polygons: [] })).toEqual(free);
+    expect(skyline({ mode: 'exclude', elevation: [800, null], slope: null, polygons: [] })).toEqual(free);
+  });
+
+  it('masks one layer and not another', () => {
+    const result = buildHorizonLayers({
+      field, region: tilted, page, sheetOptions: {}, camera,
+      layers: [{ ...contours(band), id: 'L1' }, { ...contours(null), id: 'L2' }],
+    });
+    const under = (suffix) => elevationsUnder({ ...result, layers: result.layers.filter((l) => l.id.endsWith(suffix)) });
+    expect(Math.max(...under('@L1'))).toBeLessThan(650 + 60);
+    expect(Math.max(...under('@L2'))).toBeGreaterThan(750);
+  });
+
+  it('is not remembered across masks: a changed mask changes the lines', () => {
+    const cache = createRenderCache();
+    const a = draw(contours(band), { cache }).layers;
+    const b = draw(contours({ ...band, elevation: [650, 1000] }), { cache }).layers;
+    expect(b).not.toEqual(a);
+    expect(draw(contours(band), { cache }).layers).toEqual(a);
   });
 });
