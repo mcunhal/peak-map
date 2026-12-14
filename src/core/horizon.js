@@ -49,7 +49,7 @@ import { DEFAULT_PEN, layersFromLegacy, layerRecord } from './layerRecords';
 // Field-sized results (cuts, smoothed fields, raster buffers) are kept few per owner.
 const BULKY = { bulky: true };
 
-const EARTH_RADIUS = 6371000;
+export const EARTH_RADIUS = 6371000;
 // The paper spacing, in millimetres, that Distant detail 0.5 lets terrain lines
 // close up to. Twice that at 0, none at 1.
 const RELAXED_SPACING_MM = 1.5;
@@ -57,7 +57,7 @@ const RELAXED_SPACING_MM = 1.5;
 const CROWDING = new Set(['streamlines', 'streamlines-contour', 'hachures', 'hachures-lehmann']);
 // Standard terrestrial refraction: light bends with the Earth and lifts distant
 // ground by about a seventh of the curvature drop.
-const REFRACTION = 0.13;
+export const REFRACTION = 0.13;
 const DEG = Math.PI / 180;
 
 /** Defaults for the camera, in the units the app sends. */
