@@ -214,3 +214,109 @@ describe('one layer per technique matches the old input', () => {
     });
   }
 });
+
+describe('camera-view lines are kept per layer', () => {
+  /** A cache that also records which layer-line entries were computed. */
+  function spyCache() {
+    const inner = createRenderCache();
+    const computed = [];
+    return {
+      ...inner,
+      computed,
+      memo(owner, key, compute, options) {
+        return inner.memo(owner, key, () => {
+          if (typeof key === 'string' && key.startsWith('lines:')) computed.push(key);
+          return compute();
+        }, options);
+      },
+    };
+  }
+  const run = (spy, layers, extra = {}) =>
+    buildHorizonLayers({ field, region, page, camera, cache: spy, layers, sheetOptions: SHEET, ...extra }).layers;
+  const three = (spacing = 3) => [
+    layer('L1', 'ridgeline', { rowCount: 40, ridgeSpacing: spacing }, PEN_A),
+    layer('L2', 'contours', { interval: 100 }, PEN_B),
+    layer('L3', 'tanaka', { interval: 120, classes: 3 }, PEN_A),
+  ];
+
+  it('draws nothing again for an identical second composition', () => {
+    const spy = spyCache();
+    const first = run(spy, three());
+    expect(spy.computed).toHaveLength(3);
+    const warm = spy.stats();
+    const second = run(spy, three());
+    expect(spy.stats().misses).toBe(warm.misses);
+    expect(spy.computed).toHaveLength(3);
+    expect(second).toEqual(first);
+  });
+
+  it('draws only the layer whose option changed', () => {
+    const spy = spyCache();
+    run(spy, three(3));
+    spy.computed.length = 0;
+    const changed = run(spy, three(5));
+    expect(spy.computed).toHaveLength(1);
+    expect(spy.computed[0]).toContain('"ridgeSpacing":5');
+    expect(changed.filter((l) => l.id !== 'skyline')).toHaveLength(run(spy, three(5)).filter((l) => l.id !== 'skyline').length);
+  });
+
+  it('keeps two layers of one technique apart', () => {
+    const spy = spyCache();
+    const out = run(spy, [
+      layer('L1', 'ridgeline', { rowCount: 30 }, PEN_A),
+      layer('L2', 'ridgeline', { rowCount: 90 }, PEN_B),
+    ]);
+    expect(new Set(spy.computed).size).toBe(2);
+    expect(lines(byId(out, 'ridgeline@L2'))).toBeGreaterThan(lines(byId(out, 'ridgeline@L1')));
+  });
+
+  it('restyling a pen or renaming ids reuses the lines', () => {
+    const spy = spyCache();
+    run(spy, [layer('L1', 'contours', { interval: 100 }, PEN_A)]);
+    const out = run(spy, [layer('L9', 'contours', { interval: 100 }, PEN_B)]);
+    expect(spy.computed).toHaveLength(1);
+    const l = byId(out, 'contours@L9');
+    expect([l.penColor, l.penWidth, l.penRef]).toEqual([PEN_B.color, PEN_B.width, 'layer:L9/contours']);
+  });
+
+  it('does not hand out the cached lines themselves', () => {
+    const spy = spyCache();
+    const a = run(spy, [layer('L1', 'contours', { interval: 100 }, PEN_A)]);
+    const before = JSON.stringify(a);
+    for (const l of a) { l.polylines[0].fill(0); l.polylines.length = 0; }
+    const b = run(spy, [layer('L1', 'contours', { interval: 100 }, PEN_A)]);
+    expect(JSON.stringify(b)).toBe(before);
+  });
+
+  it('draws again when a sheet-level input the lines read changes', () => {
+    const base = three();
+    for (const change of [
+      { camera: { ...camera, distantDetail: 0.1 } },
+      { camera: { ...camera, depthBands: 2 } },
+      { sheetOptions: { ...SHEET, azimuth: 90 } },
+    ]) {
+      const spy = spyCache();
+      run(spy, base);
+      spy.computed.length = 0;
+      run(spy, base, change);
+      expect(spy.computed.length, JSON.stringify(Object.keys(change))).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps masked layers in the mask bucket, and a changed mask draws again', () => {
+    const spy = spyCache();
+    const masked = (hi) => ({ ...layer('L1', 'contours', { interval: 100 }, PEN_A), mask: { mode: 'include', elevation: [0, hi], slope: null, polygons: [] } });
+    const probe = [];
+    const memo = spy.memo;
+    spy.memo = (owner, key, compute, options) => {
+      if (typeof key === 'string' && key.startsWith('lines:')) probe.push(Boolean(options && options.mask));
+      return memo(owner, key, compute, options);
+    };
+    run(spy, [masked(1200)]);
+    run(spy, [masked(1200)]);
+    expect(probe).toEqual([true, true]);
+    expect(spy.computed).toHaveLength(1);
+    run(spy, [masked(1000)]);
+    expect(spy.computed).toHaveLength(2);
+  });
+});

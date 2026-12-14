@@ -751,22 +751,29 @@ export function buildHorizonLayers({
   // so the default from behind the viewer's left shoulder is about 225.
   const azimuth = Number.isFinite(sheetOptions.azimuth) ? sheetOptions.azimuth : 225;
   const lit = field;
-  const darkGrid = computeDarkness(horizonGradient(lit, region), {
-    azimuth,
-    altitude: 45,
-    zFactor: view.exaggeration,
-    gamma: 0.8,
-  });
-  let dark = new Float32Array(bw * bh).fill(NODATA);
-  for (let i = 0; i < dark.length; ++i) {
-    if (isNoData(buffers.FY[i])) continue;
-    const d = sampleGrid(darkGrid, buffers.FX[i], buffers.FY[i]);
-    dark[i] = isNoData(d) ? 0 : d;
-  }
-  // A shadow edge that wanders from pixel to pixel chops the shading lines
-  // into fragments; a little blur in paper space settles it.
-  dark = blurGrid(dark, bw, bh, 0.4 * pxPerMm);
-  const darkBuffer = { width: bw, height: bh, data: dark };
+  // Worked out the first time a layer asks, so a render whose layers all come from
+  // the cache does not pay for it.
+  let shade = null;
+  const shading = () => {
+    if (shade) return shade;
+    const darkGrid = computeDarkness(horizonGradient(lit, region), {
+      azimuth,
+      altitude: 45,
+      zFactor: view.exaggeration,
+      gamma: 0.8,
+    });
+    let dark = new Float32Array(bw * bh).fill(NODATA);
+    for (let i = 0; i < dark.length; ++i) {
+      if (isNoData(buffers.FY[i])) continue;
+      const d = sampleGrid(darkGrid, buffers.FX[i], buffers.FY[i]);
+      dark[i] = isNoData(d) ? 0 : d;
+    }
+    // A shadow edge that wanders from pixel to pixel chops the shading lines
+    // into fragments; a little blur in paper space settles it.
+    dark = blurGrid(dark, bw, bh, 0.4 * pxPerMm);
+    shade = { dark, darkBuffer: { width: bw, height: bh, data: dark } };
+    return shade;
+  };
 
   const bands = Math.max(1, Math.min(3, Math.round(view.depthBands || 1)));
   const bandOf = (u, v) => {
@@ -947,13 +954,32 @@ export function buildHorizonLayers({
   const layers = [];
   const bandName = (base, b) => (bands === 1 ? base : `${base}-${['near', 'mid', 'far'][bands === 2 ? b * 2 : b]}`);
 
-  const pushBanded = (layer, base, lines, extra = {}) => {
+  // What one layer drew, before any pen touches it: a list of parts, each the
+  // polylines of one name in millimetres, split into depth bands. This is what
+  // the render cache keeps; ids, pens and weights are applied on the way out
+  // (`emitParts`), so restyling never recomputes, and the cached lines are
+  // copied on the way out so nothing downstream can modify them.
+  let drawn = null;
+  const pushBanded = (_layer, base, lines, extra = {}) => {
+    drawn.push({ base, bands: toBands(lines), dots: Boolean(extra.dots) });
+  };
+  const pushWeighted = (base, lines, weight) => {
+    drawn.push({ base, bands: toBands(lines), weight });
+  };
+  const emitParts = (layer, list) => {
     const pen = layer.pen;
-    toBands(lines).forEach((polylines, b) => {
-      if (!polylines.length) return;
-      const name = layer.outId(bandName(base, b));
-      layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), penRef: layer.penRef, polylines, ...(extra.dots ? { dots: true } : {}) });
-    });
+    for (const part of list) {
+      part.bands.forEach((polylines, b) => {
+        if (!polylines.length) return;
+        const name = layer.outId(bandName(part.base, b));
+        const copy = polylines.map((line) => line.slice());
+        if (part.weight !== undefined) {
+          layers.push({ id: name, label: name, penColor: pen.color, ...weighted(layer, part.weight), polylines: copy });
+        } else {
+          layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), penRef: layer.penRef, polylines: copy, ...(part.dots ? { dots: true } : {}) });
+        }
+      });
+    }
   };
 
   const samplesPerMm = W / drawable.width;
@@ -972,14 +998,8 @@ export function buildHorizonLayers({
     return levelsMemo.get(key);
   };
 
-  for (const layer of layerList) {
-    const id = layer.technique;
-    let definition;
-    try {
-      definition = getAlgorithm(id);
-    } catch {
-      continue;
-    }
+  /** Draw one layer into `drawn`: the lines, banded and in millimetres, before any pen. */
+  const drawLayer = (layer, id, definition) => {
     // This layer's own settings: what a technique reads is read from here, never
     // from the sheet's bag.
     const bag = layer.options;
@@ -988,12 +1008,12 @@ export function buildHorizonLayers({
 
     if (id === 'ridgeline') {
       pushBanded(layer, 'ridgeline', isolines(buffers.FY, depthRowsFor(bag)));
-      continue;
+      return;
     }
 
     if (id === 'contours') {
       pushBanded(layer, 'contours', relaxedIsolines(zLevels(options)));
-      continue;
+      return;
     }
 
     if (id === 'contours-by-level') {
@@ -1004,40 +1024,21 @@ export function buildHorizonLayers({
       // Minor lines only where every one is legible; index lines thin out by
       // their own, wider, interval and carry the form further away.
       pushBanded(layer, 'contours', relaxedIsolines(levels, minor, { flat: true }));
-      const indexLines = relaxedIsolines(index);
-      const pen = layer.pen;
-      toBands(indexLines).forEach((polylines, b) => {
-        if (!polylines.length) return;
-        const name = layer.outId(bandName('index-contours', b));
-        // Index contours are heavier, as on a printed map: a second pass with one
-        // pen, or a wider pen if the plot is set up for swapping.
-        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(layer, 1), polylines });
-      });
-      continue;
+      // Index contours are heavier, as on a printed map: a second pass with one
+      // pen, or a wider pen if the plot is set up for swapping.
+      pushWeighted('index-contours', relaxedIsolines(index), 1);
+      return;
     }
 
     if (id === 'tanaka') {
       const lines = relaxedIsolines(zLevels(options));
-      const groups = smoothedShadeClasses(lines, darkBuffer, {
+      const groups = smoothedShadeClasses(lines, shading().darkBuffer, {
         classes: Math.max(2, options.classes || 3),
         window: 1.5 * pxPerMm,
         minRun: 4 * pxPerMm,
       });
-      const pen = layer.pen;
-      groups.forEach((group, g) => {
-        toBands(group.polylines).forEach((polylines, b) => {
-          if (!polylines.length) return;
-          const name = layer.outId(bandName(`tanaka-${g + 1}`, b));
-          layers.push({
-            id: name,
-            label: name,
-            penColor: pen.color,
-            ...weighted(layer, group.weight),
-            polylines,
-          });
-        });
-      });
-      continue;
+      groups.forEach((group, g) => pushWeighted(`tanaka-${g + 1}`, group.polylines, group.weight));
+      return;
     }
 
     if (id === 'hillshade-hatching') {
@@ -1045,9 +1046,9 @@ export function buildHorizonLayers({
       if (options.toneStyle === 'dots') {
         const spacing = (Number.isFinite(bag.dotSpacing) ? bag.dotSpacing : 0.85) * pxPerMm;
         const length = (Number.isFinite(bag.dotLength) ? bag.dotLength : 0.2) * pxPerMm;
-        const dots = stipple(darkBuffer, { spacing, threshold });
+        const dots = stipple(shading().darkBuffer, { spacing, threshold });
         pushBanded(layer, 'dots', dotsAsPolylines(dots, length), { dots: true });
-        continue;
+        return;
       }
       // Hatching in perspective is more lines of equal depth, between the ridge
       // lines, where the visible face is in shadow: half-way lines once it is
@@ -1085,6 +1086,7 @@ export function buildHorizonLayers({
           stretch[i] = span && change > 1e-6 ? span / change : 0;
         }
       }
+      const { dark } = shading();
       const all = [];
       for (let level = 1; level <= levels; ++level) {
         const parts = 2 ** level;
@@ -1103,7 +1105,7 @@ export function buildHorizonLayers({
         all.push(...isolines(data, at));
       }
       pushBanded(layer, 'shading', all);
-      continue;
+      return;
     }
 
     // Anything else is computed on the ground and kept where it is seen.
@@ -1116,7 +1118,6 @@ export function buildHorizonLayers({
     // One layer per group, as the map view makes them: a weighted algorithm's
     // heavier group keeps its extra passes or wider pen. Poured into one layer
     // they all drew alike, and the weight and light controls did nothing.
-    const pen = layer.pen;
     for (const group of groups) {
       let visible = [];
       for (const line of group.polylines) visible.push(...seenRuns(line, field, buffers, region));
@@ -1127,13 +1128,53 @@ export function buildHorizonLayers({
         pushBanded(layer, id, visible, group.dots ? { dots: true } : {});
         continue;
       }
-      toBands(visible).forEach((polylines, b) => {
-        if (!polylines.length) return;
-        const name = layer.outId(bandName(group.name, b));
-        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(layer, group.weight), polylines });
-      });
+      pushWeighted(group.name, visible, group.weight);
     }
+  };
+
+  // What a layer's lines depend on beyond the buffers they are kept under (the
+  // owner: a different field, camera, smoothing, sea level, drawable or pixel
+  // density is a different buffers object): its technique, its options and mask
+  // (every setting it reads comes through `layer.options`, including the sheet's
+  // own merged in), and the view settings the buffers' key leaves out because the
+  // rasteriser does not read them but the drawing does: depth bands and distant
+  // detail (ridge-line rows, the relaxed gap, contour thinning), the light's
+  // azimuth (the darkness that tanaka, shading and the ground algorithms read)
+  // and the sea level (contour levels start above it). Not the id, name or pens:
+  // those are applied on the way out, so a restyle or a renamed layer still hits,
+  // and two layers with the same settings share one entry.
+  const drawnKey = (layer) => {
+    const key = cacheKey({
+      technique: layer.technique,
+      options: layer.options,
+      mask: maskCriteria(layer.mask) ? layer.mask : null,
+      bands,
+      distantDetail: view.distantDetail,
+      azimuth,
+      oceanLevel: Number.isFinite(sheetOptions.oceanLevel) ? sheetOptions.oceanLevel : null,
+    }, { precision: GEOMETRY_PRECISION });
+    return key === null ? null : `lines:${key}`;
+  };
+
+  for (const layer of layerList) {
+    const id = layer.technique;
+    let definition;
+    try {
+      definition = getAlgorithm(id);
+    } catch {
+      continue;
+    }
+    // Kept under the buffers: they are the owner every result below is read from.
+    const list = memoOrCompute(cache, buffers, drawnKey(layer), () => {
+      drawn = [];
+      drawLayer(layer, id, definition);
+      const done = drawn;
+      drawn = null;
+      return done;
+    }, { mask: Boolean(maskCriteria(layer.mask)) });
+    emitParts(layer, list);
   }
+
   // The skyline and whatever follows the layers are never masked.
   activeMask = null;
 

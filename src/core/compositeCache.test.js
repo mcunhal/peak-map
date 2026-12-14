@@ -231,8 +231,10 @@ describe('buildHorizonLayers with a cache', () => {
     const before = cache.stats();
     const second = run({ ...args, algorithmOptions: { interval: 250 }, cache });
     const after = cache.stats();
-    expect(after.misses).toBe(before.misses);
-    expect(after.hits - before.hits).toBe(before.misses);
+    // The cut, the smoothing and the buffers are all hits; only the two layers'
+    // lines are drawn again (the old input shares one bag, so a changed interval
+    // changes every layer's options and each is kept under its own key).
+    expect(after.misses - before.misses).toBe(2);
     expect(second.buffers).toBe(first.buffers);
     const ridge = (r) => r.layers.filter((l) => l.id === 'ridgeline');
     expect(ridge(second)).toEqual(ridge(first));
