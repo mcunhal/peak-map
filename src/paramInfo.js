@@ -85,6 +85,27 @@ export const PARAM_INFO = {
       'Straight down (90°), lifts the planar drawings — contours, hachures, shading, streamlines — onto the same relief the ridge lines are lifted by, and cuts them where nearer relief hides them. Off, they lie flat on the sheet under the ridge lines, overlapping as ink does. Works without ridge lines selected: the relief still hides, it is just not drawn. It turns on by itself when ridge lines and a planar layer are first selected together, since the two cannot line up otherwise; untick it after and it stays off. Tilted views are always draped, since the camera sees the ground itself.',
     related: ['heightScale', 'occlude', 'layerTechniques'],
   },
+  maskMode: {
+    label: 'Mask',
+    units: 'none, include or exclude',
+    what:
+      'Limits where this layer draws, by height and by steepness. Include draws the layer only where the ground meets every limit set; Exclude draws it everywhere else. None draws it everywhere. The ground outside the mask is treated like sea: lines stop at its edge, and in the camera view the skyline does not follow it, since the mask is not part of the land. The first ridge-line layer is the relief the other layers are draped on, so while the sheet is draped it is drawn whole whatever its mask.',
+    related: ['maskElevation', 'maskSlope', 'oceanLevel'],
+  },
+  maskElevation: {
+    label: 'Mask elevation',
+    units: 'metres, minimum and maximum',
+    what:
+      'The heights the mask acts on, read from the ground after the ocean level cut. Leave a limit empty to leave that end open: a minimum of 1500 alone is everything above 1500 m. With both empty the mask does not look at height. Together with a slope range, a place must meet both.',
+    related: ['maskMode', 'maskSlope', 'oceanLevel'],
+  },
+  maskSlope: {
+    label: 'Mask slope',
+    units: 'degrees, minimum and maximum',
+    what:
+      'The steepness the mask acts on, in degrees from level (0) to a cliff (90), measured on the smoothed ground in real units, so it does not change with the detail. Leave a limit empty to leave that end open: a minimum of 35 alone is everything steeper than 35 degrees. With both empty the mask does not look at steepness. Together with an elevation range, a place must meet both.',
+    related: ['maskMode', 'maskElevation', 'terrainSmoothing'],
+  },
   demSource: {
     label: 'Elevation data',
     units: 'source',

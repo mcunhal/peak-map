@@ -4,6 +4,7 @@
  */
 import { getAlgorithm } from './core/algorithms/index';
 import { PEN_DEFAULT_KEYS } from './core/layerOptions';
+import { maskCriteria } from './core/mask';
 
 /** The names a pen colour is described by, with a representative colour each. */
 export const COLOR_NAMES = [
@@ -110,5 +111,6 @@ export function layerSummary(layer, state) {
     .filter(Boolean)
     .map((pen) => `${num(pen.width)} ${colorName(pen.color)}`);
   if (pens.length) parts.push(pens.join(' + '));
+  if (maskCriteria(layer.mask)) parts.push('masked');
   return parts.join(' · ');
 }

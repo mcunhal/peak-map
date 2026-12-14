@@ -45,6 +45,7 @@ export function layerRecord(layer, pens) {
     id: layer.id,
     technique: layer.technique,
     options: layer.options || {},
+    mask: layer.mask || null,
     outId: (name) => `${name}@${layer.id}`,
     penRef: `layer:${layer.id}/${slot}`,
     pen: (layer.pens && layer.pens[slot]) || pens.terrain || DEFAULT_PEN,

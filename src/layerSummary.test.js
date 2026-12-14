@@ -67,4 +67,16 @@ describe('layerSummary', () => {
       expect(layerSummary(make(id), sheet()), id).toMatch(/ · \d/);
     }
   });
+
+  it('says so when a layer is masked', () => {
+    const layer = make('contours', { options: { interval: 10 }, ...pen('#8b5a2b', 0.3, 'contours') });
+    layer.mask = { mode: 'include', elevation: [500, null], slope: null, polygons: [] };
+    expect(layerSummary(layer, sheet())).toBe('10 m · 0.3 brown · masked');
+  });
+
+  it('does not, for a mask that limits nothing', () => {
+    const layer = make('contours', { options: { interval: 10 }, ...pen('#8b5a2b', 0.3, 'contours') });
+    layer.mask = { mode: 'include', elevation: null, slope: [null, ''], polygons: [] };
+    expect(layerSummary(layer, sheet())).toBe('10 m · 0.3 brown');
+  });
 });

@@ -11,6 +11,7 @@ import { flattenForRequest } from './gpx/trackFiles';
 import { draftDetail } from './renderPolicy';
 import { getAlgorithm } from './core/algorithms/index';
 import { optionsForLayer } from './core/layerOptions';
+import { maskForRequest } from './core/mask';
 
 export function pageSettings(state) {
   return {
@@ -94,7 +95,7 @@ function sheetOptionsFor(state, bearing) {
 }
 
 /**
- * The enabled layers as the worker takes them: `{id, technique, options, pens}`
+ * The enabled layers as the worker takes them: `{id, technique, options, pens, mask?}`
  * in plot order, `options` being the sheet's with the layer's own on top, in
  * request form (blank to null, numbers as numbers, ridge lines' row count worked
  * out from the count and the distance).
@@ -129,7 +130,16 @@ function layersFor(state, sheetOptions) {
     for (const [slot, pen] of Object.entries(layer.pens || {})) {
       pens[slot] = { color: pen.color, width: Number(pen.width) };
     }
-    return { id: layer.id, technique: layer.technique, options: optionsForLayer(sheetOptions, { options: own }), pens };
+    // Only a mask that limits something travels, so the request of a layer
+    // without one is what it was before masks.
+    const mask = maskForRequest(layer.mask);
+    return {
+      id: layer.id,
+      technique: layer.technique,
+      options: optionsForLayer(sheetOptions, { options: own }),
+      pens,
+      ...(mask ? { mask } : {}),
+    };
   });
 }
 

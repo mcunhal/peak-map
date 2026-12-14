@@ -37,6 +37,29 @@ describe('layerGeometryKey', () => {
       expect(layerGeometryKey(l)).not.toBe(key);
     });
   }
+  describe('with the mask shape the editor writes', () => {
+    const masked = () => {
+      const l = base();
+      l[0].mask = { mode: 'include', elevation: [500, null], slope: null, polygons: [] };
+      return l;
+    };
+    const maskKey = layerGeometryKey(masked());
+    it('differs from no mask', () => {
+      expect(maskKey).not.toBe(key);
+    });
+    for (const [what, change] of Object.entries({
+      mode: (m) => { m.mode = 'exclude'; },
+      elevation: (m) => { m.elevation = [500, 900]; },
+      slope: (m) => { m.slope = [10, 30]; },
+      polygons: (m) => { m.polygons = [[[0, 0], [1, 0], [1, 1]]]; },
+    })) {
+      it(`changes with the mask's ${what}`, () => {
+        const l = masked();
+        change(l[0].mask);
+        expect(layerGeometryKey(l)).not.toBe(maskKey);
+      });
+    }
+  });
   it('handles no layers', () => {
     expect(layerGeometryKey(undefined)).toBe('[]');
   });

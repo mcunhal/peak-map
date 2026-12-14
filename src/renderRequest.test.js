@@ -100,4 +100,13 @@ describe('the request\'s layers', () => {
     expect(withRidge[2].options.rowCount).toBe(20);
     expect(layersOf(sheet(['contours']))[0].options).toMatchObject({ rowCount: 60, ridgeSpacing: null });
   });
+
+  it('carry a mask only when it limits something', () => {
+    const state = sheet(['contours'], ['contours', { mask: { mode: 'exclude', elevation: ['500', ''], slope: null, polygons: [] } }], ['contours', { mask: { mode: 'include', elevation: null, slope: null, polygons: [] } }]);
+    const [plain, masked, empty] = layersOf(state);
+    expect('mask' in plain).toBe(false);
+    expect('mask' in empty).toBe(false);
+    expect(masked.mask).toEqual({ mode: 'exclude', elevation: [500, null], slope: null, polygons: [] });
+    expect(Object.keys(plain)).toEqual(['id', 'technique', 'options', 'pens']);
+  });
 });

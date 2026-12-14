@@ -40,6 +40,9 @@ export const SETTING_STAGE = {
   presetId: 'layers',
   layerTechniques: 'layers',
   weightMode: 'layers',
+  maskMode: 'layers',
+  maskElevation: 'layers',
+  maskSlope: 'layers',
 
   showCompass: 'overlays',
   trackFiles: 'overlays',

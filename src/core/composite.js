@@ -30,6 +30,7 @@ import { blurField } from './smooth';
 import { cacheKey, memoOrCompute } from './renderCache';
 import { optionsForLayer } from './layerOptions';
 import { DEFAULT_PEN, layersFromLegacy, layerRecord } from './layerRecords';
+import { maskCriteria, maskBitmap, maskedField } from './mask';
 
 // Field-sized results (cuts, blurs) are kept few per owner; algorithm lines are not.
 const BULKY = { bulky: true };
@@ -244,9 +245,27 @@ export function buildTerrainLayers({
    * new arrays, and the drape walk (`projectFieldPolyline`) only reads them and
    * builds projected points.
    */
-  const terrainGroups = (algorithmId, options) =>
-    memoOrCompute(cache, surface, algorithmCacheKey(algorithmId, options), () =>
-      renderTerrain(surface, algorithmId, options));
+  const terrainGroups = (algorithmId, options, from = surface) =>
+    memoOrCompute(cache, from, algorithmCacheKey(algorithmId, options), () =>
+      renderTerrain(from, algorithmId, options));
+
+  /**
+   * The surface a layer draws on: the shared one, or for a masked layer a copy
+   * with the masked samples cut to nodata. The copy is kept under the surface by
+   * the mask's key, and is the owner its lines are kept under, so a changed mask
+   * is a different owner and never finds the old lines. A mask that cannot be
+   * keyed (not plain data) is rebuilt each time and keeps nothing.
+   */
+  const surfaces = new Map();
+  const surfaceOf = (layer) => {
+    if (!maskCriteria(layer.mask)) return surface;
+    if (!surfaces.has(layer)) {
+      const key = cacheKey(layer.mask);
+      surfaces.set(layer, memoOrCompute(cache, surface, key === null ? null : `mask:${key}`, () =>
+        maskedField(surface, maskBitmap(field, surface, layer.mask, groundCellSize, region)), BULKY));
+    }
+    return surfaces.get(layer);
+  };
 
   const trackDots = { dotPitch: mm(dotPitch, 0.9), dotLength: mm(dotLength, 0.3) };
 
@@ -397,8 +416,13 @@ export function buildTerrainLayers({
           trackMode,
           ...trackDots,
         });
+        // A masked relief layer keeps the tracks, which are hidden by the whole
+        // terrain, and takes its own lines from the masked surface.
+        const drawn = maskCriteria(layer.mask)
+          ? { ...scene, terrain: renderRidgelineScene(surfaceOf(layer), options).terrain }
+          : scene;
         layers.push(
-          ...buildLayers(scene, mapper, {
+          ...buildLayers(drawn, mapper, {
             terrainPen: layer.pen,
             trackPens: pens.tracks || [],
             terrainId: layer.outId(layer.technique),
@@ -409,7 +433,7 @@ export function buildTerrainLayers({
         continue;
       }
 
-      const groups = terrainGroups(layer.technique, options);
+      const groups = terrainGroups(layer.technique, options, surfaceOf(layer));
       layers.push(
         ...layersFromGroups(layer, groups, (group) => toMm(group.polylines))
       );
@@ -440,7 +464,7 @@ export function buildTerrainLayers({
     const groupsByLayer = new Map();
 
     for (const layer of planarLayers) {
-      const groups = terrainGroups(layer.technique, optionsFor(layer));
+      const groups = terrainGroups(layer.technique, optionsFor(layer), surfaceOf(layer));
       groupsByLayer.set(layer, groups);
       for (const group of groups) {
         drapes.push({ id: drapeKey(layer, groups, group), polylines: group.polylines });
@@ -482,7 +506,7 @@ export function buildTerrainLayers({
     for (const layer of layerList) {
       if (layer === reliefLayer || getAlgorithm(layer.technique).planar) continue;
       layers.push(
-        ...layersFromGroups(layer, terrainGroups(layer.technique, optionsFor(layer)), (group) =>
+        ...layersFromGroups(layer, terrainGroups(layer.technique, optionsFor(layer), surfaceOf(layer)), (group) =>
           toMm(group.polylines)
         )
       );
