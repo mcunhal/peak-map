@@ -43,6 +43,7 @@ import { splitByVisibility } from './scene';
 import { heightAt } from './variables';
 import { buildLayers } from './layers';
 import { LINE_STYLES } from './dash';
+import { DEFAULT_PEN, layersFromLegacy, layerRecord } from './layerRecords';
 
 // Field-sized results (cuts, smoothed fields, raster buffers) are kept few per owner.
 const BULKY = { bulky: true };
@@ -655,6 +656,14 @@ export function depthLineDepths(count, near, far, distantDetail = 0.5) {
  *
  * plus the skyline, as its own layer for a heavier pen.
  *
+ * Takes either a list of `layers` ({id, technique, options, pens}, enabled only,
+ * in plotting order, with `sheetOptions` for what belongs to the sheet) or the old
+ * input (`algorithmIds` and one shared `algorithmOptions` bag), which draws exactly
+ * what it always did. With layers, every setting that is one technique's (line
+ * count and spacing, contour levels, tanaka classes, hatching tone and spacing)
+ * is read from that layer's options, and the output ids are `<name>@<layer id>`.
+ * The cut, the smoothing, the buffers, the light and the skyline stay shared.
+ *
  * `cache` (a `createRenderCache()`) keeps the cut, the smoothed field and the
  * screen buffers per field; without one nothing is kept.
  */
@@ -662,6 +671,8 @@ export function buildHorizonLayers({
   field: suppliedField,
   region,
   page,
+  layers: suppliedLayers = null,
+  sheetOptions: suppliedSheetOptions = null,
   algorithmIds,
   algorithmOptions = {},
   camera = {},
@@ -680,13 +691,16 @@ export function buildHorizonLayers({
   // wider pen per layer. See `layersFromGroups` in composite.js.
   const byPasses = (weightMode || 'passes') === 'passes';
   const maxPasses = Math.max(1, Math.round(weightPasses || 3));
-  const weighted = (pen, weight, id) => ({
-    penRef: `algorithm:${id}`,
+  const weighted = (layer, weight) => ({
+    penRef: layer.penRef,
     ...(byPasses
-      ? { penWidth: Number(pen.width), passes: Math.max(1, Math.round(weight * maxPasses)) }
+      ? { penWidth: Number(layer.pen.width), passes: Math.max(1, Math.round(weight * maxPasses)) }
       : { penWidth: Number((0.15 + weight * 0.35).toFixed(2)), passes: 1, widthFromWeight: true }),
   });
-  const ids = algorithmIds && algorithmIds.length ? algorithmIds : ['ridgeline'];
+  const sheetOptions = suppliedLayers ? (suppliedSheetOptions || {}) : algorithmOptions;
+  const layerList = suppliedLayers
+    ? suppliedLayers.map((layer) => layerRecord(layer, pens))
+    : layersFromLegacy(algorithmIds, algorithmOptions, pens);
   const drawable = page.drawable;
   // The foreground is sampled far finer than any DEM: a 10 m pixel spans dozens
   // of samples there, and its facets show as kinks in every line. Smoothing by
@@ -706,9 +720,9 @@ export function buildHorizonLayers({
   // only read below: `Float32Array.from(buffers.Z)` and `new Float32Array(buffers.FY)`
   // copy before they write, and the isolines read the buffers as they are.
   const regionKey = cacheKey([region.camera, region.slopeMax, region.halfTan]);
-  const cut = Number.isFinite(algorithmOptions.oceanLevel)
-    ? memoOrCompute(cache, suppliedField, `cutSea:${algorithmOptions.oceanLevel}`, () =>
-        cutSea(suppliedField, algorithmOptions.oceanLevel), BULKY)
+  const cut = Number.isFinite(sheetOptions.oceanLevel)
+    ? memoOrCompute(cache, suppliedField, `cutSea:${sheetOptions.oceanLevel}`, () =>
+        cutSea(suppliedField, sheetOptions.oceanLevel), BULKY)
     : suppliedField;
   const field = view.smoothing > 0 && regionKey !== null
     ? memoOrCompute(cache, cut, cacheKey(['smoothByDistance', regionKey, view.smoothing]), () =>
@@ -732,7 +746,7 @@ export function buildHorizonLayers({
   // How dark the visible ground is. The light is measured like every other
   // view's, clockwise from the top of the sheet — here, from straight ahead —
   // so the default from behind the viewer's left shoulder is about 225.
-  const azimuth = Number.isFinite(algorithmOptions.azimuth) ? algorithmOptions.azimuth : 225;
+  const azimuth = Number.isFinite(sheetOptions.azimuth) ? sheetOptions.azimuth : 225;
   const lit = field;
   const darkGrid = computeDarkness(horizonGradient(lit, region), {
     azimuth,
@@ -832,7 +846,6 @@ export function buildHorizonLayers({
     return lines;
   };
 
-  const lineCount = Math.max(2, Math.round(algorithmOptions.rowCount || 60));
   // From the nearest ground the camera actually sees. Level ground meets the
   // bottom edge at about twice the near distance, but a slope rising beside the
   // camera shows much nearer than that, and would otherwise be left blank.
@@ -858,53 +871,76 @@ export function buildHorizonLayers({
   // many lines as fit with that much paper between them. Measured down the
   // middle of the sheet over level ground, which is where the spacing is an
   // honest distance; hills then move lines about from there.
-  const ridgeSpacing = Number(algorithmOptions.ridgeSpacing);
-  const depths = ridgeSpacing > 0
-    ? depthLinesBySpacing(lineFrom, lineTo, ridgeSpacing * pxPerMm, (e) => {
-        const p = buffers.project(W / 2, region.rowOfPivot(H, e), buffers.ground);
-        return p ? p.v : null;
-      })
-    : depthLineDepths(lineCount, lineFrom, lineTo, view.distantDetail);
-  const depthRows = depths.map((e) => region.rowOfPivot(H, e)).filter((r) => r > 0 && r < H - 1);
+  //
+  // A function of one layer's options, since two ridge-line layers may ask for
+  // different densities; layers with the same inputs share the result. A layer
+  // that does not set Distant detail reads the sheet's (the camera's).
+  const depthRowsMemo = new Map();
+  const depthRowsFor = (bag) => {
+    const lineCount = Math.max(2, Math.round(bag.rowCount || 60));
+    const ridgeSpacing = Number(bag.ridgeSpacing);
+    const distant = Number.isFinite(bag.distantDetail) ? bag.distantDetail : view.distantDetail;
+    const key = JSON.stringify([lineCount, ridgeSpacing > 0 ? ridgeSpacing : 0, distant]);
+    if (!depthRowsMemo.has(key)) {
+      const depths = ridgeSpacing > 0
+        ? depthLinesBySpacing(lineFrom, lineTo, ridgeSpacing * pxPerMm, (e) => {
+            const p = buffers.project(W / 2, region.rowOfPivot(H, e), buffers.ground);
+            return p ? p.v : null;
+          })
+        : depthLineDepths(lineCount, lineFrom, lineTo, distant);
+      depthRowsMemo.set(key, depths.map((e) => region.rowOfPivot(H, e)).filter((r) => r > 0 && r < H - 1));
+    }
+    return depthRowsMemo.get(key);
+  };
 
   const layers = [];
-  const penFor = (id) =>
-    (pens.algorithmPens && pens.algorithmPens[id]) || pens.terrain || { color: '#161616', width: 0.3 };
   const bandName = (base, b) => (bands === 1 ? base : `${base}-${['near', 'mid', 'far'][bands === 2 ? b * 2 : b]}`);
 
-  const pushBanded = (id, lines, extra = {}) => {
-    const pen = penFor(extra.penOf || id);
+  const pushBanded = (layer, base, lines, extra = {}) => {
+    const pen = layer.pen;
     toBands(lines).forEach((polylines, b) => {
       if (!polylines.length) return;
-      const name = bandName(id, b);
-      layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), penRef: `algorithm:${extra.penOf || id}`, polylines, ...(extra.dots ? { dots: true } : {}) });
+      const name = layer.outId(bandName(base, b));
+      layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), penRef: layer.penRef, polylines, ...(extra.dots ? { dots: true } : {}) });
     });
   };
 
   const samplesPerMm = W / drawable.width;
-  const zLevels = (options) =>
-    chooseLevels(field, {
-      interval: options.interval || null,
-      count: options.count || 25,
-      oceanLevel: Number.isFinite(algorithmOptions.oceanLevel) ? algorithmOptions.oceanLevel : -Infinity,
-    });
+  const levelsMemo = new Map();
+  const zLevels = (options) => {
+    const interval = options.interval || null;
+    const count = options.count || 25;
+    const key = JSON.stringify([interval, count]);
+    if (!levelsMemo.has(key)) {
+      levelsMemo.set(key, chooseLevels(field, {
+        interval,
+        count,
+        oceanLevel: Number.isFinite(sheetOptions.oceanLevel) ? sheetOptions.oceanLevel : -Infinity,
+      }));
+    }
+    return levelsMemo.get(key);
+  };
 
-  for (const id of ids) {
+  for (const layer of layerList) {
+    const id = layer.technique;
     let definition;
     try {
       definition = getAlgorithm(id);
     } catch {
       continue;
     }
-    const options = { ...definition.defaults, ...algorithmOptions };
+    // This layer's own settings: what a technique reads is read from here, never
+    // from the sheet's bag.
+    const bag = layer.options;
+    const options = { ...definition.defaults, ...bag };
 
     if (id === 'ridgeline') {
-      pushBanded('ridgeline', isolines(buffers.FY, depthRows));
+      pushBanded(layer, 'ridgeline', isolines(buffers.FY, depthRowsFor(bag)));
       continue;
     }
 
     if (id === 'contours') {
-      pushBanded('contours', relaxedIsolines(zLevels(options)));
+      pushBanded(layer, 'contours', relaxedIsolines(zLevels(options)));
       continue;
     }
 
@@ -915,15 +951,15 @@ export function buildHorizonLayers({
       const minor = levels.filter((_, i) => i % every !== 0);
       // Minor lines only where every one is legible; index lines thin out by
       // their own, wider, interval and carry the form further away.
-      pushBanded('contours', relaxedIsolines(levels, minor, { flat: true }), { penOf: id });
+      pushBanded(layer, 'contours', relaxedIsolines(levels, minor, { flat: true }));
       const indexLines = relaxedIsolines(index);
-      const pen = penFor(id);
+      const pen = layer.pen;
       toBands(indexLines).forEach((polylines, b) => {
         if (!polylines.length) return;
-        const name = bandName('index-contours', b);
+        const name = layer.outId(bandName('index-contours', b));
         // Index contours are heavier, as on a printed map: a second pass with one
         // pen, or a wider pen if the plot is set up for swapping.
-        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(pen, 1, id), polylines });
+        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(layer, 1), polylines });
       });
       continue;
     }
@@ -935,16 +971,16 @@ export function buildHorizonLayers({
         window: 1.5 * pxPerMm,
         minRun: 4 * pxPerMm,
       });
-      const pen = penFor(id);
+      const pen = layer.pen;
       groups.forEach((group, g) => {
         toBands(group.polylines).forEach((polylines, b) => {
           if (!polylines.length) return;
-          const name = bandName(`tanaka-${g + 1}`, b);
+          const name = layer.outId(bandName(`tanaka-${g + 1}`, b));
           layers.push({
             id: name,
             label: name,
             penColor: pen.color,
-            ...weighted(pen, group.weight, id),
+            ...weighted(layer, group.weight),
             polylines,
           });
         });
@@ -955,10 +991,10 @@ export function buildHorizonLayers({
     if (id === 'hillshade-hatching') {
       const threshold = Number.isFinite(options.toneThreshold) ? options.toneThreshold : 0.06;
       if (options.toneStyle === 'dots') {
-        const spacing = (Number.isFinite(algorithmOptions.dotSpacing) ? algorithmOptions.dotSpacing : 0.85) * pxPerMm;
-        const length = (Number.isFinite(algorithmOptions.dotLength) ? algorithmOptions.dotLength : 0.2) * pxPerMm;
+        const spacing = (Number.isFinite(bag.dotSpacing) ? bag.dotSpacing : 0.85) * pxPerMm;
+        const length = (Number.isFinite(bag.dotLength) ? bag.dotLength : 0.2) * pxPerMm;
         const dots = stipple(darkBuffer, { spacing, threshold });
-        pushBanded('dots', dotsAsPolylines(dots, length), { penOf: id, dots: true });
+        pushBanded(layer, 'dots', dotsAsPolylines(dots, length), { dots: true });
         continue;
       }
       // Hatching in perspective is more lines of equal depth, between the ridge
@@ -972,8 +1008,8 @@ export function buildHorizonLayers({
       // would still be at least `spacing` apart on the paper; past that, more
       // lines only make a solid grey.
       const levels = Math.max(1, Math.min(5, Math.round(options.toneLevels || 4)));
-      const minGap = (Number.isFinite(algorithmOptions.spacing) ? algorithmOptions.spacing : 0.9) * pxPerMm;
-      const rows = [...depthRows].sort((a, b) => a - b);
+      const minGap = (Number.isFinite(bag.spacing) ? bag.spacing : 0.9) * pxPerMm;
+      const rows = [...depthRowsFor(bag)].sort((a, b) => a - b);
       const rowGap = new Float32Array(H);
       for (let k = 0; k + 1 < rows.length; ++k) {
         for (let r = Math.max(0, Math.ceil(rows[k])); r <= Math.min(H - 1, Math.floor(rows[k + 1])); ++r) {
@@ -1014,21 +1050,21 @@ export function buildHorizonLayers({
         }
         all.push(...isolines(data, at));
       }
-      pushBanded('shading', all, { penOf: id });
+      pushBanded(layer, 'shading', all);
       continue;
     }
 
     // Anything else is computed on the ground and kept where it is seen.
     const sized = {};
     for (const [key, fallback] of Object.entries({ separation: 4, minStroke: 0.8, maxStroke: 3.5, gap: 1.2, spacing: 0.9, hachureSpacing: 1.1 })) {
-      sized[key] = (Number.isFinite(algorithmOptions[key]) ? algorithmOptions[key] : fallback) * samplesPerMm;
+      sized[key] = (Number.isFinite(bag[key]) ? bag[key] : fallback) * samplesPerMm;
     }
     if (sized.separation) sized.stepSize = Math.max(0.25, sized.separation / 8);
     const groups = renderTerrain(lit, id, { ...options, ...sized, groundCellSize: groundCells() });
     // One layer per group, as the map view makes them: a weighted algorithm's
     // heavier group keeps its extra passes or wider pen. Poured into one layer
     // they all drew alike, and the weight and light controls did nothing.
-    const pen = penFor(id);
+    const pen = layer.pen;
     for (const group of groups) {
       let visible = [];
       for (const line of group.polylines) visible.push(...seenRuns(line, field, buffers, region));
@@ -1036,13 +1072,13 @@ export function buildHorizonLayers({
       // paper as the ground recedes; thin them to what the gap allows.
       if (CROWDING.has(id)) visible = thinCrowded(visible, relaxedGap);
       if (groups.length === 1) {
-        pushBanded(id, visible, group.dots ? { dots: true } : {});
+        pushBanded(layer, id, visible, group.dots ? { dots: true } : {});
         continue;
       }
       toBands(visible).forEach((polylines, b) => {
         if (!polylines.length) return;
-        const name = bandName(group.name, b);
-        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(pen, group.weight, id), polylines });
+        const name = layer.outId(bandName(group.name, b));
+        layers.push({ id: name, label: name, penColor: pen.color, ...weighted(layer, group.weight), polylines });
       });
     }
   }
@@ -1059,7 +1095,17 @@ export function buildHorizonLayers({
       }
     }
     if (run.length >= 4) lines.push(run);
-    const pen = (pens.algorithmPens && pens.algorithmPens.skyline) || penFor('ridgeline');
+    // The sheet's own pen, else the first ridge-line layer's (the old pen for the
+    // skyline was the ridge lines'), else the terrain pen. The old input keeps
+    // the ridge lines' pen whether or not they are drawn.
+    const firstRidge = suppliedLayers
+      ? layerList.find((layer) => layer.technique === 'ridgeline')
+      : layersFromLegacy(['ridgeline'], algorithmOptions, pens)[0];
+    const pen = pens.skyline
+      || (pens.algorithmPens && pens.algorithmPens.skyline)
+      || (firstRidge && firstRidge.pen)
+      || pens.terrain
+      || DEFAULT_PEN;
     const polylines = lines.map((line) => {
       const out = [];
       for (let i = 0; i < line.length; i += 2) out.push(...buffers.toMm(line[i], line[i + 1]));

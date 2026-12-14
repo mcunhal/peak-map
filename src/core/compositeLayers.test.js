@@ -59,6 +59,26 @@ describe('buildTerrainLayers with a list of layers', () => {
     expect(coarse.penRef).toBe('layer:L2/contours');
   });
 
+  it('draws a second ridge-line layer when the sheet is draped', () => {
+    const layers = draw(
+      [
+        layer('L1', 'ridgeline', { rowCount: 20 }, PEN_A),
+        layer('L2', 'contours', { interval: 50 }, PEN_B),
+        layer('L3', 'ridgeline', { rowCount: 50 }, { color: '#00aa00', width: 0.5 }),
+      ],
+      { drape: true }
+    );
+    const ids = layers.map((l) => l.id);
+    expect(ids).toContain('ridgeline@L1');
+    expect(ids).toContain('contours@L2');
+    expect(ids).toContain('ridgeline@L3');
+    const first = byId(layers, 'ridgeline@L1');
+    const second = byId(layers, 'ridgeline@L3');
+    expect(second.polylines.length).toBeGreaterThan(first.polylines.length);
+    expect(second.penColor).toBe('#00aa00');
+    expect(second.penRef).toBe('layer:L3/ridgeline');
+  });
+
   it('keeps the plotting order it is given', () => {
     const layers = draw([
       layer('L2', 'contours', { interval: 50 }, PEN_B),

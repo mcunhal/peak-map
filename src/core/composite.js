@@ -29,6 +29,7 @@ import { regionCellSizes, regionFromBbox } from '../dem/tileMath';
 import { blurField } from './smooth';
 import { cacheKey, memoOrCompute } from './renderCache';
 import { optionsForLayer } from './layerOptions';
+import { DEFAULT_PEN, layersFromLegacy, layerRecord } from './layerRecords';
 
 // Field-sized results (cuts, blurs) are kept few per owner; algorithm lines are not.
 const BULKY = { bulky: true };
@@ -66,7 +67,6 @@ const MILLIMETRE_OPTIONS = {
  */
 const DEFAULT_SMOOTHING_MM = 0.5;
 
-const DEFAULT_PEN = { color: '#161616', width: 0.3 };
 
 /**
  * The options each algorithm's lines depend on, for its cache key.
@@ -114,50 +114,6 @@ export function algorithmCacheKey(algorithmId, options) {
   }
   const key = cacheKey(picked);
   return key === null ? null : `terrain:${algorithmId}:${key}`;
-}
-
-/**
- * The old input (a list of technique ids, one shared option bag, pens by
- * technique) as the layer records `buildTerrainLayers` runs on.
- *
- * Output must stay byte-identical to before layers existed: ids are the
- * technique's own, with no suffix, and `penRef` is `algorithm:<id>`, which is
- * what `resolvePen` and the restyle path still read. Goes when Task 8 moves the
- * app onto layers.
- *
- * @param {string[]} algorithmIds
- * @param {object}   algorithmOptions - the one bag every technique reads
- * @param {object}   pens             - {terrain, algorithmPens{}}: the pen fallback
- *   is the one `penFor` always used, by technique, then terrain, then the default
- */
-export function layersFromLegacy(algorithmIds, algorithmOptions = {}, pens = {}) {
-  const ids = algorithmIds && algorithmIds.length ? algorithmIds : ['ridgeline'];
-  return ids.map((id) => ({
-    id,
-    technique: id,
-    options: algorithmOptions,
-    outId: (name) => name,
-    penRef: `algorithm:${id}`,
-    pen: (pens.algorithmPens && pens.algorithmPens[id]) || pens.terrain || DEFAULT_PEN,
-  }));
-}
-
-/**
- * A request layer as the record `buildTerrainLayers` runs on. Output ids and
- * labels are `<name>@<layer id>`, so two layers of one technique, which make
- * groups with the same names, never collide. The pen is the layer's own for its
- * slot; every technique has one slot for now, so the slot is the first.
- */
-function layerRecord(layer, pens) {
-  const slot = getAlgorithm(layer.technique).pens[0].slot;
-  return {
-    id: layer.id,
-    technique: layer.technique,
-    options: layer.options || {},
-    outId: (name) => `${name}@${layer.id}`,
-    penRef: `layer:${layer.id}/${slot}`,
-    pen: (layer.pens && layer.pens[slot]) || pens.terrain || DEFAULT_PEN,
-  };
 }
 
 /**
@@ -516,6 +472,18 @@ export function buildTerrainLayers({
       layers.push(
         ...layersFromGroups(layer, groups, (group) =>
           toMm(occluded.get(drapeKey(layer, groups, group)) || [])
+        )
+      );
+    }
+
+    // A second layer of ridge lines (the only non-planar technique) is not the
+    // relief the drapes hang on; it is drawn as it is on a flat sheet, from its
+    // own options, with no tracks. The old input cannot reach this: it has one.
+    for (const layer of layerList) {
+      if (layer === reliefLayer || getAlgorithm(layer.technique).planar) continue;
+      layers.push(
+        ...layersFromGroups(layer, terrainGroups(layer.technique, optionsFor(layer)), (group) =>
+          toMm(group.polylines)
         )
       );
     }

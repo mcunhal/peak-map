@@ -242,7 +242,12 @@ export function planCameraView(request) {
   // `liftWeight`). Only where the map view would lift anything at all: a sheet
   // of flat contours must stay flat as the camera comes off straight down, or
   // the switch between the two pipelines at 90 degrees would show.
-  const ids = algorithms && algorithms.length ? algorithms : [algorithm];
+  const ids = request.layers
+    ? request.layers.map((layer) => layer.technique)
+    : algorithms && algorithms.length ? algorithms : [algorithm];
+  // What belongs to the sheet: from `sheetOptions` for a request with layers,
+  // else the old shared bag.
+  const sheetOptions = request.layers ? (request.sheetOptions || {}) : algorithmOptions;
   const lifts = request.drape || ids.some((id) => {
     try {
       return !getAlgorithm(id).planar;
@@ -250,8 +255,8 @@ export function planCameraView(request) {
       return false;
     }
   });
-  const liftMm = lifts && Number.isFinite(algorithmOptions.heightScale)
-    ? algorithmOptions.heightScale * liftWeight(camera.pitch)
+  const liftMm = lifts && Number.isFinite(sheetOptions.heightScale)
+    ? sheetOptions.heightScale * liftWeight(camera.pitch)
     : 0;
 
   const regionInputs = {
@@ -296,13 +301,14 @@ export function composeCameraView(request, plan, field, range, { cache } = {}) {
     markers = [],
   } = request;
   const { camera, page, ids, liftMm, region } = plan;
+  const sheetOptions = request.layers ? (request.sheetOptions || {}) : algorithmOptions;
 
   // Terrain smoothing arrives in millimetres of paper, like the map view's, and
   // is held constant on the ground at the scale of the map centre, where the
   // camera is aimed. That is what makes the same setting mean the same thing as
   // the camera comes off straight down.
-  if (Number.isFinite(algorithmOptions.smoothing) && Number.isFinite(camera.frameWidth) && camera.frameWidth > 0) {
-    camera.smoothing = algorithmOptions.smoothing * (camera.frameWidth / page.drawable.width);
+  if (Number.isFinite(sheetOptions.smoothing) && Number.isFinite(camera.frameWidth) && camera.frameWidth > 0) {
+    camera.smoothing = sheetOptions.smoothing * (camera.frameWidth / page.drawable.width);
   }
   if (liftMm > 0 && !range.isEmpty && range.heightRange > 0) {
     camera.liftMmPerMetre = liftMm / range.heightRange;
@@ -314,8 +320,11 @@ export function composeCameraView(request, plan, field, range, { cache } = {}) {
     field,
     region,
     page,
-    algorithmIds: ids,
-    algorithmOptions,
+    // A request with `layers` draws them; the old fields stay until the app sends
+    // layers (layer-stack plan, Task 8).
+    ...(request.layers
+      ? { layers: request.layers, sheetOptions }
+      : { algorithmIds: ids, algorithmOptions }),
     camera,
     pens,
     tracks,
