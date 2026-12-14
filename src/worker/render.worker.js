@@ -157,7 +157,7 @@ async function render(request, progress, stillCurrent) {
   ));
   if (!stillCurrent()) return null;
 
-  const algorithmOptions = request.algorithmOptions || {};
+  const algorithmOptions = request.sheetOptions || request.algorithmOptions || {};
   // Reported to the panel, so it describes the drawing rather than the data
   // behind it: a coastal sheet whose lowest sample is 5km of Atlantic seabed
   // would otherwise say it spans ground it never draws.
@@ -219,8 +219,8 @@ async function renderHorizon(request, progress, stillCurrent) {
     optimize: optimizeSettings = {},
     machine = {},
     background = null,
-    algorithmOptions = {},
   } = request;
+  const algorithmOptions = request.sheetOptions || request.algorithmOptions || {};
 
   const plan = planCameraView(request);
   const { page, regionInputs, region, fieldWidth, fieldHeight } = plan;

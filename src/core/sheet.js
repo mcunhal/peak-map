@@ -115,8 +115,14 @@ export function composeMapView(request, plan, field, range, { cache } = {}) {
     onPoints: (found) => { places = found; },
     field,
     mapper,
-    algorithmIds: algorithms && algorithms.length > 0 ? algorithms : [algorithm],
-    algorithmOptions,
+    // A request with `layers` draws them; the old fields stay until the app sends
+    // layers (layer-stack plan, Task 8).
+    ...(request.layers
+      ? { layers: request.layers, sheetOptions: request.sheetOptions || {} }
+      : {
+          algorithmIds: algorithms && algorithms.length > 0 ? algorithms : [algorithm],
+          algorithmOptions,
+        }),
     pens,
     tracks,
     trackMode,

@@ -28,6 +28,7 @@ import { LINE_STYLES } from './dash';
 import { regionCellSizes, regionFromBbox } from '../dem/tileMath';
 import { blurField } from './smooth';
 import { cacheKey, memoOrCompute } from './renderCache';
+import { optionsForLayer } from './layerOptions';
 
 // Field-sized results (cuts, blurs) are kept few per owner; algorithm lines are not.
 const BULKY = { bulky: true };
@@ -116,11 +117,61 @@ export function algorithmCacheKey(algorithmId, options) {
 }
 
 /**
+ * The old input (a list of technique ids, one shared option bag, pens by
+ * technique) as the layer records `buildTerrainLayers` runs on.
+ *
+ * Output must stay byte-identical to before layers existed: ids are the
+ * technique's own, with no suffix, and `penRef` is `algorithm:<id>`, which is
+ * what `resolvePen` and the restyle path still read. Goes when Task 8 moves the
+ * app onto layers.
+ *
+ * @param {string[]} algorithmIds
+ * @param {object}   algorithmOptions - the one bag every technique reads
+ * @param {object}   pens             - {terrain, algorithmPens{}}: the pen fallback
+ *   is the one `penFor` always used, by technique, then terrain, then the default
+ */
+export function layersFromLegacy(algorithmIds, algorithmOptions = {}, pens = {}) {
+  const ids = algorithmIds && algorithmIds.length ? algorithmIds : ['ridgeline'];
+  return ids.map((id) => ({
+    id,
+    technique: id,
+    options: algorithmOptions,
+    outId: (name) => name,
+    penRef: `algorithm:${id}`,
+    pen: (pens.algorithmPens && pens.algorithmPens[id]) || pens.terrain || DEFAULT_PEN,
+  }));
+}
+
+/**
+ * A request layer as the record `buildTerrainLayers` runs on. Output ids and
+ * labels are `<name>@<layer id>`, so two layers of one technique, which make
+ * groups with the same names, never collide. The pen is the layer's own for its
+ * slot; every technique has one slot for now, so the slot is the first.
+ */
+function layerRecord(layer, pens) {
+  const slot = getAlgorithm(layer.technique).pens[0].slot;
+  return {
+    id: layer.id,
+    technique: layer.technique,
+    options: layer.options || {},
+    outId: (name) => `${name}@${layer.id}`,
+    penRef: `layer:${layer.id}/${slot}`,
+    pen: (layer.pens && layer.pens[slot]) || pens.terrain || DEFAULT_PEN,
+  };
+}
+
+/**
  * @param {object}   args
  * @param {object}   args.field          - the height field to draw
  * @param {object}   args.mapper         - page mapper, which also fixes the mm scale
- * @param {string[]} args.algorithmIds   - the algorithms to draw, in plotting order
- * @param {object}   [args.algorithmOptions] - settings, sizes in millimetres
+ * @param {Array}    [args.layers]       - the layers to draw, enabled only, in plotting
+ *   order: {id, technique, options, pens}. `options` is the sheet's options with the
+ *   layer's own on top, in request form (millimetres).
+ * @param {object}   [args.sheetOptions] - what belongs to the sheet and not to one layer
+ *   (ocean level, smoothing), and the defaults for the ridge lines a drape needs when
+ *   no layer draws them
+ * @param {string[]} [args.algorithmIds] - the old input, used when `layers` is absent
+ * @param {object}   [args.algorithmOptions] - the old input: one shared bag
  * @param {object}   [args.pens]         - {terrain, tracks[], algorithmPens{}}
  * @param {Array}    [args.tracks]       - parsed GPX tracks
  * @param {boolean}  [args.drape]        - hang the planar algorithms on the relief
@@ -135,6 +186,8 @@ export function algorithmCacheKey(algorithmId, options) {
 export function buildTerrainLayers({
   field: suppliedField,
   mapper,
+  layers: suppliedLayers = null,
+  sheetOptions: suppliedSheetOptions = null,
   algorithmIds,
   algorithmOptions = {},
   pens = {},
@@ -149,7 +202,14 @@ export function buildTerrainLayers({
   onPoints = null,
   cache = null,
 }) {
-  const ids = algorithmIds && algorithmIds.length ? algorithmIds : ['ridgeline'];
+  const sheetOptions = suppliedLayers ? (suppliedSheetOptions || {}) : algorithmOptions;
+  const layerList = suppliedLayers
+    ? suppliedLayers.map((layer) => layerRecord(layer, pens))
+    : layersFromLegacy(algorithmIds, algorithmOptions, pens);
+  // The relief the drapes, the tracks and the located points are drawn on comes
+  // from the first layer that is not planar. With none, the sheet's own options
+  // and the ridge lines' defaults stand in.
+  const reliefLayer = layerList.find((layer) => !getAlgorithm(layer.technique).planar);
 
   // The ocean is cut once, here, for the same reason sizes are converted here:
   // it is a property of the ground, and every algorithm has to read it the same
@@ -169,9 +229,9 @@ export function buildTerrainLayers({
   //
   // Kept per field, like everything below: cutting is a pass over every sample,
   // and its result is the owner the smoothing and the algorithms are kept under.
-  const field = Number.isFinite(algorithmOptions.oceanLevel)
-    ? memoOrCompute(cache, suppliedField, `cutSea:${algorithmOptions.oceanLevel}`, () =>
-        cutSea(suppliedField, algorithmOptions.oceanLevel), BULKY)
+  const field = Number.isFinite(sheetOptions.oceanLevel)
+    ? memoOrCompute(cache, suppliedField, `cutSea:${sheetOptions.oceanLevel}`, () =>
+        cutSea(suppliedField, sheetOptions.oceanLevel), BULKY)
     : suppliedField;
 
   // Every setting with a size arrives in millimetres and is converted here.
@@ -215,7 +275,7 @@ export function buildTerrainLayers({
   // raw field and smoothed each ridge line along its own row — so a draped
   // contour was computed on one surface and hung on another, and the two
   // disagreed by as much as the blur. See smooth.js for what the filter is for.
-  const smoothingSigma = mm(algorithmOptions.smoothing, DEFAULT_SMOOTHING_MM);
+  const smoothingSigma = mm(sheetOptions.smoothing, DEFAULT_SMOOTHING_MM);
   const surface = smoothingSigma > 0
     ? memoOrCompute(cache, field, cacheKey(['blur', smoothingSigma]), () => blurField(field, smoothingSigma), BULKY)
     : field;
@@ -245,16 +305,16 @@ export function buildTerrainLayers({
       : track;
   });
 
-  /** One algorithm's settings, with its own defaults underneath. */
-  function optionsFor(algorithmId) {
-    const { defaults } = getAlgorithm(algorithmId);
+  /** One technique's settings from an option bag, with its own defaults underneath. */
+  function optionsFromBag(technique, bag) {
+    const { defaults } = getAlgorithm(technique);
 
     const sized = {};
     for (const [key, fallback] of Object.entries(MILLIMETRE_OPTIONS)) {
-      if (algorithmOptions[key] !== undefined) sized[key] = mm(algorithmOptions[key], fallback);
+      if (bag[key] !== undefined) sized[key] = mm(bag[key], fallback);
     }
 
-    const options = { ...defaults, ...algorithmOptions, ...sized, groundCellSize };
+    const options = { ...defaults, ...bag, ...sized, groundCellSize };
     if (overplotRatio > 1 && Number.isFinite(options.rowCount)) {
       options.rowCount = Math.round(options.rowCount * overplotRatio);
     }
@@ -268,8 +328,13 @@ export function buildTerrainLayers({
     return options;
   }
 
-  const penFor = (algorithmId) =>
-    (pens.algorithmPens && pens.algorithmPens[algorithmId]) || pens.terrain || DEFAULT_PEN;
+  const optionsFor = (layer) => optionsFromBag(layer.technique, layer.options);
+
+  // The relief's settings, which the drapes, the tracks and the located points
+  // all share: the relief layer's own, or the sheet's under the ridge lines'
+  // defaults when no layer draws one.
+  const reliefOptions = () =>
+    reliefLayer ? optionsFor(reliefLayer) : optionsFromBag('ridgeline', optionsForLayer(sheetOptions, null));
 
   /**
    * Algorithms that vary line weight return several groups. There are two ways
@@ -283,19 +348,19 @@ export function buildTerrainLayers({
    * Passes is the default, because a sheet plotted with one pen and no
    * intervention is the case that has to work.
    */
-  function layersFromGroups(algorithmId, groups, polylinesOf) {
-    const pen = penFor(algorithmId);
+  function layersFromGroups(layer, groups, polylinesOf) {
+    const pen = layer.pen;
 
     if (groups.length === 1) {
       const polylines = polylinesOf(groups[0]);
       if (!polylines.length) return [];
       return [
         {
-          id: algorithmId,
-          label: algorithmId,
+          id: layer.outId(layer.technique),
+          label: layer.outId(layer.technique),
           penColor: pen.color,
           penWidth: Number(pen.width),
-          penRef: `algorithm:${algorithmId}`,
+          penRef: layer.penRef,
           polylines,
           // Stipple is meant to be short; the short-stroke filter skips it.
           ...(groups[0].dots ? { dots: true } : {}),
@@ -308,18 +373,18 @@ export function buildTerrainLayers({
 
     return groups
       .map((group) => ({
-        id: group.name,
-        label: group.name,
+        id: layer.outId(group.name),
+        label: layer.outId(group.name),
         penColor: pen.color,
         penWidth: byPasses
           ? Number(pen.width)
           : Number((0.15 + group.weight * 0.35).toFixed(2)),
         passes: byPasses ? Math.max(1, Math.round(group.weight * maxPasses)) : 1,
-        penRef: `algorithm:${algorithmId}`,
+        penRef: layer.penRef,
         ...(byPasses ? {} : { widthFromWeight: true }),
         polylines: polylinesOf(group),
       }))
-      .filter((layer) => layer.polylines.length > 0);
+      .filter((out) => out.polylines.length > 0);
   }
 
   // Reads the (possibly cached) lines and returns new arrays: it must stay that way.
@@ -336,12 +401,11 @@ export function buildTerrainLayers({
    */
   function locate() {
     if (!points.length) return [];
-    const reliefId = ids.find((id) => !getAlgorithm(id).planar);
     const place = (x, y) => (region ? region.sampleFromLngLat(field.width, field.height, x, y) : null);
     let onRelief = null;
-    if (reliefId || drape) {
+    if (reliefLayer || drape) {
       onRelief = renderRidgelineScene(surface, {
-        ...optionsFor(reliefId || 'ridgeline'),
+        ...reliefOptions(),
         points,
         pointTolerance: mm(0.5, 0.5),
       }).points;
@@ -363,11 +427,12 @@ export function buildTerrainLayers({
     const layers = [];
     let tracksDrawn = false;
 
-    for (const algorithmId of ids) {
-      const definition = getAlgorithm(algorithmId);
-      const options = optionsFor(algorithmId);
+    for (const layer of layerList) {
+      const options = optionsFor(layer);
 
-      if (!definition.planar && tracks.length > 0) {
+      // Only the relief layer carries the tracks: a second ridge-line layer
+      // would draw every route again, over the first.
+      if (layer === reliefLayer && tracks.length > 0) {
         // The ridgeline family needs terrain and tracks rendered together,
         // because a track is only hidden by terrain nearer than it.
         const scene = renderRidgelineScene(surface, {
@@ -378,19 +443,19 @@ export function buildTerrainLayers({
         });
         layers.push(
           ...buildLayers(scene, mapper, {
-            terrainPen: penFor(algorithmId),
+            terrainPen: layer.pen,
             trackPens: pens.tracks || [],
-            terrainId: algorithmId,
-            terrainPenRef: `algorithm:${algorithmId}`,
+            terrainId: layer.outId(layer.technique),
+            terrainPenRef: layer.penRef,
           })
         );
         tracksDrawn = true;
         continue;
       }
 
-      const groups = terrainGroups(algorithmId, options);
+      const groups = terrainGroups(layer.technique, options);
       layers.push(
-        ...layersFromGroups(algorithmId, groups, (group) => toMm(group.polylines))
+        ...layersFromGroups(layer, groups, (group) => toMm(group.polylines))
       );
     }
 
@@ -404,51 +469,53 @@ export function buildTerrainLayers({
 
   /** Relief view: everything planar hung on the surface, and cut where it is hidden. */
   function draped() {
-    // Whichever non-planar algorithm is selected supplies the relief. When none
+    // Whichever non-planar layer comes first supplies the relief. When none
     // is, the relief is still built — it just is not drawn, so the drapes are
     // occluded by ground that never reaches the paper.
-    const reliefId = ids.find((id) => !getAlgorithm(id).planar);
-    const planarIds = ids.filter((id) => getAlgorithm(id).planar);
+    const planarLayers = layerList.filter((layer) => getAlgorithm(layer.technique).planar);
 
     // Group names are what the weighted algorithms layer by, so a drape keeps
     // its group's identity and each one can still take its own pen and passes.
+    // The key carries the layer, because two layers of one technique make groups
+    // with the same names and the scene hands drapes back by key.
+    const drapeKey = (layer, groups, group) =>
+      groups.length === 1 ? layer.id : `${layer.id}/${group.name}`;
     const drapes = [];
-    const groupsById = new Map();
+    const groupsByLayer = new Map();
 
-    for (const algorithmId of planarIds) {
-      const groups = terrainGroups(algorithmId, optionsFor(algorithmId));
-      groupsById.set(algorithmId, groups);
+    for (const layer of planarLayers) {
+      const groups = terrainGroups(layer.technique, optionsFor(layer));
+      groupsByLayer.set(layer, groups);
       for (const group of groups) {
-        drapes.push({
-          id: groups.length === 1 ? algorithmId : group.name,
-          polylines: group.polylines,
-        });
+        drapes.push({ id: drapeKey(layer, groups, group), polylines: group.polylines });
       }
     }
 
     const scene = renderRidgelineScene(surface, {
-      ...optionsFor(reliefId || 'ridgeline'),
+      ...reliefOptions(),
       tracks: styledTracks,
       trackMode,
       ...trackDots,
       drapes,
-      emitTerrain: Boolean(reliefId),
+      emitTerrain: Boolean(reliefLayer),
     });
 
     const occluded = new Map(scene.drapes.map((d) => [d.id, d.polylines]));
 
+    // With no relief layer nothing of the terrain is emitted, so its pen and id
+    // are never seen; they fall back as they always did.
     const layers = buildLayers(scene, mapper, {
-      terrainPen: penFor(reliefId || 'ridgeline'),
+      terrainPen: reliefLayer ? reliefLayer.pen : (pens.algorithmPens && pens.algorithmPens.ridgeline) || pens.terrain || DEFAULT_PEN,
       trackPens: pens.tracks || [],
-      terrainId: reliefId || 'terrain',
-      terrainPenRef: `algorithm:${reliefId || 'ridgeline'}`,
+      terrainId: reliefLayer ? reliefLayer.outId(reliefLayer.technique) : 'terrain',
+      terrainPenRef: reliefLayer ? reliefLayer.penRef : 'algorithm:ridgeline',
     });
 
-    for (const algorithmId of planarIds) {
-      const groups = groupsById.get(algorithmId);
+    for (const layer of planarLayers) {
+      const groups = groupsByLayer.get(layer);
       layers.push(
-        ...layersFromGroups(algorithmId, groups, (group) =>
-          toMm(occluded.get(groups.length === 1 ? algorithmId : group.name) || [])
+        ...layersFromGroups(layer, groups, (group) =>
+          toMm(occluded.get(drapeKey(layer, groups, group)) || [])
         )
       );
     }
@@ -459,7 +526,7 @@ export function buildTerrainLayers({
   /** Tracks with no relief to hide them: laid flat over whatever was drawn. */
   function flatTracks() {
     const scene = renderRidgelineScene(surface, {
-      ...optionsFor(ids[0]),
+      ...optionsFor(layerList[0]),
       heightScale: 0,
       rowCount: 1,
       occlude: false,
