@@ -83,6 +83,16 @@ export const ALGORITHMS = {
     description:
       'Horizontal scanlines displaced by elevation, with hidden-line removal. The Joy Division look.',
     planar: false,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'lines',
+    pens: [{ slot: 'ridgeline', label: 'Ridge lines' }],
+    options: [
+      // Derived: the request builder computes rowCount from lineDensity and ridgeSpacing (ridgeRowCount),
+      // so lineDensity is the state value and the algorithm never reads it directly.
+      { key: 'rowCount', stateKey: 'lineDensity', default: 60, units: null, kind: 'number', derived: true },
+      { key: 'ridgeSpacing', stateKey: 'ridgeSpacing', default: '', units: 'mm', kind: 'blankable' },
+    ],
     // Ridge lines read the same smoothed surface as every other algorithm (see
     // composite.js), so they are not smoothed again along their rows by default.
     defaults: { rowCount: 60, heightScale: 60, smoothSteps: 0, occlude: true },
@@ -97,6 +107,14 @@ export const ALGORITHMS = {
     description:
       'Isolines at fixed elevation intervals by marching squares. The classic topographic map.',
     planar: true,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'lines',
+    pens: [{ slot: 'contours', label: 'Contours' }],
+    options: [
+      { key: 'interval', stateKey: 'contourInterval', default: '', units: 'm', kind: 'blankable' },
+      { key: 'count', stateKey: 'contourCount', default: 25, units: null, kind: 'number' },
+    ],
     defaults: { count: 25, interval: null, lineSmoothing: 2 },
     run(field, options) {
       return [
@@ -115,6 +133,14 @@ export const ALGORITHMS = {
     description:
       'The same isolines, split by elevation so index contours can take a heavier pen.',
     planar: true,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'lines',
+    pens: [{ slot: 'contours-by-level', label: 'Contours by level' }],
+    options: [
+      { key: 'interval', stateKey: 'contourInterval', default: '', units: 'm', kind: 'blankable' },
+      { key: 'count', stateKey: 'contourCount', default: 25, units: null, kind: 'number' },
+    ],
     defaults: { count: 20, interval: null, indexEvery: 5, lineSmoothing: 2 },
     run(field, options) {
       const { indexEvery = 5 } = options;
@@ -134,6 +160,15 @@ export const ALGORITHMS = {
     description:
       'Contours whose weight follows the light, so flat isolines read as relief.',
     planar: true,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'lines',
+    pens: [{ slot: 'tanaka', label: 'Tanaka contours' }],
+    options: [
+      { key: 'interval', stateKey: 'contourInterval', default: '', units: 'm', kind: 'blankable' },
+      { key: 'count', stateKey: 'contourCount', default: 25, units: null, kind: 'number' },
+      { key: 'classes', stateKey: 'tanakaClasses', default: 3, units: null, kind: 'number' },
+    ],
     defaults: {
       count: 25,
       azimuth: 315,
@@ -173,6 +208,13 @@ export const ALGORITHMS = {
     description:
       'Evenly-spaced strokes following the slope downhill, so the drawing reads as drainage and spurs.',
     planar: true,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'lines',
+    pens: [{ slot: 'streamlines', label: 'Streamlines' }],
+    options: [
+      { key: 'separation', stateKey: 'separation', default: 4, units: 'mm', kind: 'number' },
+    ],
     defaults: { separation: 5, mode: 'slope', stepSize: 0.5, minLength: 4 },
     run(field, options) {
       return [
@@ -191,6 +233,13 @@ export const ALGORITHMS = {
     description:
       'The same even spacing, but following the perpendicular: contour-like strokes at even spacing rather than at fixed elevations.',
     planar: true,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'lines',
+    pens: [{ slot: 'streamlines-contour', label: 'Hillside streamlines' }],
+    options: [
+      { key: 'separation', stateKey: 'separation', default: 4, units: 'mm', kind: 'number' },
+    ],
     defaults: { separation: 5, mode: 'contour', stepSize: 0.5, minLength: 4 },
     run(field, options) {
       return [
@@ -212,6 +261,16 @@ export const ALGORITHMS = {
     description:
       'Short strokes down the slope, longer and denser where the ground is steeper. Level ground is left blank.',
     planar: true,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'shading',
+    pens: [{ slot: 'hachures', label: 'Hachures' }],
+    options: [
+      { key: 'separation', stateKey: 'separation', default: 4, units: 'mm', kind: 'number' },
+      { key: 'minStroke', stateKey: 'hachureMinStroke', default: 0.8, units: 'mm', kind: 'number' },
+      { key: 'maxStroke', stateKey: 'hachureMaxStroke', default: 3.5, units: 'mm', kind: 'number' },
+      { key: 'gap', stateKey: 'hachureGap', default: 1.2, units: 'mm', kind: 'number' },
+    ],
     defaults: { separation: 4, minStroke: 1.5, maxStroke: 7, gap: 2.5 },
     run(field, options) {
       const gradient = computeGradient(field);
@@ -231,6 +290,14 @@ export const ALGORITHMS = {
     description:
       'Engraved-map hachures: rows of strokes between auxiliary contours, each running down the slope from one to the next, so steep ground gets short strokes and gentle ground long ones. Shadowed strokes go to a heavier pen.',
     planar: true,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'shading',
+    pens: [{ slot: 'hachures-lehmann', label: 'Banded hachures' }],
+    options: [
+      { key: 'hachureSpacing', stateKey: 'hachureSpacing', default: 1.1, units: 'mm', kind: 'number' },
+      { key: 'bandInterval', stateKey: 'bandInterval', default: '', units: 'm', kind: 'blankable' },
+    ],
     defaults: {
       // Samples; composite.js converts it from millimetres.
       hachureSpacing: 1.1,
@@ -268,6 +335,14 @@ export const ALGORITHMS = {
     description:
       'The drainage network, found by letting water run downhill over the terrain, with level water surfaces outlined as lakes. Larger rivers are drawn heavier.',
     planar: true,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'water',
+    pens: [{ slot: 'drainage', label: 'Rivers and lakes' }],
+    options: [
+      { key: 'riverCatchment', stateKey: 'riverCatchment', default: 0.1, units: '%', kind: 'number' },
+      { key: 'lakes', stateKey: 'showLakes', default: true, units: null, kind: 'bool' },
+    ],
     defaults: {
       // Percent of the sheet's ground that must drain through a point for a river to be drawn there.
       riverCatchment: 0.1,
@@ -293,6 +368,20 @@ export const ALGORITHMS = {
     description:
       'Ink only where the ground is in shadow: lines whose spacing follows the tone, or dots whose density does. Level and sunlit ground stays white.',
     planar: true,
+    // What the layer stack needs: grouping, the pen slots, and the settings a layer
+    // carries (see layerOptions.js). `stateKey` is today's appState / PARAM_INFO key.
+    family: 'shading',
+    pens: [{ slot: 'hillshade-hatching', label: 'Shading' }],
+    options: [
+      { key: 'angle', stateKey: 'hatchAngle', default: 45, units: '°', kind: 'number' },
+      { key: 'spacing', stateKey: 'hatchSpacing', default: 0.6, units: 'mm', kind: 'number' },
+      { key: 'toneLevels', stateKey: 'hatchLevels', default: 4, units: null, kind: 'number' },
+      { key: 'toneStyle', stateKey: 'toneStyle', default: 'hatch', units: null, kind: 'choice', choices: ['hatch', 'dots'] },
+      { key: 'hatchDirection', stateKey: 'hatchDirection', default: 'contour', units: null, kind: 'choice', choices: ['contour', 'fall', 'angle'] },
+      { key: 'dotSpacing', stateKey: 'dotSpacing', default: 0.6, units: 'mm', kind: 'number' },
+      { key: 'dotLength', stateKey: 'dotLength', default: 0.05, units: 'mm', kind: 'number' },
+      { key: 'toneThreshold', stateKey: 'toneThreshold', default: 0.06, units: null, kind: 'number' },
+    ],
     defaults: {
       toneStyle: 'hatch',
       hatchDirection: 'contour',
