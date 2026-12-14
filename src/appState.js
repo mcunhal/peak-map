@@ -174,6 +174,8 @@ const appState = {
   panelStage: 'layers',
   // The Layers stage: which row is expanded (a layer id) and which handle is being dragged. Panel state too.
   expandedLayerId: null,
+  // Whether the Add layer sheet of technique tiles is open.
+  addLayerOpen: false,
   layerDrag: null,
   // Whether the plot figures describe the optimised path (after an export) or the drawing as made.
   metricsOptimized: false,

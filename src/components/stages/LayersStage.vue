@@ -31,11 +31,11 @@
     <div class='row'>
       <div class='col'>Add layer<param-info k='layerTechniques'></param-info></div>
       <div class='col c-2'>
-        <button type='button' class='add-layer-button' :aria-expanded='addOpen ? "true" : "false"'
-                @click='addOpen = !addOpen'>{{addOpen ? 'Close' : 'Add layer'}}</button>
+        <button type='button' class='add-layer-button' :aria-expanded='addLayerOpen ? "true" : "false"'
+                @click='addLayerOpen = !addLayerOpen'>{{addLayerOpen ? 'Close' : 'Add layer'}}</button>
       </div>
     </div>
-    <add-layer-sheet v-if='addOpen' @pick='addLayer' @close='addOpen = false'></add-layer-sheet>
+    <add-layer-sheet v-if='addLayerOpen' @pick='addLayer' @close='addLayerOpen = false'></add-layer-sheet>
 
     <div class='row' v-if='variesWeight'>
       <div class='col'>Heavier lines by<param-info k='weightMode'></param-info></div>
@@ -83,11 +83,6 @@ export default {
   mixins: [panelMixin],
   components: { ParamInfo, LayerRow, AddLayerSheet },
 
-  data() {
-    // Whether the Add layer sheet is open: panel state, local to this stage.
-    return { addOpen: false };
-  },
-
   computed: {
     variesWeight() {
       return this.techniques.some(a => ['tanaka', 'contours-by-level', 'hachures-lehmann', 'drainage'].includes(a));
@@ -109,7 +104,7 @@ export default {
     addLayer(technique) {
       const layer = addLayerOnTop(appState, technique);
       this.expandedLayerId = layer.id;
-      this.addOpen = false;
+      this.addLayerOpen = false;
     },
 
     duplicate(index) {

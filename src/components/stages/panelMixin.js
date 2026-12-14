@@ -15,6 +15,10 @@ export function download(blob, name) {
  * computed values and helpers that read it and more than one stage uses. Only
  * reads and plain setters live here. The watchers that drive renders are in
  * `App.vue`, and must stay there, once.
+ *
+ * A stage must not declare its own `data()`: Vue merges it with this one into a
+ * new object holding copies of appState's fields, and the stage's writes stop
+ * reaching appState. Panel state goes in appState (see `stages.test.js`).
  */
 export default {
   data() {
