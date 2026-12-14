@@ -17,13 +17,21 @@
         </a>
         <a href="#" class='draw peaks' :title='mainActionTitle' @click.prevent='onMainActionClick'>{{mainActionText}}</a>
       </div>
-      <div class='settings-form' v-if='settingsOpen && shouldDraw'>
-        <area-stage></area-stage>
-        <terrain-stage></terrain-stage>
-        <layers-stage></layers-stage>
-        <overlays-stage></overlays-stage>
-        <sheet-stage></sheet-stage>
-        <output-stage></output-stage>
+      <div class='settings-shell' v-if='settingsOpen && shouldDraw'>
+      <nav class='stage-rail' role='tablist' aria-label='Settings stages'>
+        <a v-for='s in panelStages' :key='s.id' href='#' role='tab'
+           :class='{active: panelStage === s.id}'
+           :aria-selected='panelStage === s.id ? "true" : "false"'
+           :data-stage-tab='s.id'
+           @click.prevent='panelStage = s.id'>{{s.label}}</a>
+      </nav>
+      <div class='settings-form'>
+        <div class='stage-pane' data-stage='area' v-show="panelStage === 'area'"><area-stage></area-stage></div>
+        <div class='stage-pane' data-stage='terrain' v-show="panelStage === 'terrain'"><terrain-stage></terrain-stage></div>
+        <div class='stage-pane' data-stage='layers' v-show="panelStage === 'layers'"><layers-stage></layers-stage></div>
+        <div class='stage-pane' data-stage='overlays' v-show="panelStage === 'overlays'"><overlays-stage></overlays-stage></div>
+        <div class='stage-pane' data-stage='sheet' v-show="panelStage === 'sheet'"><sheet-stage></sheet-stage></div>
+        <div class='stage-pane' data-stage='output' v-show="panelStage === 'output'"><output-stage></output-stage></div>
         <div class='close-link' :class="{'map-visible': shouldDraw}">
           <a href="#" @click.prevent='showLess = !showLess'>{{showLess ? 'show more' : 'show less'}}</a>
           <a href="#" @click.prevent='settingsOpen = false'>close</a>
@@ -41,6 +49,7 @@
             <a href='#' v-for='r in infoEntry.related' :key='r' @click.prevent='openInfo(r)'>{{labelOf(r)}}</a>
           </div>
         </div>
+      </div>
       </div>
 
     </div>
@@ -74,6 +83,7 @@ import { loadProfiles } from './penProfiles';
 import { drapeAfterSelection } from './lighting';
 import { GEOMETRY_INPUTS, DEEP_INPUTS, MIXED_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS } from './renderInputs';
 import { layerGeometryKey } from './core/layerKey';
+import { PANEL_STAGES, stageOfControl } from './panelStages';
 
 /** Below this the panel stays an overlay: there is no room for a column and a useful map. */
 const DOCK_MIN_WIDTH = 1000;
@@ -175,6 +185,9 @@ export default {
   },
 
   computed: {
+    panelStages() {
+      return PANEL_STAGES;
+    },
     wantsDock() {
       return this.settingsOpen && this.shouldDraw && this.windowWidth >= DOCK_MIN_WIDTH;
     },
@@ -253,10 +266,20 @@ export default {
     labelOf(key) {
       return (PARAM_INFO[key] && PARAM_INFO[key].label) || key;
     },
+    /**
+     * Open an explanation and scroll to its control, first switching to the stage
+     * that owns the control when the current one does not show it.
+     */
     openInfo(key) {
       this.infoKey = key;
+      this.scrollToControl(`[data-info="${key}"]`);
+    },
+    /** Show the control `selector` names (switching stage if needed) and scroll it into view. */
+    scrollToControl(selector) {
+      const owner = stageOfControl(this.$el, selector, this.panelStage);
+      if (owner) this.panelStage = owner;
       this.$nextTick(() => {
-        const el = this.$el.querySelector(`[data-info="${key}"]`);
+        const el = this.$el.querySelector(`[data-stage="${this.panelStage}"] ${selector}`) || this.$el.querySelector(selector);
         if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       });
     },
@@ -486,8 +509,41 @@ h3 {
   }
 }
 
+.settings-shell {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+}
+.stage-rail {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 68px;
+  padding-top: 16px;
+  border-right: 1px solid border-color;
+  a {
+    padding: 10px 6px;
+    font-size: 12px;
+    text-align: center;
+    text-decoration: none;
+    color: primary-text;
+    border-left: 3px solid transparent;
+    opacity: 0.7;
+    &:hover {
+      opacity: 1;
+    }
+    &.active {
+      opacity: 1;
+      font-weight: bold;
+      border-left-color: highlight-color;
+      background: secondary-background;
+    }
+  }
+}
 .settings-form {
   position: relative;
+  flex: 1;
+  min-width: 0;
   padding: 24px 16px 8px 16px;
   overflow-y: auto;
   border-right: 1px solid border-color;
@@ -650,8 +706,11 @@ a {
   box-shadow: none;
   border-right: 1px solid border-color;
 }
-.docked .settings-form {
+.docked .settings-shell {
   flex: 1;
+  min-height: 0;
+}
+.docked .settings-form {
   min-height: 0;
   max-height: none;
 }
@@ -664,6 +723,31 @@ a {
 @media (max-width: small-screen) {
   #app {
     width: 100%;
+  }
+  /* The rail becomes a row of tabs across the top of the panel. */
+  .settings-shell {
+    flex-direction: column;
+  }
+  .stage-rail {
+    flex-direction: row;
+    width: auto;
+    padding-top: 0;
+    border-right: none;
+    border-bottom: 1px solid border-color;
+    overflow-x: auto;
+    a {
+      flex: 1 0 auto;
+      padding: 10px 12px;
+      border-left: none;
+      border-bottom: 3px solid transparent;
+      &.active {
+        border-left-color: transparent;
+        border-bottom-color: highlight-color;
+      }
+    }
+  }
+  .settings-form {
+    flex: 0 1 auto;
   }
   #progress {
     width: 100%;
