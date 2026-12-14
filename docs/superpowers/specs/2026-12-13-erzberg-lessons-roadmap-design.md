@@ -356,6 +356,46 @@ A toggle overlays the draft on it, so differences can be seen.
 **Dependency:** `three`, loaded as a lazy chunk the first time Frame mode
 opens. No React or R3F.
 
+**Where the time goes today (measured 2026-12-14, Pi 5, after 8560ac0).** A
+30–50 px pan in the camera view takes about 6 s:
+
+| Step | Time |
+|---|---|
+| Wait for MapLibre to settle | 0.4 s |
+| Tiles | 0 s when they were seen before, about 1 s for 36 new ones |
+| Sampling the tiles into the camera's grid | 1.25 s |
+| Projecting the terrain onto the page (screen buffers) | ~2 s |
+| Lines from the buffers | ~2 s |
+
+The same pan in the map view takes about 1 s. A camera-view framing that was
+drawn just before still takes 3 s. Tiles are not the cost: they come from
+Cache Storage and the decoded cache. Everything after them is laid out from
+the camera, so any move changes every sample. Frame mode is the answer to
+framing speed, so there is no low-detail "draft while moving" for the true
+render. Phase 4 also does the following work:
+
+- **True preview of an unchanged framing is quick.** Leaving Frame mode, or
+  toggling True preview, at a framing already rendered should take well under
+  a second. This needs two things:
+  - Camera-view lines are cached per layer, keyed on the screen buffers plus
+    the layer's geometry key, as the map view's are. Today one layer's edit,
+    or a revisit, redraws every layer's lines.
+  - The worker keeps more recent framings. `fieldMemo` is 4 today, and the
+    buffers' bulky allowance is 2 per field. Memory is not the limit (owner's
+    call: a self-use tool). Size these by bytes, not by count.
+- **The draft field sits on a fixed ground grid.** The `draft` job's plan
+  field is laid on cells fixed to the ground (for example the tile pixel grid
+  at its zoom), in chunks. When the view leaves the area covered, only the
+  new chunks are sampled and drawn. The camera view's own field is measured
+  from the pivot and cannot do this. That is one reason the draft is a
+  separate job.
+- **Optional: screen buffers on the GPU.** Once `three` is loaded, the camera
+  view's projection and hidden-ground step (`rasteriseHorizon`, ~2 s) could
+  render as a depth pass on the GPU. Lines would still come from those
+  buffers on the CPU. This is a follow-up after Frame mode works, and only if
+  a WebGL depth readback matches the CPU buffers closely enough. Its output
+  is checked against the existing camera goldens.
+
 ---
 
 ### Phase 5: techniques from erzberg's catalogue
@@ -384,7 +424,7 @@ view, draped, and in the camera view (through the generic camera path that
 ## What is left to the builder
 
 - Thresholds and constants marked "builder's call" above.
-- How the worker caches are bounded in memory.
+- How the worker caches are bounded in memory (by bytes, generous; see Phase 4).
 - Component boundaries inside each panel stage.
 - Mesh resolution and level-of-detail rings in Frame mode.
 - Polygon editing UI beyond add, close and delete.
