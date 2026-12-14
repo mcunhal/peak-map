@@ -13,7 +13,7 @@ import { regionFromBbox } from '../dem/tileMath';
 import { createPage } from '../core/page';
 import { isNoData } from '../core/heightField';
 import { HORIZON_DEFAULTS } from '../core/horizon';
-import { cameraLiftMm, liftFromRange } from '../core/sheet';
+import { cameraLiftMm, liftFromRange, planCameraView } from '../core/sheet';
 import { pageSettings, buildRenderRequest } from '../renderRequest';
 import { sheetAzimuth } from '../lighting';
 import { sampleDims } from './frameJob';
@@ -93,6 +93,37 @@ export function groundAt(near, lng, lat) {
 }
 
 /**
+ * The ground the worker stands the camera on, worked out the worker's way, from
+ * the near field: `groundUnderCamera` in `core/horizon.js` takes the median of
+ * the middle tenth of the horizon field's row at the target. Taking the height at
+ * the target alone put the eye a few metres off, and the whole Frame view sat
+ * 6 to 8 px lower than the true render on a 1400 px screen. Null when the near
+ * field has nothing there; the caller falls back.
+ */
+export function groundLikeWorker(state, camera, near, layers) {
+  const { region, fieldWidth: W, fieldHeight: H } = planCameraView({
+    page: pageSettings(state),
+    camera,
+    detail: Number(state.detail) || undefined,
+    layers,
+    sheetOptions: { heightScale: Number(state.heightScale) },
+    drape: state.drape,
+  });
+  const ahead = Number.isFinite(camera.targetAhead) ? camera.targetAhead : 0;
+  const footRow = region.rowOfDepth(H, ahead);
+  const row = Number.isFinite(footRow) && footRow >= 0 && footRow <= H - 1 ? Math.round(footRow) : H - 1;
+  const values = [];
+  for (let x = Math.floor(W * 0.45); x <= Math.ceil(W * 0.55); ++x) {
+    const { lng, lat } = region.sampleToLngLat(W, H, x, row);
+    const v = groundAt(near, lng, lat);
+    if (v !== null) values.push(v);
+  }
+  if (!values.length) return null;
+  values.sort((a, b) => a - b);
+  return values[values.length >> 1];
+}
+
+/**
  * Everything the Frame view needs to draw one sheet, from the settings, the
  * frame state and the frame job's result.
  *
@@ -100,10 +131,9 @@ export function groundAt(near, lng, lat) {
  * @param {{target: {lng, lat}, heading: number, lookDown: number, frameWidth: number}} frame
  * @param {{near: object, range: {min: number, max: number}}} nearField - a frame job result
  *
- * `ground` is the near field's elevation at the target (bilinear). The worker
- * takes the median of the target row of its own horizon field instead
- * (`groundUnderCamera`), so the eye height can differ by a few metres in Frame,
- * which is a draft. Lift is `cameraLiftMm` and `liftFromRange`, the functions
+ * `ground` is `groundLikeWorker`'s: the worker's rule, read from the near field
+ * rather than the worker's own (smoothed, sea-cut) horizon field, so it can still
+ * differ by a little. Lift is `cameraLiftMm` and `liftFromRange`, the functions
  * `planCameraView` and `composeCameraView` call, over the near field's range.
  * That range comes from the frame field, not the worker's horizon field, so
  * `liftBase` and the lift per metre can differ slightly too.
@@ -114,9 +144,10 @@ export function frameSetup(state, frame, nearField) {
   const { drawable } = createPage(pageSettings(state));
   const { near, range } = nearField;
 
+  const enabled = (state.layers || []).filter((layer) => layer.enabled !== false);
   const liftMm = cameraLiftMm(
     {
-      layers: (state.layers || []).filter((layer) => layer.enabled !== false),
+      layers: enabled,
       sheetOptions: { heightScale: Number(state.heightScale) },
       drape: state.drape,
     },
@@ -130,7 +161,9 @@ export function frameSetup(state, frame, nearField) {
     minHeight: min,
   });
 
-  const ground = groundAt(near, frame.target.lng, frame.target.lat) ?? (Number.isFinite(min) ? min : 0);
+  const ground = groundLikeWorker(state, camera, near, enabled)
+    ?? groundAt(near, frame.target.lng, frame.target.lat)
+    ?? (Number.isFinite(min) ? min : 0);
   return {
     camera,
     drawable,

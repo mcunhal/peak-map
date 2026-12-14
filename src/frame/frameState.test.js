@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { cameraForTarget, autoAltitude } from '../dem/horizonRegion';
 import appState from '../appState';
-import { cameraSettingsFor, frameSetup, frameRequestParts, groundAt, fitSheetRect } from './frameState';
+import { cameraSettingsFor, frameSetup, frameRequestParts, groundAt, groundLikeWorker, fitSheetRect } from './frameState';
 import { meshStepFor } from './frameMesh';
 import { cameraLiftMm, liftFromRange } from '../core/sheet';
 import { liftWeight } from '../dem/horizonRegion';
@@ -133,5 +133,34 @@ describe('fitSheetRect and meshStepFor', () => {
       const step = meshStepFor(w, h);
       expect(2 * Math.ceil(w / step) * Math.ceil(h / step)).toBeLessThanOrEqual(1_100_000);
     }
+  });
+});
+
+describe('groundLikeWorker', () => {
+  // A level plain at 500 m with a 2000 m spike on the target alone: the worker's
+  // rule (the median across the middle of the target's row) stands on the plain,
+  // where the height at the target alone would lift the eye by 1500 m.
+  const target = { lng: -7.6136, lat: 40.3217 };
+  const near = {
+    bbox: { west: target.lng - 0.5, south: target.lat - 0.4, east: target.lng + 0.5, north: target.lat + 0.4 },
+    width: 401,
+    height: 401,
+  };
+  near.heights = new Float32Array(near.width * near.height).fill(500);
+  const spikeState = state({ lookDown: 30 });
+  const camera = cameraSettingsFor({ center: target, bearing: 20, frameWidth: 30000 }, spikeState);
+
+  it('stands on the plain beside a spike at the target', () => {
+    const heights = Float32Array.from(near.heights);
+    const p = { x: 200, y: 200 };
+    for (let dy = -1; dy <= 1; ++dy) for (let dx = -1; dx <= 1; ++dx) heights[(p.y + dy) * near.width + p.x + dx] = 2000;
+    const spiked = { ...near, heights };
+    expect(groundAt(spiked, target.lng, target.lat)).toBeGreaterThan(1000);
+    expect(groundLikeWorker(spikeState, camera, spiked, [])).toBe(500);
+  });
+
+  it('is null where the near field has no ground on that row', () => {
+    const empty = { ...near, heights: new Float32Array(near.width * near.height).fill(Number.NEGATIVE_INFINITY) };
+    expect(groundLikeWorker(spikeState, camera, empty, [])).toBeNull();
   });
 });
