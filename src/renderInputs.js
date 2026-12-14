@@ -9,16 +9,14 @@
  */
 export const GEOMETRY_INPUTS = [
   'demSource', 'detail', 'drape',
-  'lineDensity', 'ridgeSpacing', 'heightScale', 'oceanLevel', 'occlude',
-  'separation', 'contourInterval', 'contourCount', 'sunAzimuth', 'sunFollowsView', 'tanakaClasses',
-  'hatchAngle', 'hatchSpacing', 'hatchLevels',
-  'toneStyle', 'hatchDirection', 'dotSpacing', 'dotLength', 'toneThreshold', 'terrainSmoothing',
+  'heightScale', 'oceanLevel', 'occlude',
+  'sunAzimuth', 'sunFollowsView',
+  // Pen defaults: what a layer draws with unless its own options override them.
+  'hatchSpacing', 'dotSpacing', 'dotLength', 'terrainSmoothing',
   'lookDown', 'cameraAuto', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraCurvature', 'mapName',
   'cameraExaggeration', 'distantDetail', 'showSkyline', 'depthBands',
   'paper', 'orientation', 'margin',
-  'hachureMinStroke', 'hachureMaxStroke', 'hachureGap',
   'weightMode', 'weightPasses',
-  'riverCatchment', 'showLakes', 'hachureSpacing', 'bandInterval',
   'showCompass', 'compassRadius', 'compassCorner',
   'angle',
   'trackMode',
@@ -28,11 +26,23 @@ export const GEOMETRY_INPUTS = [
   'minStrokeLength', 'minLoopDiameter', 'shortStrokeAction', 'shortJoinDistance', 'optimizeMerge', 'mergeTolerance',
   // Objects edited in place (pen, width and line style live inside them), so
   // they are watched deeply; see DEEP_INPUTS.
-  'trackFiles', 'selectedAlgorithms', 'textItems', 'markers',
+  'trackFiles', 'textItems', 'markers',
 ];
 
 /** The members of GEOMETRY_INPUTS that need a deep watch. */
-export const DEEP_INPUTS = ['trackFiles', 'selectedAlgorithms', 'textItems', 'markers'];
+export const DEEP_INPUTS = ['trackFiles', 'textItems', 'markers'];
+
+/**
+ * Settings that are geometry and style at once, so neither list alone is right.
+ *
+ * `layers` holds each layer's technique, options, mask and order (geometry: the
+ * worker must render again) and its pens and name (style: re-colour the last
+ * render). A deep watch cannot tell the two apart, so App.vue watches it deeply
+ * and compares `layerGeometryKey(layers)` with the last one seen: unchanged
+ * means only pens or names moved, so it restyles; changed means it renders.
+ * `stylePens` reads the layers' pens, which is what a restyle applies.
+ */
+export const MIXED_INPUTS = ['layers'];
 
 /**
  * Settings that only re-colour or re-order what was already rendered.
@@ -42,7 +52,7 @@ export const DEEP_INPUTS = ['trackFiles', 'selectedAlgorithms', 'textItems', 'ma
  * split a layer, and a restyle cannot do that.
  */
 export const STYLE_INPUTS = [
-  'algorithmPens', 'terrainPenColor', 'terrainPenWidth',
+  'skylinePen', 'terrainPenColor', 'terrainPenWidth',
   'compassColor', 'compassPenWidth',
   'paperColor', 'includeBackground',
 ];

@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { GEOMETRY_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS, NOT_INPUTS } from './renderInputs';
+import { GEOMETRY_INPUTS, MIXED_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS, NOT_INPUTS } from './renderInputs';
 import { styleOf, stylePens } from './restyle';
 
-const LISTS = { GEOMETRY_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS, NOT_INPUTS };
+const LISTS = { GEOMETRY_INPUTS, MIXED_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS, NOT_INPUTS };
 
 /** The text of `function name(...) { ... }`, by matching braces. */
 function functionBody(source, name) {
@@ -23,7 +23,7 @@ describe('render input classification', () => {
     const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
     const readers = [
       ['./main.js', ['cameraSettings'], 'appState'],
-      ['./renderRequest.js', ['buildRenderRequest', 'optimizeRequest', 'pageSettings', 'ridgeRowCount', 'placedMarkers'], 'state'],
+      ['./renderRequest.js', ['buildRenderRequest', 'optimizeRequest', 'pageSettings', 'ridgeRowCount', 'placedMarkers', 'sheetOptionsFor', 'layersFor'], 'state'],
     ];
     const keys = new Set();
     for (const [file, names, variable] of readers) {
@@ -54,5 +54,12 @@ describe('render input classification', () => {
     stylePens(spy);
     styleOf(spy);
     expect(STYLE_INPUTS.filter((k) => !read.has(k))).toEqual([]);
+  });
+
+  it('every mixed key is read by stylePens, so a restyle applies it', () => {
+    const read = new Set();
+    const spy = new Proxy({}, { get: (_t, key) => { read.add(key); return 1; } });
+    stylePens(spy);
+    expect(MIXED_INPUTS.filter((k) => !read.has(k))).toEqual([]);
   });
 });

@@ -73,10 +73,10 @@ export function storeProfiles(list) {
   }
 }
 
-/** The line pen in use: the first selected algorithm's. */
+/** The line pen in use: the first enabled layer's first pen. */
 export function currentPenWidth(state) {
-  const id = state.selectedAlgorithms[0];
-  const pen = (id && state.algorithmPens[id]) || null;
+  const layer = (state.layers || []).find((l) => l.enabled);
+  const pen = layer ? Object.values(layer.pens || {})[0] : null;
   return pen ? Number(pen.width) : 0.25;
 }
 
@@ -90,7 +90,7 @@ export function captureProfile(state) {
 }
 
 /**
- * Apply a profile to the settings. The pen width goes to every algorithm's pen
+ * Apply a profile to the settings. The pen width goes to every pen of every layer
  * and the default for new text; the skyline and compass keep their weight
  * relative to it, heavier by design.
  */
@@ -99,9 +99,10 @@ export function applyProfile(state, values) {
     const v = Number(values[key]);
     if (!Number.isFinite(v)) continue;
     if (key === 'penWidth') {
-      for (const id of Object.keys(state.algorithmPens)) {
-        state.algorithmPens[id].width = id === 'skyline' ? round2(v * 2) : v;
+      for (const layer of state.layers) {
+        for (const pen of Object.values(layer.pens)) pen.width = v;
       }
+      state.skylinePen.width = round2(v * 2);
       state.compassPenWidth = round2(v * 1.4);
     } else {
       state[key] = v;

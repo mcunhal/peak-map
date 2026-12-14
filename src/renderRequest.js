@@ -9,6 +9,8 @@ import { MAX_RIDGE_LINES } from './core/horizon';
 import { parseCoordinates } from './core/coordinates';
 import { flattenForRequest } from './gpx/trackFiles';
 import { draftDetail } from './renderPolicy';
+import { getAlgorithm } from './core/algorithms/index';
+import { optionsForLayer } from './core/layerOptions';
 
 export function pageSettings(state) {
   return {
@@ -42,12 +44,98 @@ export function optimizeRequest(state) {
  * How many ridge lines to ask for: the count, or as many as fit at the distance
  * set. In the map view the rows are evenly spaced down the sheet, so a distance
  * is the drawable height over it.
+ *
+ * `rowCount` and `ridgeSpacing` are a ridge-line layer's options, in state form
+ * (the count is what the panel calls "line count", stored as `rowCount`).
  */
-function ridgeRowCount(state) {
-  const spacing = Number(state.ridgeSpacing);
-  if (!(spacing > 0)) return Number(state.lineDensity);
+function ridgeRowCount(state, { rowCount, ridgeSpacing }) {
+  const spacing = Number(ridgeSpacing);
+  if (!(spacing > 0)) return Number(rowCount);
   const { drawable } = createPage(pageSettings(state));
   return Math.max(2, Math.min(MAX_RIDGE_LINES, Math.floor(drawable.height / spacing) + 1));
+}
+
+/** One schema option's state value in request form: blank to null, numbers and flags as such. */
+function requestValue(option, value) {
+  switch (option.kind) {
+    case 'blankable':
+      return value === '' || value === null || value === undefined ? null : Number(value);
+    case 'number':
+      return Number(value);
+    case 'bool':
+      return !!value;
+    default:
+      return value;
+  }
+}
+
+/**
+ * Settings that belong to the sheet, whatever the layers: the one blur and the
+ * one light, how the relief is drawn, and what the pen can physically draw. A
+ * layer uses the pen defaults unless its own options override them.
+ */
+function sheetOptionsFor(state, bearing) {
+  return {
+    heightScale: Number(state.heightScale),
+    oceanLevel: Number(state.oceanLevel),
+    occlude: state.occlude,
+    smoothing: Number(state.terrainSmoothing),
+    // Every pipeline wants it from the top of the sheet; see lighting.js.
+    azimuth: sheetAzimuth({
+      followsView: state.sunFollowsView,
+      bearing: Number(state.sunAzimuth),
+      lookDown: Number(state.lookDown),
+      mapBearing: bearing,
+    }),
+    spacing: Number(state.hatchSpacing),
+    dotSpacing: Number(state.dotSpacing),
+    dotLength: Number(state.dotLength),
+  };
+}
+
+/**
+ * The enabled layers as the worker takes them: `{id, technique, options, pens}`
+ * in plot order, `options` being the sheet's with the layer's own on top, in
+ * request form (blank to null, numbers as numbers, ridge lines' row count worked
+ * out from the count and the distance).
+ */
+function layersFor(state, sheetOptions) {
+  const enabled = state.layers.filter((layer) => layer.enabled);
+
+  // The camera view hatches between depth lines, and reads those depth rows
+  // (`depthRowsFor` in horizon.js) from the options of the layer being drawn.
+  // Before layers, one shared bag gave every technique the sheet's ridge-line
+  // count, so shading hatched at the ridge lines' density. Keep that: a layer
+  // that is not ridge lines takes the count and distance of the first enabled
+  // ridge-line layer, or the ridge lines' defaults (60 rows, no distance) if
+  // there is none, which is what the old default line count gave.
+  const firstRidge = enabled.find((layer) => layer.technique === 'ridgeline');
+  const shared = firstRidge
+    ? { rowCount: ridgeRowCount(state, firstRidge.options), ridgeSpacing: ridgeSpacingOf(firstRidge.options) }
+    : { rowCount: 60, ridgeSpacing: null };
+
+  return enabled.map((layer) => {
+    const own = {};
+    for (const option of getAlgorithm(layer.technique).options) {
+      if (option.key in layer.options) own[option.key] = requestValue(option, layer.options[option.key]);
+    }
+    if (layer.technique === 'ridgeline') {
+      own.rowCount = ridgeRowCount(state, layer.options);
+      own.ridgeSpacing = ridgeSpacingOf(layer.options);
+    } else {
+      Object.assign(own, shared);
+    }
+    const pens = {};
+    for (const [slot, pen] of Object.entries(layer.pens || {})) {
+      pens[slot] = { color: pen.color, width: Number(pen.width) };
+    }
+    return { id: layer.id, technique: layer.technique, options: optionsForLayer(sheetOptions, { options: own }), pens };
+  });
+}
+
+/** The ridge lines' distance in request form: mm, or null to use the count. */
+function ridgeSpacingOf(options) {
+  return Number(options.ridgeSpacing) > 0 ? Number(options.ridgeSpacing) : null;
 }
 
 /**
@@ -65,6 +153,8 @@ export function buildRenderRequest(state, view, { draft = false } = {}) {
 
   const minStroke = Number(state.minStrokeLength) || 0;
 
+  const sheetOptions = sheetOptionsFor(state, bearing);
+
   const detail = draft ? draftDetail(Number(state.detail)) : Number(state.detail);
 
   return {
@@ -77,51 +167,17 @@ export function buildRenderRequest(state, view, { draft = false } = {}) {
     overplot,
     sourceId: state.demSource,
     detail,
-    algorithms: state.selectedAlgorithms,
     drape: state.drape,
-    algorithmOptions: {
-      rowCount: ridgeRowCount(state),
-      // In the camera view the distance is measured on the paper down the middle
-      // of the sheet; see `depthLinesBySpacing`.
-      ridgeSpacing: Number(state.ridgeSpacing) > 0 ? Number(state.ridgeSpacing) : null,
-      heightScale: Number(state.heightScale),
-      oceanLevel: Number(state.oceanLevel),
-      occlude: state.occlude,
-      separation: Number(state.separation),
-      minStroke: Number(state.hachureMinStroke),
-      maxStroke: Number(state.hachureMaxStroke),
-      gap: Number(state.hachureGap),
-      interval: state.contourInterval ? Number(state.contourInterval) : null,
-      count: Number(state.contourCount),
-      // Every pipeline wants it from the top of the sheet; see lighting.js.
-      azimuth: sheetAzimuth({
-        followsView: state.sunFollowsView,
-        bearing: Number(state.sunAzimuth),
-        lookDown: Number(state.lookDown),
-        mapBearing: bearing,
-      }),
-      classes: Number(state.tanakaClasses),
-      angle: Number(state.hatchAngle),
-      spacing: Number(state.hatchSpacing),
-      toneLevels: Number(state.hatchLevels),
-      toneStyle: state.toneStyle,
-      hatchDirection: state.hatchDirection,
-      dotSpacing: Number(state.dotSpacing),
-      dotLength: Number(state.dotLength),
-      toneThreshold: Number(state.toneThreshold),
-      smoothing: Number(state.terrainSmoothing),
-      riverCatchment: Number(state.riverCatchment),
-      lakes: !!state.showLakes,
-      hachureSpacing: Number(state.hachureSpacing),
-      bandInterval: state.bandInterval ? Number(state.bandInterval) : null,
-    },
+    // What the sheet itself decides, and the layers drawn on it, in plot order.
+    sheetOptions,
+    layers: layersFor(state, sheetOptions),
     tracks: trackList,
     trackMode: state.trackMode,
     page: pageSettings(state),
     pens: {
       terrain: { color: state.terrainPenColor, width: Number(state.terrainPenWidth) },
       tracks: trackPens,
-      algorithmPens: state.algorithmPens,
+      skyline: state.skylinePen,
     },
     optimize: optimizeRequest(state),
     machine: {

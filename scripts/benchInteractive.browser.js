@@ -16,6 +16,9 @@ async function benchInteractive() {
   };
   const round = (n) => (n == null ? null : Math.round(n));
 
+  // The first layer with a contour interval: the sheet's technique settings live in its options.
+  const contoursLayer = () => s.layers.find((l) => 'interval' in l.options);
+
   let timeouts = 0;
   // Newest landing time. The log is capped at 200, so length stops changing when
   // full; finishedAt keeps moving.
@@ -55,7 +58,7 @@ async function benchInteractive() {
 
   // contour-drag
   {
-    const original = s.contourInterval;
+    const original = contoursLayer().options.interval;
     const before = newest();
     // A real slider drag: pointerdown on a range input marks the drag (the panel
     // must be open); pointerup on window ends it.
@@ -63,7 +66,7 @@ async function benchInteractive() {
     if (grip) grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const start = performance.now();
     for (let v = 10; v <= 40; v++) {
-      s.contourInterval = v;
+      contoursLayer().options.interval = v;
       await sleep(50);
     }
     const dragEnd = performance.now();
@@ -91,7 +94,7 @@ async function benchInteractive() {
       medianMs: round(median(points.slice(1).map((t, i) => t - points[i]))),
       maxGapMs: round(maxGap),
     });
-    s.contourInterval = original;
+    contoursLayer().options.interval = original;
     await settle();
   }
 
@@ -110,7 +113,7 @@ async function benchInteractive() {
 
   // pen-colour
   {
-    const pen = s.algorithmPens.contours;
+    const pen = Object.values(contoursLayer().pens)[0];
     const original = pen.color;
     const colours = ['#cc0000', '#0044cc', '#008800', '#aa00aa', '#ff8800'];
     const times = await timed((i) => { pen.color = colours[i]; }, 5);
@@ -127,11 +130,16 @@ async function benchInteractive() {
 
   // layer-toggle
   {
-    const original = [...s.selectedAlgorithms];
+    const original = [...s.layers];
+    const extra = {
+      id: 'Lbench', technique: 'hachures', name: 'bench', enabled: true, mask: null,
+      options: { separation: 4, minStroke: 0.8, maxStroke: 3.5, gap: 1.2 },
+      pens: { hachures: { color: '#161616', width: 0.25 } },
+    };
     const times = [];
     for (let i = 0; i < 5; i++) {
-      times.push(...(await timed(() => { s.selectedAlgorithms = [...original, 'hachures']; }, 1)));
-      times.push(...(await timed(() => { s.selectedAlgorithms = [...original]; }, 1)));
+      times.push(...(await timed(() => { s.layers = [...original, extra]; }, 1)));
+      times.push(...(await timed(() => { s.layers = [...original]; }, 1)));
     }
     results.push({
       case: 'layer-toggle',
@@ -140,7 +148,7 @@ async function benchInteractive() {
       maxGapMs: round(Math.max(0, ...times)),
       timeouts,
     });
-    s.selectedAlgorithms = original;
+    s.layers = original;
     await settle();
   }
 

@@ -396,9 +396,10 @@ function horizonSheet() {
 function overplotFraction() {
   const lifts =
     appState.drape ||
-    appState.selectedAlgorithms.some((id) => {
+    appState.layers.some((layer) => {
+      if (!layer.enabled) return false;
       try {
-        return !getAlgorithm(id).planar;
+        return !getAlgorithm(layer.technique).planar;
       } catch {
         return false;
       }

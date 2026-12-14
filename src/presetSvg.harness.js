@@ -45,9 +45,10 @@ export function renderRequestToSvg(request) {
 
   const plan = horizon ? planCameraView(sized) : planMapView(sized);
   const field = hills(plan.region, plan.fieldWidth, plan.fieldHeight);
-  const algorithmOptions = request.algorithmOptions || {};
+  // The sheet's own settings, as the worker reads them for a request with layers.
+  const sheetOptions = request.sheetOptions || {};
   const range = computeRange(field, {
-    floor: Number.isFinite(algorithmOptions.oceanLevel) ? algorithmOptions.oceanLevel : undefined,
+    floor: Number.isFinite(sheetOptions.oceanLevel) ? sheetOptions.oceanLevel : undefined,
   });
 
   const composed = horizon

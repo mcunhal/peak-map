@@ -71,14 +71,15 @@ export function optionsForLayer(sheetOptions, layer) {
 /**
  * The options a new layer of `technique` carries: the schema defaults, in the
  * same form the algorithms read, except the pen defaults (they stay on the sheet
- * until the layer overrides them) and derived keys (the request builder
- * computes them from others). A state default of '' on a blankable key is kept
+ * until the layer overrides them). Derived keys are included: the layer must
+ * still store them (ridge lines' `rowCount`), and the request builder computes
+ * the value the algorithm reads from them. A state default of '' on a blankable key is kept
  * as '' here too, the state form; the request builder turns it into null.
  */
 export function defaultLayerOptions(technique) {
   const out = {};
   for (const option of ALGORITHMS[technique].options) {
-    if (PEN_DEFAULT_KEYS.includes(option.key) || option.derived) continue;
+    if (PEN_DEFAULT_KEYS.includes(option.key)) continue;
     out[option.key] = option.default;
   }
   return out;

@@ -15,7 +15,6 @@ import { orderForPlotting, describePlot } from './core/penPlan';
 export function stylePens(appState) {
   return {
     terrain: { color: appState.terrainPenColor, width: Number(appState.terrainPenWidth) },
-    algorithmPens: appState.algorithmPens,
     layers: appState.layers || [],
     skyline: appState.skylinePen,
     compass: { color: appState.compassColor, width: Number(appState.compassPenWidth) },

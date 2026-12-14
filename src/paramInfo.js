@@ -71,9 +71,9 @@ export const PARAM_INFO = {
   },
 
   // --- terrain --------------------------------------------------------------
-  selectedAlgorithms: {
+  layerTechniques: {
     label: 'Algorithms',
-    units: 'one or more, each with its own pen',
+    units: 'one or more, each its own layer with its own pen',
     what:
       'How the terrain is turned into lines. Several can be drawn on one sheet; each gets its own layer and pen (colour and width in mm, which is the pen tip you will plot with, used for the preview). Ridge lines draw the relief as lifted profiles; the others are planar (contours, streamlines, hachures, banded hachures, shading, rivers and lakes) and lie on the ground unless draped.',
     related: ['drape', 'terrainSmoothing', 'detail'],
@@ -83,7 +83,7 @@ export const PARAM_INFO = {
     units: 'on/off',
     what:
       'Straight down (90°), lifts the planar drawings — contours, hachures, shading, streamlines — onto the same relief the ridge lines are lifted by, and cuts them where nearer relief hides them. Off, they lie flat on the sheet under the ridge lines, overlapping as ink does. Works without ridge lines selected: the relief still hides, it is just not drawn. It turns on by itself when ridge lines and a planar layer are first selected together, since the two cannot line up otherwise; untick it after and it stays off. Tilted views are always draped, since the camera sees the ground itself.',
-    related: ['heightScale', 'occlude', 'selectedAlgorithms'],
+    related: ['heightScale', 'occlude', 'layerTechniques'],
   },
   demSource: {
     label: 'Elevation data',
@@ -419,7 +419,7 @@ export const PARAM_INFO = {
     units: 'a whole look, in one step',
     what:
       'Sets the algorithms, a pen for each, and the settings that make them work together, for a plotter that holds one pen at a time. Engraving 3D and Topographic 3D also tilt the camera and choose an altitude for a natural lens at the current zoom. Region, paper, text and detail are left alone, and everything can be changed afterwards. The estimates are for A3; the plan under This plot gives the real one.',
-    related: ['selectedAlgorithms', 'lookDown', 'penPlan'],
+    related: ['layerTechniques', 'lookDown', 'penPlan'],
   },
   penPlan: {
     label: 'Pens, in order',

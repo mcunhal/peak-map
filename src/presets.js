@@ -1,12 +1,14 @@
 /**
  * Pen presets: whole looks, set up in one step.
  *
- * Each is a combination of algorithms with a pen for each, chosen for a
- * one-pen plotter with manual swaps (see docs/review/algorithm-review.html,
- * "Pen order and presets"). The plot order is not part of a preset: the export
- * always goes light to dark and fine to broad, so a preset only has to name the
- * pens. Everything not listed is left as it is — the region, the paper, the
- * text, the detail.
+ * Each is a list of layers (a technique, the options that differ from its
+ * defaults, a pen per slot), chosen for a one-pen plotter with manual swaps (see
+ * docs/review/algorithm-review.html, "Pen order and presets"). Applying a preset
+ * replaces the sheet's layers wholesale, with fresh ids. The plot order is not
+ * part of a preset: the export always goes light to dark and fine to broad, so a
+ * preset only has to name the pens. `settings` holds sheet settings only; the
+ * technique settings live in the layers' options. Everything not listed is left
+ * as it is — the region, the paper, the text, the detail.
  *
  * Camera presets name a look-down angle and a lens rather than an altitude: the
  * altitude that gives that lens depends on how much ground the map frames, so
@@ -14,6 +16,7 @@
  */
 
 import { AUTO_LENS } from './dem/horizonRegion';
+import { newLayer } from './layers';
 
 const GREY = '#8c8c8c';
 const BLACK = '#161616';
@@ -32,18 +35,14 @@ export const PRESETS = [
     description:
       'Ridge lines seen from low over the hills, shaded with extra lines where the slopes face away from the light, and a heavy skyline. Three pens: 0.3 grey, 0.4 black, 1.0 black.',
     estimate: '~30 min on A3',
-    algorithms: ['hillshade-hatching', 'ridgeline'],
-    pens: {
-      'hillshade-hatching': { color: GREY, width: 0.3 },
-      ridgeline: { color: BLACK, width: 0.4 },
-      skyline: { color: BLACK, width: 1.0 },
-    },
+    layers: [
+      { technique: 'hillshade-hatching', pens: { 'hillshade-hatching': { color: GREY, width: 0.3 } } },
+      { technique: 'ridgeline', options: { rowCount: 80 }, pens: { ridgeline: { color: BLACK, width: 0.4 } } },
+    ],
+    skylinePen: { color: BLACK, width: 1.0 },
     settings: {
-      toneStyle: 'hatch',
-      hatchDirection: 'contour',
       showSkyline: true,
       depthBands: 1,
-      lineDensity: 80,
       // The compass on a pen already in use, rather than a fourth.
       compassColor: BLACK,
       compassPenWidth: 0.4,
@@ -59,15 +58,15 @@ export const PRESETS = [
     description:
       'Contours seen from an aircraft: 100 m contours in brown with every fifth drawn twice as an index, over grey shading. Two pens: 0.3 grey, 0.4 brown.',
     estimate: '~30 min on A3',
-    algorithms: ['hillshade-hatching', 'contours-by-level'],
-    pens: {
-      'hillshade-hatching': { color: GREY, width: 0.3 },
-      'contours-by-level': { color: BROWN, width: 0.4 },
-    },
+    layers: [
+      { technique: 'hillshade-hatching', pens: { 'hillshade-hatching': { color: GREY, width: 0.3 } } },
+      {
+        technique: 'contours-by-level',
+        options: { interval: 100 },
+        pens: { 'contours-by-level': { color: BROWN, width: 0.4 } },
+      },
+    ],
     settings: {
-      toneStyle: 'hatch',
-      hatchDirection: 'contour',
-      contourInterval: 100,
       weightMode: 'passes',
       weightPasses: 2,
       showSkyline: false,
@@ -84,17 +83,12 @@ export const PRESETS = [
     description:
       'A map from straight above, in the manner of the Swiss survey: grey tone hatching for the relief, blue rivers and lakes, brown contours. Three pens: 0.3 grey, 0.4 blue, 0.4 brown.',
     estimate: '~35 min on A3',
-    algorithms: ['hillshade-hatching', 'drainage', 'contours'],
-    pens: {
-      'hillshade-hatching': { color: GREY, width: 0.3 },
-      drainage: { color: BLUE, width: 0.4 },
-      contours: { color: BROWN, width: 0.4 },
-    },
+    layers: [
+      { technique: 'hillshade-hatching', pens: { 'hillshade-hatching': { color: GREY, width: 0.3 } } },
+      { technique: 'drainage', pens: { drainage: { color: BLUE, width: 0.4 } } },
+      { technique: 'contours', pens: { contours: { color: BROWN, width: 0.4 } } },
+    ],
     settings: {
-      toneStyle: 'hatch',
-      hatchDirection: 'contour',
-      contourInterval: '',
-      contourCount: 25,
       drape: false,
       lookDown: 90,
       // The compass on a pen already in use, rather than a fourth.
@@ -109,16 +103,16 @@ export const PRESETS = [
     description:
       'A map from straight above: grey dots only where the slopes are in shadow, blue rivers, black contours. Three pens, all 0.4. Every dot is a pen lift, so it is slow; keep it to A4 or widen the dot spacing.',
     estimate: '1–2 h on A3',
-    algorithms: ['hillshade-hatching', 'drainage', 'contours'],
-    pens: {
-      'hillshade-hatching': { color: GREY, width: 0.4 },
-      drainage: { color: BLUE, width: 0.4 },
-      contours: { color: BLACK, width: 0.4 },
-    },
+    layers: [
+      {
+        technique: 'hillshade-hatching',
+        options: { toneStyle: 'dots' },
+        pens: { 'hillshade-hatching': { color: GREY, width: 0.4 } },
+      },
+      { technique: 'drainage', pens: { drainage: { color: BLUE, width: 0.4 } } },
+      { technique: 'contours', pens: { contours: { color: BLACK, width: 0.4 } } },
+    ],
     settings: {
-      toneStyle: 'dots',
-      contourInterval: '',
-      contourCount: 25,
       drape: false,
       lookDown: 90,
       compassColor: BLACK,
@@ -147,20 +141,20 @@ export function altitudeForLens(frameWidth, lens, lookDown) {
 /**
  * Apply a preset to the settings.
  *
+ * The sheet's layers are replaced, not merged: new layers with fresh ids (the
+ * counter never goes back), so the pens of layers the preset does not name are
+ * not carried over.
+ *
  * @param {object} state - appState
  * @param {object} preset
  * @param {object} [context]
  * @param {number} [context.frameWidth] - ground metres the map frames, for camera presets
  */
 export function applyPreset(state, preset, { frameWidth = null } = {}) {
-  state.selectedAlgorithms = [...preset.algorithms];
-  for (const [id, pen] of Object.entries(preset.pens)) {
-    if (state.algorithmPens[id]) {
-      state.algorithmPens[id].color = pen.color;
-      state.algorithmPens[id].width = pen.width;
-    } else {
-      state.algorithmPens[id] = { ...pen };
-    }
+  state.layers = preset.layers.map((spec) => newLayer(state, spec.technique, spec));
+  if (preset.skylinePen) {
+    if (state.skylinePen) Object.assign(state.skylinePen, preset.skylinePen);
+    else state.skylinePen = { ...preset.skylinePen };
   }
   for (const [key, value] of Object.entries(preset.settings || {})) state[key] = value;
   if (preset.camera) {

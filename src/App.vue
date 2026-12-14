@@ -111,8 +111,8 @@
             <div class='col c-2'>
               <input type='checkbox' v-model='showSkyline'>
               <template v-if='showSkyline'>
-                <input type='color' v-model='algorithmPens.skyline.color'>
-                <input type='number' step='0.05' min='0.1' max='2' v-model.number='algorithmPens.skyline.width'>
+                <input type='color' v-model='skylinePen.color'>
+                <input type='number' step='0.05' min='0.1' max='2' v-model.number='skylinePen.width'>
                 <span class='unit'>mm</span>
               </template>
             </div>
@@ -121,17 +121,17 @@
 
         <h3>Terrain</h3>
         <div class='row'>
-          <div class='col'>Algorithms<param-info k='selectedAlgorithms'></param-info></div>
+          <div class='col'>Algorithms<param-info k='layerTechniques'></param-info></div>
           <div class='col c-2 algorithm-list'>
             <div class='algorithm' v-for='a in algorithms' :key='a.id'>
               <label class='algorithm-name'>
-                <input type='checkbox' v-model='selectedAlgorithms' :value='a.id'>
+                <input type='checkbox' :checked='techniques.includes(a.id)' @change='toggleTechnique(a.id, $event.target.checked)'>
                 {{a.name}}
               </label>
-              <div class='algorithm-pen' v-if='selectedAlgorithms.includes(a.id)'>
-                <input type='color' v-model='algorithmPens[a.id].color'>
+              <div class='algorithm-pen' v-if='techniques.includes(a.id)'>
+                <input type='color' v-model='techniquePen(a.id).color'>
                 <input type='number' step='0.05' min='0.1' max='2'
-                       v-model.number='algorithmPens[a.id].width'>
+                       v-model.number='techniquePen(a.id).width'>
                 <span class='unit'>mm</span>
               </div>
             </div>
@@ -248,7 +248,7 @@
             <input v-if="weightMode === 'passes'" type='number' step='0.05' min='0' v-model='passOffset' title='how far apart the passes are drawn, mm (0 = on top of each other)'>
           </div>
         </div>
-        <div class='row' v-if="selectedAlgorithms.includes('tanaka')">
+        <div class='row' v-if="techniques.includes('tanaka')">
           <div class='col'>Weight classes<param-info k='tanakaClasses'></param-info></div>
           <div class='col c-2'>
             <input type='range' min='1' max='6' step='1' v-model='tanakaClasses'>
@@ -263,7 +263,7 @@
             <input type='number' step='0.1' v-model='separation' min='0.8' max='15'>
           </div>
         </div>
-        <template v-if="selectedAlgorithms.includes('hachures')">
+        <template v-if="techniques.includes('hachures')">
           <div class='row'>
             <div class='col'>Stroke length (mm)<param-info k='hachureMinStroke'></param-info></div>
             <div class='col c-2'>
@@ -280,7 +280,7 @@
           </div>
           </template>
 
-        <template v-if="selectedAlgorithms.includes('hachures-lehmann')">
+        <template v-if="techniques.includes('hachures-lehmann')">
           <div class='row'>
             <div class='col'>Hachure spacing (mm)<param-info k='hachureSpacing'></param-info></div>
             <div class='col c-2'>
@@ -296,7 +296,7 @@
           </div>
         </template>
 
-        <template v-if="selectedAlgorithms.includes('drainage')">
+        <template v-if="techniques.includes('drainage')">
           <div class='row'>
             <div class='col'>Rivers from (% of sheet)<param-info k='riverCatchment'></param-info></div>
             <div class='col c-2'>
@@ -310,7 +310,7 @@
           </div>
         </template>
 
-        <template v-if="selectedAlgorithms.includes('hillshade-hatching')">
+        <template v-if="techniques.includes('hillshade-hatching')">
           <div class='row'>
             <div class='col'>Style<param-info k='toneStyle'></param-info></div>
             <div class='col c-2'>
@@ -776,13 +776,27 @@ import { createPage } from './core/page';
 import { loadProfiles, storeProfiles, captureProfile, applyProfile, currentPenWidth, BUILTIN_PROFILES } from './penProfiles';
 import { PRESETS, getPreset, applyPreset } from './presets';
 import { viewLightAzimuth, drapeAfterSelection } from './lighting';
-import { GEOMETRY_INPUTS, DEEP_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS } from './renderInputs';
+import { GEOMETRY_INPUTS, DEEP_INPUTS, MIXED_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS } from './renderInputs';
+import { ALGORITHMS, getAlgorithm } from './core/algorithms/index';
+import { PEN_DEFAULT_KEYS } from './core/layerOptions';
+import { layerGeometryKey } from './core/layerKey';
+import { newLayer } from './layers';
 import { needsFullRenderBeforeExport } from './renderPolicy';
 
 // Altitude is set on a log slider, 100 m to 100 km: the difference between
 // 200 and 400 m matters as much as between 20 and 40 km.
 const ALT_MIN = 100;
 const ALT_DECADES = 3;
+
+/**
+ * The technique settings the panel edits, by their state names (`contourInterval`,
+ * `hatchAngle`, ...): the schema options that are not pen defaults (those stay
+ * sheet settings). Each becomes a computed property reading and writing the
+ * layers; see `layerSetting` and `setLayerSetting`.
+ */
+const TECHNIQUE_SETTINGS = [...new Set(
+  Object.values(ALGORITHMS).flatMap((a) => a.options.filter((o) => !PEN_DEFAULT_KEYS.includes(o.key)).map((o) => o.stateKey))
+)];
 
 let nextTextId = 1;
 let nextMarkerId = 1;
@@ -835,10 +849,27 @@ export default {
       }, { deep: true })
     );
     // Pens and paper only re-colour the last render; the geometry is unchanged.
-    // `algorithmPens` is an object edited in place, so it is watched deeply.
+    // `skylinePen` is an object edited in place, so it is watched deeply.
     STYLE_INPUTS.forEach((key) => {
       this.unwatch.push(
-        this.$watch(key, () => { if (this.shouldDraw && appState.restyle) appState.restyle(); }, { deep: key === 'algorithmPens' })
+        this.$watch(key, () => { if (this.shouldDraw && appState.restyle) appState.restyle(); }, { deep: key === 'skylinePen' })
+      );
+    });
+    // The layers are both: a pen or a name only re-colours the last render, any
+    // other change (technique, options, order, ...) needs the worker. A deep watch
+    // cannot tell which it was, so compare the geometry key with the last one seen.
+    this.layerGeometry = layerGeometryKey(this.layers);
+    MIXED_INPUTS.forEach((key) => {
+      this.unwatch.push(
+        this.$watch(key, () => {
+          const geometry = layerGeometryKey(this.layers);
+          if (geometry === this.layerGeometry) {
+            if (this.shouldDraw && appState.restyle) appState.restyle();
+          } else {
+            this.layerGeometry = geometry;
+            rerender();
+          }
+        }, { deep: true })
       );
     });
     // Display-only, so repaint from the last render rather than making a new one.
@@ -869,6 +900,13 @@ export default {
   },
 
   computed: {
+    // One control, many layers: each technique setting reads from the first layer
+    // that has it and writes to every layer that has it, so a control still drives
+    // every technique that shares the setting (the contour interval, say).
+    ...Object.fromEntries(TECHNIQUE_SETTINGS.map((stateKey) => [stateKey, {
+      get() { return this.layerSetting(stateKey); },
+      set(value) { this.setLayerSetting(stateKey, value); },
+    }])),
     wantsDock() {
       return this.settingsOpen && this.shouldDraw && this.windowWidth >= DOCK_MIN_WIDTH;
     },
@@ -942,22 +980,31 @@ export default {
     mainActionTitle() {
       return this.shouldDraw ? 'Show the original map' : 'Turn this region into lines';
     },
+    /**
+     * The techniques of the enabled layers, in plot order (one entry per layer).
+     * It changes only when layers are added, removed, toggled or reordered, not
+     * when a setting or a pen is edited.
+     */
+    techniques() {
+      return this.layers.filter((layer) => layer.enabled).map((layer) => layer.technique);
+    },
     algorithmDescription() {
-      if (this.selectedAlgorithms.length === 0) return '';
-      if (this.selectedAlgorithms.length > 1) return 'Multiple algorithms selected. Results may overlap.';
-      const found = this.algorithms.find((a) => a.id === this.selectedAlgorithms[0]);
+      const distinct = [...new Set(this.techniques)];
+      if (distinct.length === 0) return '';
+      if (distinct.length > 1) return 'Multiple algorithms selected. Results may overlap.';
+      const found = this.algorithms.find((a) => a.id === distinct[0]);
       return found ? found.description : '';
     },
     canDrape() {
       // Draping only moves planar linework; with ridge lines alone it is a
       // switch that does nothing, so it is not offered.
       return this.algorithms.some(
-        (a) => a.planar && this.selectedAlgorithms.includes(a.id)
+        (a) => a.planar && this.techniques.includes(a.id)
       );
     },
     /** Whether anything on the sheet is drawn as displaced scanlines. */
     drawsRows() {
-      return this.selectedAlgorithms.includes('ridgeline');
+      return this.techniques.includes('ridgeline');
     },
     /**
      * The camera view hatches with lines between the depth lines, so their
@@ -976,7 +1023,7 @@ export default {
     },
     showsLineCount() {
       return this.drawsRows || (this.isHorizon && this.toneStyle === 'hatch' &&
-        this.selectedAlgorithms.includes('hillshade-hatching'));
+        this.techniques.includes('hillshade-hatching'));
     },
     /**
      * Whether a relief is being built at all.
@@ -994,13 +1041,13 @@ export default {
       return this.drawsRows || this.drape;
     },
     isContourFamily() {
-      return this.selectedAlgorithms.some(a => a.indexOf('contours') === 0 || a === 'tanaka');
+      return this.techniques.some(a => a.indexOf('contours') === 0 || a === 'tanaka');
     },
     isLit() {
-      return this.selectedAlgorithms.some(a => a === 'tanaka' || a === 'hillshade-hatching' || a === 'hachures-lehmann');
+      return this.techniques.some(a => a === 'tanaka' || a === 'hillshade-hatching' || a === 'hachures-lehmann');
     },
     variesWeight() {
-      return this.selectedAlgorithms.some(a => ['tanaka', 'contours-by-level', 'hachures-lehmann', 'drainage'].includes(a));
+      return this.techniques.some(a => ['tanaka', 'contours-by-level', 'hachures-lehmann', 'drainage'].includes(a));
     },
     presets() {
       return PRESETS;
@@ -1017,12 +1064,12 @@ export default {
       return getPreset(this.presetId);
     },
     isFlowFamily() {
-      return this.selectedAlgorithms.some(a => a.indexOf('streamlines') === 0 || a === 'hachures');
+      return this.techniques.some(a => a.indexOf('streamlines') === 0 || a === 'hachures');
     },
     /** The line pen's colour, for the preview and the test sheet. */
     lineColorHex() {
-      const id = this.selectedAlgorithms[0];
-      const pen = id && this.algorithmPens[id];
+      const layer = this.layers.find((l) => l.enabled);
+      const pen = layer ? Object.values(layer.pens)[0] : null;
       return pen ? pen.color : '#161616';
     },
   },
@@ -1036,7 +1083,7 @@ export default {
         if (this.shouldDraw) appState.updateMap();
       });
     },
-    selectedAlgorithms(after, before) {
+    techniques(after, before) {
       // Ridge lines with a planar layer and no drape cannot line up; see lighting.js.
       const planar = (id) => this.algorithms.some((a) => a.id === id && a.planar);
       this.drape = drapeAfterSelection(before || [], after, this.drape, planar);
@@ -1051,6 +1098,52 @@ export default {
   },
 
   methods: {
+    /** The schema option of `technique` that the panel calls `stateKey`, or undefined. */
+    layerOption(technique, stateKey) {
+      return getAlgorithm(technique).options.find((o) => o.stateKey === stateKey);
+    },
+
+    /**
+     * A technique setting's value: the first layer whose technique has it, else the
+     * schema's default (the control may be on screen for no layer at all).
+     */
+    layerSetting(stateKey) {
+      for (const layer of this.layers) {
+        const option = this.layerOption(layer.technique, stateKey);
+        if (option && option.key in layer.options) return layer.options[option.key];
+      }
+      for (const algorithm of this.algorithms) {
+        const option = algorithm.options.find((o) => o.stateKey === stateKey);
+        if (option) return option.default;
+      }
+      return undefined;
+    },
+
+    /** Write a technique setting to every layer whose technique has it. */
+    setLayerSetting(stateKey, value) {
+      for (const layer of this.layers) {
+        const option = this.layerOption(layer.technique, stateKey);
+        if (option) this.$set(layer.options, option.key, value);
+      }
+    },
+
+    /** An algorithm's checkbox: checked when an enabled layer of it exists. */
+    toggleTechnique(id, on) {
+      if (on) {
+        const off = this.layers.find((layer) => layer.technique === id && !layer.enabled);
+        if (off) off.enabled = true;
+        else if (!this.techniques.includes(id)) this.layers.push(newLayer(appState, id));
+      } else {
+        this.layers = this.layers.filter((layer) => layer.technique !== id);
+      }
+    },
+
+    /** The pen the panel shows for a technique: its first layer's, first slot. */
+    techniquePen(id) {
+      const layer = this.layers.find((l) => l.technique === id && l.enabled);
+      return layer ? layer.pens[getAlgorithm(id).pens[0].slot] : { color: '#161616', width: 0.25 };
+    },
+
     onMainActionClick() {
       this.shouldDraw = !this.shouldDraw;
     },

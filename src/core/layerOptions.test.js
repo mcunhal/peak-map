@@ -90,13 +90,13 @@ describe('optionsForLayer', () => {
 });
 
 describe('defaultLayerOptions', () => {
-  it('excludes pen defaults and derived keys', () => {
+  it('excludes pen defaults and keeps derived keys', () => {
     const shading = defaultLayerOptions('hillshade-hatching');
     for (const key of PEN_DEFAULT_KEYS) expect(shading).not.toHaveProperty(key);
     expect(shading).toEqual({
       angle: 45, toneLevels: 4, toneStyle: 'hatch', hatchDirection: 'contour', toneThreshold: 0.06,
     });
-    expect(defaultLayerOptions('ridgeline')).toEqual({ ridgeSpacing: '' });
+    expect(defaultLayerOptions('ridgeline')).toEqual({ rowCount: 60, ridgeSpacing: '' });
   });
 
   it('carries the technique settings that leave the sheet', () => {

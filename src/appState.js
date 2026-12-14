@@ -1,6 +1,7 @@
 import tinycolor from 'tinycolor2';
 import { DEFAULT_DEM_SOURCE, listSources } from './dem/sources';
 import { listAlgorithms, DEFAULT_ALGORITHM } from './core/algorithms/index';
+import { newLayer } from './layers';
 import { PAPER_SIZES } from './core/page';
 
 const appState = {
@@ -19,27 +20,24 @@ const appState = {
   showBoundaryDetails: false,
 
   // --- algorithm ---------------------------------------------------------
-  selectedAlgorithms: [DEFAULT_ALGORITHM],
+  // The sheet is a list of layers, plotted in array order (index 0 first):
+  // { id, technique, name, enabled, options, pens, mask }. See layers.js. The
+  // default state gets its one layer below; ids are never reused.
+  layers: [],
+  nextLayerId: 1,
+  // The catalogue of techniques, for the panel.
   algorithms: listAlgorithms(),
-  algorithmPens: listAlgorithms().reduce((acc, algo) => {
-    acc[algo.id] = { color: '#161616', width: 0.25 };
-    return acc;
-  }, { skyline: { color: '#161616', width: 0.5 } }),
+  // The camera view's skyline is the sheet's, not a layer's.
+  skylinePen: { color: '#161616', width: 0.5 },
   // Planar algorithms drawn on the relief rather than flat, and hidden where it
   // hides them. Off keeps the plan-view stacking, which is a different picture
   // rather than a worse one.
   drape: false,
-  lineDensity: 60,
-  // Ridge lines by distance instead of count: the paper spacing in mm, or '' to use the count.
-  ridgeSpacing: '',
   // Sizes are in millimetres on the paper, so changing detail does not change
   // how the map looks.
   heightScale: 26,
   oceanLevel: 0,
   occlude: true,
-  separation: 4,
-  contourInterval: '',
-  contourCount: 25,
   // The light: following the view (top left from above, behind the left
   // shoulder tilted; see lighting.js), or fixed at sunAzimuth, a compass
   // bearing from true north.
@@ -49,19 +47,11 @@ const appState = {
   weightPasses: 3,
   // Extra passes are drawn this far apart, side by side, so they read as one heavier line; 0 retraces.
   passOffset: 0.1,
-  tanakaClasses: 3,
-  hachureMinStroke: 0.8,
-  hachureMaxStroke: 3.5,
-  hachureGap: 1.2,
-  hatchAngle: 45,
+  // Pen defaults for hatching and dots: what the pen can physically draw. A layer
+  // uses these unless its options override spacing / dotSpacing / dotLength.
   hatchSpacing: 0.6,
-  hatchLevels: 4,
-  // Shading algorithm: hatching or dots, and how strokes run.
-  toneStyle: 'hatch',
-  hatchDirection: 'contour',
   dotSpacing: 0.6,
   dotLength: 0.05,
-  toneThreshold: 0.06,
   // Terrain smoothing, in mm of paper: one blur of the ground that every
   // algorithm, the relief and the tracks all read, in every view.
   terrainSmoothing: 0.5,
@@ -98,14 +88,6 @@ const appState = {
   // The pen preset last applied ('' once nothing has been, or for your own).
   presetId: '',
 
-  // --- rivers and banded hachures --------------------------------------------
-  // Smallest catchment drawn as a river, as a percentage of the sheet's ground.
-  riverCatchment: 0.1,
-  showLakes: true,
-  // Banded (Lehmann) hachures: mm between strokes along a band, and metres
-  // between bands ('' picks one from the terrain).
-  hachureSpacing: 1.1,
-  bandInterval: '',
 
   // --- text ----------------------------------------------------------------
   // Plotted lettering, in a single-stroke font. Each item:
@@ -216,6 +198,8 @@ const appState = {
     { value: 'emerald', name: 'emerald', backgroundColor: '#182217', lineBackground: '#182217', lineColor: '#2CFA8A' },
   ],
 };
+
+appState.layers.push(newLayer(appState, DEFAULT_ALGORITHM));
 
 // TODO: This should probably live in App.vue
 let theme = appState.themes.find((theme) => theme.name === appState.selectedTheme);

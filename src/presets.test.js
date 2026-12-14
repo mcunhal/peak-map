@@ -1,12 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import { PRESETS, applyPreset, altitudeForLens, getPreset } from './presets';
 import { ALGORITHMS } from './core/algorithms/index';
+import defaultState from './appState';
+import { newLayer } from './layers';
 import { cameraForTarget } from './dem/horizonRegion';
 
 function freshState() {
-  const algorithmPens = { skyline: { color: '#161616', width: 0.5 } };
-  for (const id of Object.keys(ALGORITHMS)) algorithmPens[id] = { color: '#161616', width: 0.25 };
-  return { selectedAlgorithms: ['ridgeline'], algorithmPens, lookDown: 90, cameraAltitude: 8000 };
+  // Starts with a ridge-line layer, so a preset that replaces the layers shows it.
+  const state = { layers: [], nextLayerId: 1, skylinePen: { color: '#161616', width: 0.5 }, lookDown: 90, cameraAltitude: 8000 };
+  state.layers.push(newLayer(state, 'ridgeline'));
+  return state;
+}
+
+/** The pens a preset names: every layer's slot pens, and the skyline's. */
+function presetPens(preset) {
+  return [
+    ...preset.layers.flatMap((l) => Object.values(l.pens || {})),
+    ...(preset.skylinePen ? [preset.skylinePen] : []),
+  ];
 }
 
 describe('pen presets', () => {
@@ -16,22 +27,49 @@ describe('pen presets', () => {
 
   for (const preset of PRESETS) {
     it(`${preset.name} names only real algorithms and gives each a pen`, () => {
-      for (const id of preset.algorithms) {
-        expect(ALGORITHMS[id], id).toBeTruthy();
-        expect(preset.pens[id], id).toBeTruthy();
+      for (const spec of preset.layers) {
+        const algorithm = ALGORITHMS[spec.technique];
+        expect(algorithm, spec.technique).toBeTruthy();
+        for (const { slot } of algorithm.pens) expect(spec.pens[slot], `${spec.technique}/${slot}`).toBeTruthy();
+        // Only real options of that technique, so a typo cannot be silently ignored.
+        for (const key of Object.keys(spec.options || {})) {
+          expect(algorithm.options.map((o) => o.key), `${spec.technique}.${key}`).toContain(key);
+        }
       }
+    });
+
+    it(`${preset.name} keeps technique settings out of the sheet settings`, () => {
+      const defaults = Object.keys(defaultState);
+      for (const key of Object.keys(preset.settings)) expect(defaults, key).toContain(key);
     });
   }
 
-  it('sets the algorithms, pens and settings', () => {
+  it('sets the layers, pens and settings', () => {
     const state = freshState();
     applyPreset(state, getPreset('swiss'));
-    expect(state.selectedAlgorithms).toEqual(['hillshade-hatching', 'drainage', 'contours']);
-    expect(state.algorithmPens.drainage).toEqual({ color: '#1f5fa8', width: 0.4 });
+    expect(state.layers.map((l) => l.technique)).toEqual(['hillshade-hatching', 'drainage', 'contours']);
+    expect(state.layers.find((l) => l.technique === 'drainage').pens.drainage).toEqual({ color: '#1f5fa8', width: 0.4 });
     expect(state.lookDown).toBe(90);
     expect(state.presetId).toBe('swiss');
-    // Pens the preset does not name are left alone.
-    expect(state.algorithmPens.ridgeline).toEqual({ color: '#161616', width: 0.25 });
+  });
+
+  it('replaces the layers with new ids, and keeps the counter going', () => {
+    const state = freshState();
+    applyPreset(state, getPreset('swiss'));
+    expect(state.layers.map((l) => l.id)).toEqual(['L2', 'L3', 'L4']);
+    applyPreset(state, getPreset('swiss'));
+    expect(state.layers.map((l) => l.id)).toEqual(['L5', 'L6', 'L7']);
+  });
+
+  it('puts technique settings in the layer that reads them', () => {
+    const state = freshState();
+    applyPreset(state, getPreset('engraving-3d'));
+    expect(state.layers.find((l) => l.technique === 'ridgeline').options.rowCount).toBe(80);
+    applyPreset(state, getPreset('topographic-3d'));
+    expect(state.layers.find((l) => l.technique === 'contours-by-level').options.interval).toBe(100);
+    applyPreset(state, getPreset('stipple-accent'));
+    expect(state.layers.find((l) => l.technique === 'hillshade-hatching').options.toneStyle).toBe('dots');
+    expect(state.layers.find((l) => l.technique === 'contours').options.interval).toBe('');
   });
 
   it('tilts the camera and picks the altitude that gives its lens', () => {
@@ -41,7 +79,7 @@ describe('pen presets', () => {
     const cam = cameraForTarget({ lng: 0, lat: 45, lookDown: 20, altitude: state.cameraAltitude, frameWidth: 50000 });
     expect(cam.fov).toBeCloseTo(45, 0);
     expect(cam.fovClamped).toBe(false);
-    expect(state.algorithmPens.skyline.width).toBe(1.0);
+    expect(state.skylinePen.width).toBe(1.0);
   });
 
   it('never leaves strokes too short to plot', () => {
@@ -53,7 +91,7 @@ describe('pen presets', () => {
 
   it('draws the compass with a pen each preset already uses, tilted ones too', () => {
     for (const preset of PRESETS) {
-      const pens = Object.values(preset.pens).map((p) => `${p.color} ${p.width}`);
+      const pens = presetPens(preset).map((p) => `${p.color} ${p.width}`);
       expect(pens, preset.id).toContain(`${preset.settings.compassColor} ${preset.settings.compassPenWidth}`);
     }
   });
