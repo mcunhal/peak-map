@@ -28,8 +28,10 @@ vpype, or anything else that reads SVG.
   from the elevation itself.
 - **Four ready-made looks** to start from: Engraving 3D, Topographic 3D, Swiss
   and Stipple accent.
-- **Combine them on one sheet**, each in its own pen and its own SVG layer, and
-  optionally draped over the relief with hidden-line removal.
+- **Stack layers on one sheet**, each its own technique with its own settings,
+  pen and SVG layer, and optionally draped over the relief with hidden-line
+  removal. Limit any layer to an elevation band, a slope range or an area you
+  draw.
 - **GPX routes** as separate pen layers, riding the terrain surface and going
   dotted where they pass behind a ridge.
 - **A plot-path optimizer** that typically cuts pen-up travel by over 90%, with
@@ -59,6 +61,19 @@ drawn, and its heavy side is the bottom of the paper. Tilted, it is the ground
 the camera puts on the sheet, taken as level at the centre point (hills reach a
 little outside it); a dashed far side means the sheet reaches past the Max
 distance. **Customize…** opens everything else.
+
+### The panel
+
+The panel is a row of six stages, down the left on a desktop and as tabs on a
+phone, in the order you would work: **Area** (elevation data and detail),
+**Terrain** (the camera, the light, how the relief is lifted), **Layers** (what
+is drawn), **Overlays** (GPX routes, lettering, symbols, compass), **Sheet**
+(paper, pen and plotter) and **Output** (optimization and export).
+
+The **search box** at the top finds a setting by what it does: type "interval"
+or "margin", pick a result with the arrow keys and Enter, and the panel opens
+the right stage, scrolls to the setting and flashes it. It finds the options of
+each layer too, and says which layer.
 
 On a phone, two fingers turn the map and two fingers dragged up or down tilt it.
 
@@ -256,13 +271,44 @@ panel warns when more than 5% of strokes are under that length.
 
 ---
 
-## Combining algorithms
+## The layer stack
 
-Tick as many as you like. Each draws into its own SVG layer with its own pen
-colour and width, so a sheet can be contours in one pen over ridge lines in
-another, plotted as two passes.
+What is drawn is a list of **layers**, on the **Layers** stage, plotted in the
+order listed (top first). Each layer is one technique with its own settings and
+its own pen, and its own SVG layer in the file.
 
-By default they are stacked flat, each in plan view. **Drape onto the relief**
+- **Add** a layer with **Add layer**: a sheet of tiles, grouped by kind, one per
+  technique. You can have several layers of one technique, say contours every 50
+  m in brown under contours every 10 m in grey.
+- **Duplicate** a layer to start from its settings; the copy is named "... copy"
+  and shares nothing with the original.
+- **Reorder** by dragging a layer by its handle; the plot order, and so the
+  order in the SVG, follows.
+- **Toggle** a layer off with its checkbox to leave it out without losing its settings.
+- **Pens** are per layer: colour and width, so changing a pen only restyles the
+  last render without waiting for a new one.
+
+The paper, light, ground smoothing and height scale belong to the sheet and are
+shared by every layer; a layer's own settings are the ones its technique has.
+
+### Masks
+
+A layer can be limited to part of the sheet. Open the layer and set its **mask**
+to *include* or *exclude* (draw only inside, or everywhere but inside) any of:
+
+- an **elevation** range in metres;
+- a **slope** range in degrees;
+- **drawn areas**: press the draw button, click the corners on the map, and close the shape
+  by double-clicking or clicking its first corner. Escape cancels.
+
+Where several are set, the mask is where all of them hold. A mask only takes
+lines away: the lines that remain are the ones the layer would have drawn
+anyway. The skyline is never masked, and with **Drape onto the relief** the
+relief layer (the first ridge-line layer) is drawn whole.
+
+### Draping
+
+By default layers are stacked flat, each in plan view. **Drape onto the relief**
 changes that: the flat drawings are lifted onto the same displaced surface the
 ridge lines are drawn on, and cut where the ground hides them, so a contour wraps
 over the near face of a ridge and stops at its edge instead of running across it.

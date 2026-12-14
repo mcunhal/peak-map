@@ -104,6 +104,126 @@ drawable.width`); and a high camera is near-orthographic. Fading the lift by
   in `src/core/composite.js` must list every option an algorithm reads, or its
   cache key ignores a change and its lines go stale.
 
+## The layer stack
+
+What is drawn on a sheet is a list of layers, not a set of ticked algorithms.
+`appState.layers` is `[{ id, technique, name, enabled, options, pens, mask }]` in
+plot order (index 0 plots first), built by `src/layers.js` (`newLayer`,
+`duplicateLayerAt`, `moveLayer`, `deleteLayerAt`). `nextLayerId` hands out `L1`,
+`L2`, ... and an id is never reused: cache keys, pen refs and output ids all hang
+off it, so a deleted layer's id must not come back as a different layer.
+
+- **Output ids.** Every group a layer makes is `<name>@<layerId>`, built by
+  `layerRecord().outId` in `core/layerRecords.js`; a band suffix goes before the
+  `@` (`contours-near@L3`). Two layers of one technique make groups with the same
+  names, so without the suffix they would collide.
+- **Pen refs.** `penRef` is `layer:<id>/<slot>`; the slot is the technique's
+  pen slot (all have one for now, so the first). This is what `resolvePen` and
+  the restyle path read. The old `algorithm:<id>` refs are still produced by
+  `layersFromLegacy` (a list of technique ids, one shared option bag), which core
+  tests use to prove the output is byte-identical to before layers existed. The app
+  itself never takes that path.
+- **`skylinePen`** is the camera view's skyline and belongs to the sheet, not to
+  a layer, so it is in `appState` and in `request.pens.skyline`.
+
+### Sheet settings and layer settings
+
+`core/layerOptions.js` splits settings three ways. `SHEET_OPTION_KEYS`
+(`heightScale`, `oceanLevel`, `occlude`, `smoothing`, `azimuth`) are one value for
+the sheet: every technique reads the same ground and the same light, and
+`oceanLevel` is cut from the field once. `PEN_DEFAULT_KEYS` (`spacing`,
+`dotSpacing`, `dotLength`) are what the pen can physically draw: the sheet holds a
+default, a layer may override it. Everything else is a schema key and lives in
+`layer.options`. `request.sheetOptions` carries the sheet's, and
+`optionsForLayer(sheetOptions, layer)` lays the layer's on top. The technique's
+registry `defaults` go underneath later, in composite's `optionsFor`.
+
+Ridge-line `rowCount` is shared on purpose. The camera view hatches between depth
+rows, read from the options of the layer being drawn. Before layers one shared bag
+gave every technique the ridge lines' count, so shading hatched at the ridge
+lines' density. `layersFor()` in `renderRequest.js` keeps that: a non-ridge layer
+takes the `rowCount` and `ridgeSpacing` of the first enabled ridge-line layer, or
+60 and none when there is no such layer. Remove that and every golden's camera
+sheets change density.
+
+### Restyle versus re-render
+
+`layerGeometryKey(layers)` (`core/layerKey.js`) is what decides. It leaves out each
+layer's `pens` and `name` and nothing else, so id, technique, enabled, options,
+order and **mask** all need a render, and a pen colour or a rename restyles the
+last result without the worker. Anything you add to a layer that does not change
+geometry has to be excluded there, or it costs a render per keystroke.
+
+### Masks
+
+`layer.mask` is `null` or `{ mode: 'include' | 'exclude', elevation: [min, max],
+slope: [min, max], polygons: [[ [lng, lat], ... ], ...] }`. Blank bounds are open
+ends. `maskCriteria` returns null for a mask that limits nothing, and
+`maskForRequest` turns that into no `mask` key at all, so the request of an
+unmasked layer is what it was before masks. That includes a mask whose only
+criterion is polygons that cannot be placed (off the region, or behind the
+camera): it must limit nothing, or an exclude mask would rule out the whole sheet.
+
+`maskBitmap(field, surface, mask, groundCellSize, region)` gives one byte per
+sample (1 = draw); `maskedField(surface, bitmap)` is a copy with the masked samples
+set to nodata. Both are in `core/mask.js`.
+
+- **Map view.** The layer's technique is drawn from the masked copy, so no
+  technique knows about masks (they all handle nodata already). The copy is cached
+  under the surface as `mask:<cacheKey>` and is marked BULKY, so only two per
+  surface stay cached. The copy is also the owner its lines are cached under, so
+  an edited mask is a different owner and never finds the old lines.
+- **TRAP: `rangeFrom`.** The copy carries `rangeFrom`, the surface it was cut
+  from, and `computeRange` follows it. Without it the range is that of the
+  surviving samples: auto contours re-space their levels and ridge lines rescale
+  under a mask, so include plus exclude of one band stops adding up to the plain
+  layer. A mask only takes lines away; it must never change the ones that remain.
+- **Camera view.** Techniques draw unmasked and the pixel polylines are clipped
+  in `toBands` (`core/horizon.js`) through the screen buffers `FX`/`FY` (the field
+  sample each pixel shows), so lines are cut where the mask begins, not dropped.
+  A pixel with no ground is let through, which keeps the ends of a line. The
+  bitmap is cached under the field as `mask:<cacheKey>`.
+- **Never masked:** the skyline, and whatever is drawn after the layers.
+- **Draped** (map view, `drape` on): the relief the drapes hang on is the first
+  ridge-line layer, and it ignores its mask, because it also hides the drapes
+  behind it and a masked relief would stop hiding things. Without tracks a masked
+  relief layer is drawn normally; with tracks it keeps the tracks (hidden by the
+  whole terrain) and takes its own lines from the masked surface.
+
+### The panel
+
+`src/App.vue` is now the shell: the map, the rail and the render watchers. The
+panel is six stage components in `src/components/stages/` (`AreaStage`,
+`TerrainStage`, `LayersStage`, `OverlaysStage`, `SheetStage`, `OutputStage`) plus
+`panelMixin.js`, listed in order in `src/panelStages.js` (`PANEL_STAGES`; the rail
+on desktop, tabs on a phone; `appState.panelStage` is the current one). The
+layer UI is in `components/layers/` (`LayerRow`, `LayerEditor`, `AddLayerSheet`
+with one tile per technique, grouped by family, glyphs in `techniqueGlyphs.js`).
+
+**TRAP: a stage must not declare its own `data()`.** `panelMixin` gives every
+stage `data() { return appState; }`; Vue merges a component's own `data()` with
+the mixin's into a new object of *copies*, and from then on the stage's writes
+never reach `appState`. Nothing errors; the panel just stops driving the map.
+Panel state goes in `appState`. `stages.test.js` guards this. The render watchers
+live in `App.vue` and must stay there, once.
+
+The settings search is `SettingsSearch.vue` over `settingsIndex.js`, which lists
+every sheet setting with an (i) and every option of every current layer, and names
+the stage (and layer) that holds the control so the panel can open it, scroll to
+it and flash it. `SETTING_STAGE` maps each sheet setting to its stage and is kept
+in step with the stage files by `settingsIndex.test.js`, which reads every literal
+`<param-info k='...'>` out of `stages/*.vue`: add a setting to a stage and the
+test fails until the map agrees. `MASK_KEYS` are the mask settings, found at each
+layer's mask heading.
+
+Drawing a mask area is `mapPolygon.js`, plain data (a session
+`{status, vertices}`, every step returns a new one, so it is tested without a
+map), wired to clicks by `drawPolygon`, `finishPolygon` and `cancelPolygon` in
+`main.js`. Those are put on `appState` (`appState.drawPolygon = ...`) so a stage
+can call them without importing the map. Double-click or a click on the first
+corner closes it; Escape cancels. A "near" click is measured in screen pixels,
+so it works at any zoom.
+
 ## Layout
 
 | Path | What lives there |
@@ -115,8 +235,10 @@ drawable.width`); and a high camera is near-orthographic. Fading the lift by
 | `src/gpx/` | GPX parsing, and `trackFiles.js`: routes grouped by source file, with per-section style overrides. |
 | `src/worker/` | The render worker: tiles in, SVG out. It owns no drawing logic. |
 | `src/main.js` | Map wiring, request building, preview. |
-| `src/App.vue` | The whole UI. Vue 2 SFC, one file. |
-| `src/components/` | The smaller UI pieces. |
+| `src/App.vue` | The UI shell: map, stage rail, render watchers. Vue 2 SFC. |
+| `src/components/` | The panel: `stages/` (one component per stage, plus `panelMixin.js`), `layers/` (the layer stack), `SettingsSearch.vue`, and the smaller pieces. |
+| `src/layers.js`, `src/settingsIndex.js`, `src/mapPolygon.js` | Layer list helpers, the settings search index, mask-area drawing. |
+| `src/__fixtures__/` | Golden request snapshots and preset SVGs. See "Goldens". |
 | `scripts/` | Guarded probes and benches, and a Node PNG decoder. |
 
 ## Invariants
@@ -597,6 +719,29 @@ To rasterise an SVG for inspection, headless Chrome works and needs no dependenc
   --screenshot=out.png wrapper.html
 ```
 
+## Goldens
+
+Two sets of fixtures pin what a sheet is, both built from the requests in
+`src/__fixtures__/goldenRequests.js` (the default settings and each preset, against
+one fixed view over Serra da Estrela):
+
+- `src/__fixtures__/requests/*.json`: the worker request each one built BEFORE the
+  layer stack existed. `renderRequest.snapshot.test.js` maps today's layered
+  request back to that shape (`legacyView`) and compares, allowing exactly two
+  named differences (idle techniques' option keys and pens). These files are never
+  regenerated, and there is no update switch: a diff means a setting stopped
+  reaching the worker.
+- `src/__fixtures__/preset-svg/*.json`: the SVG each one renders
+  (`presetSvg.test.js`). `UPDATE_GOLDENS=1 ./node_modules/.bin/vitest run
+  src/presetSvg.test.js` rewrites these; a missing file fails rather than being
+  created.
+
+The
+rule: **a golden changes only in a commit whose message says why.** They exist to
+show that a refactor changed nothing, so a diff in them under a "no behaviour
+change" commit is a bug, not something to regenerate away. When one is meant to
+change, say which and why in the message, and read the diff first.
+
 ## Interactive timings
 
 `appState.renderLog` (newest last, capped at 200) holds one
@@ -651,6 +796,31 @@ recorded 488-497 ms and others 757-925 ms, so the margin is thin and varies
 with the machine's load; do not read 500 as a guarantee. The during-drag and
 release figures come from the bench snippet extended in the page, not from the
 committed file, which reports only the combined maxGapMs.
+
+After the layer stack (Task 17, 2026-12-14, Raspberry Pi 5 under Chromium with
+SwiftShader, so absolute numbers are far slower than the Windows desktop above and
+only the shape is comparable). Same sheet and view, but the layers are one
+contours layer (added from the Layers stage, the default ridge-line layer
+removed), settings panel open. One warm-up run discarded, then three recorded,
+median of the three, `timeouts` 0 throughout, nothing else running (a first
+attempt with the test suite running alongside was discarded):
+
+| case | after layers: samples | after layers: medianMs | after layers: maxGapMs |
+| --- | --- | --- | --- |
+| contour-drag (interval 10..40, 50 ms steps) | 4 (2 during the drag) | 782 | 1069 |
+| pen-colour (x5) | 5 | 37 | 49 |
+| layer-toggle (hachures on/off, x10) | 10 | 682 | 935 |
+
+Pen colour is still a restyle: the last `renderLog` entry after a pen change has
+`kind: 'restyle'`, and its 33-37 ms is the whole cost. The drag lands only 1-2
+drafts during its 1.5 s on this machine (19-21 on the desktop) because a draft
+takes about as long here as the drag has steps; compare the pen-colour row, which
+is machine-independent in kind, rather than the drag row. The run 0 warm-up gave
+a drag with no landing during it (2813 ms median), which is why it is discarded.
+Run it from /tmp/pmsmoke with playwright-core:
+`chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox',
+'--use-gl=swiftshader', '--enable-unsafe-swiftshader'] })`, add the contours layer
+through the tiles, then evaluate the snippet and poll `window.__r`.
 
 ## Driving the app in a browser
 
