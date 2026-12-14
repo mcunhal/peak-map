@@ -13,7 +13,7 @@
  *
  * Pure apart from the counter, which these helpers bump on the state they are given.
  */
-import { getAlgorithm } from './core/algorithms/index';
+import { getAlgorithm, ALGORITHMS } from './core/algorithms/index';
 import { defaultLayerOptions } from './core/layerOptions';
 import { PARAM_INFO } from './paramInfo';
 
@@ -98,4 +98,45 @@ export function optionLabel(option) {
   const entry = PARAM_INFO[option.stateKey];
   const label = entry ? entry.label : option.key;
   return option.units ? `${label} (${option.units})` : label;
+}
+
+/** The technique families in the order the Add layer sheet shows them. Rock and Accents have no techniques yet. */
+export const TECHNIQUE_FAMILIES = [
+  { id: 'lines', label: 'Lines' },
+  { id: 'shading', label: 'Shading' },
+  { id: 'water', label: 'Water' },
+  { id: 'rock', label: 'Rock' },
+  { id: 'accents', label: 'Accents' },
+];
+
+/**
+ * The techniques grouped for the Add layer sheet: `[{ id, label, techniques: [{ id, name, description }] }]`,
+ * in registry order within a family. A family with no techniques is left out.
+ */
+export function techniqueFamilies() {
+  return TECHNIQUE_FAMILIES
+    .map((family) => ({
+      ...family,
+      techniques: Object.values(ALGORITHMS)
+        .filter((a) => a.family === family.id)
+        .map(({ id, name, description }) => ({ id, name, description })),
+    }))
+    .filter((family) => family.techniques.length > 0);
+}
+
+/**
+ * Add a layer of `technique` on top of the stack (index 0 plots first), with
+ * default options. Its pens start as the current first layer's first pen (the
+ * colour and width the sheet is already drawn in), else the default pen.
+ * Returns the new layer.
+ */
+export function addLayerOnTop(state, technique) {
+  const first = state.layers[0];
+  const firstPen = first ? Object.values(first.pens)[0] : null;
+  const algorithm = getAlgorithm(technique);
+  const pens = {};
+  if (firstPen) for (const { slot } of algorithm.pens) pens[slot] = { color: firstPen.color, width: firstPen.width };
+  const layer = newLayer(state, technique, { pens });
+  state.layers.unshift(layer);
+  return layer;
 }

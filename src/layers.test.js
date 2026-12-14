@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { newLayer, duplicateLayer, moveLayer, duplicateLayerAt, deleteLayerAt, parseOptionInput } from './layers';
+import { newLayer, duplicateLayer, moveLayer, duplicateLayerAt, deleteLayerAt, parseOptionInput, addLayerOnTop, techniqueFamilies, DEFAULT_LAYER_PEN } from './layers';
 
 const stateWith = (...techniques) => {
   const state = { nextLayerId: 1, layers: [] };
@@ -56,5 +56,39 @@ describe('parseOptionInput', () => {
     expect(parseOptionInput({ kind: 'blankable' }, '')).toBe('');
     expect(parseOptionInput({ kind: 'blankable' }, ' 10 ')).toBe(10);
     expect(parseOptionInput({ kind: 'blankable' }, 'abc')).toBeUndefined();
+  });
+});
+
+describe('addLayerOnTop', () => {
+  it('puts the new layer first, with default options and the default pen on an empty stack', () => {
+    const state = stateWith('contours');
+    const layer = addLayerOnTop(state, 'drainage');
+    expect(ids(state)).toEqual([layer.id, 'L1']);
+    expect(layer.id).toBe('L2');
+    expect(layer.options).toEqual(newLayer({ nextLayerId: 9 }, 'drainage').options);
+    const empty = { nextLayerId: 1, layers: [] };
+    expect(addLayerOnTop(empty, 'contours').pens.contours).toEqual(DEFAULT_LAYER_PEN);
+  });
+
+  it("copies the current first layer's first pen, not shared with it", () => {
+    const state = stateWith('contours', 'ridgeline');
+    state.layers[0].pens.contours = { color: '#8b5a2b', width: 0.3 };
+    state.layers[1].pens.ridgeline = { color: '#000000', width: 0.7 };
+    const layer = addLayerOnTop(state, 'hachures');
+    expect(layer.pens.hachures).toEqual({ color: '#8b5a2b', width: 0.3 });
+    layer.pens.hachures.width = 1;
+    expect(state.layers[1].pens.contours.width).toBe(0.3);
+  });
+});
+
+describe('techniqueFamilies', () => {
+  it('groups every technique once, in family order, and hides empty families', () => {
+    const families = techniqueFamilies();
+    expect(families.map((f) => f.id)).toEqual(['lines', 'shading', 'water']);
+    const all = families.flatMap((f) => f.techniques.map((t) => t.id));
+    expect(new Set(all).size).toBe(all.length);
+    expect(all).toContain('ridgeline');
+    expect(families[1].techniques.map((t) => t.id)).toContain('hillshade-hatching');
+    for (const f of families) for (const t of f.techniques) expect(t.description).toBeTruthy();
   });
 });

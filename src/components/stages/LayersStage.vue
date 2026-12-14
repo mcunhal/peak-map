@@ -31,12 +31,11 @@
     <div class='row'>
       <div class='col'>Add layer<param-info k='layerTechniques'></param-info></div>
       <div class='col c-2'>
-        <select :value="''" @change='addLayer($event.target)'>
-          <option value=''>Choose a technique...</option>
-          <option v-for='a in algorithms' :value='a.id' :key='a.id'>{{a.name}}</option>
-        </select>
+        <button type='button' class='add-layer-button' :aria-expanded='addOpen ? "true" : "false"'
+                @click='addOpen = !addOpen'>{{addOpen ? 'Close' : 'Add layer'}}</button>
       </div>
     </div>
+    <add-layer-sheet v-if='addOpen' @pick='addLayer' @close='addOpen = false'></add-layer-sheet>
 
     <div class='row' v-if='variesWeight'>
       <div class='col'>Heavier lines by<param-info k='weightMode'></param-info></div>
@@ -72,16 +71,22 @@
 <script>
 import ParamInfo from '../ParamInfo.vue';
 import LayerRow from '../layers/LayerRow.vue';
+import AddLayerSheet from '../layers/AddLayerSheet.vue';
 import panelMixin from './panelMixin';
 import appState from '../../appState';
 import { PRESETS, getPreset, applyPreset } from '../../presets';
-import { newLayer, moveLayer, duplicateLayerAt, deleteLayerAt } from '../../layers';
+import { addLayerOnTop, moveLayer, duplicateLayerAt, deleteLayerAt } from '../../layers';
 
 /** The layer stack, the presets that build it, and the sheet settings about weight and pen defaults. */
 export default {
   name: 'LayersStage',
   mixins: [panelMixin],
-  components: { ParamInfo, LayerRow },
+  components: { ParamInfo, LayerRow, AddLayerSheet },
+
+  data() {
+    // Whether the Add layer sheet is open: panel state, local to this stage.
+    return { addOpen: false };
+  },
 
   computed: {
     variesWeight() {
@@ -100,14 +105,11 @@ export default {
       this.expandedLayerId = this.expandedLayerId === id ? null : id;
     },
 
-    /** A technique chosen in the Add layer select: a new layer at the end of the stack, opened. */
-    addLayer(select) {
-      const technique = select.value;
-      select.value = '';
-      if (!technique) return;
-      const layer = newLayer(appState, technique);
-      this.layers.push(layer);
+    /** A technique picked in the Add layer sheet: a new layer on top of the stack, opened. */
+    addLayer(technique) {
+      const layer = addLayerOnTop(appState, technique);
       this.expandedLayerId = layer.id;
+      this.addOpen = false;
     },
 
     duplicate(index) {
