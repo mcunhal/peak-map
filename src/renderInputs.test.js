@@ -8,7 +8,7 @@ const LISTS = { GEOMETRY_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS, NOT_INPUTS };
 /** The text of `function name(...) { ... }`, by matching braces. */
 function functionBody(source, name) {
   const start = source.search(new RegExp(`function ${name}\\s*\\(`));
-  if (start < 0) throw new Error(`main.js has no function ${name}`);
+  if (start < 0) throw new Error(`no function ${name}`);
   const open = source.indexOf('{', source.indexOf(')', start));
   let depth = 0;
   for (let i = open; i < source.length; ++i) {
@@ -20,11 +20,17 @@ function functionBody(source, name) {
 
 describe('render input classification', () => {
   it('every request key is classified', () => {
-    const source = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
-    const names = ['buildRequest', 'cameraSettings', 'optimizeRequest', 'pageSettings', 'ridgeRowCount', 'placedMarkers'];
+    const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+    const readers = [
+      ['./main.js', ['cameraSettings'], 'appState'],
+      ['./renderRequest.js', ['buildRenderRequest', 'optimizeRequest', 'pageSettings', 'ridgeRowCount', 'placedMarkers'], 'state'],
+    ];
     const keys = new Set();
-    for (const fn of names) {
-      for (const m of functionBody(source, fn).matchAll(/appState\.(\w+)/g)) keys.add(m[1]);
+    for (const [file, names, variable] of readers) {
+      const source = read(file);
+      for (const fn of names) {
+        for (const m of functionBody(source, fn).matchAll(new RegExp(`\\b${variable}\\.(\\w+)`, 'g'))) keys.add(m[1]);
+      }
     }
     expect(keys.size).toBeGreaterThan(40);
     const all = Object.values(LISTS).flat();

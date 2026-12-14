@@ -5,7 +5,7 @@
  * line generation, page layout, optimization and SVG — happens in the worker,
  * against a bounding box rather than against the browser window.
  */
-import { sheetAzimuth } from './lighting';
+import { buildRenderRequest, pageSettings, optimizeRequest, placedMarkers } from './renderRequest';
 import appState from './appState';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -13,15 +13,12 @@ import { buildRasterStyle } from './config';
 import { requestRender, requestExport, isCancellation, cancelPending } from './renderService';
 import { drawPreview, formatMetrics } from './preview';
 import { parseGpx } from './gpx/parse';
-import { makeTrackFile, flattenForRequest } from './gpx/trackFiles';
+import { makeTrackFile } from './gpx/trackFiles';
 import { createPage, pointOnSheet } from './core/page';
-import { MAX_RIDGE_LINES } from './core/horizon';
 import { getAlgorithm } from './core/algorithms/index';
 import { sheetFootprint, cameraForTarget, autoAltitude, liftWeight, MAX_PITCH } from './dem/horizonRegion';
-import { parseCoordinates } from './core/coordinates';
 import { writeSvg } from './core/svgWriter';
 import { styleOf, presentResult } from './restyle';
-import { draftDetail } from './renderPolicy';
 
 
 window.addEventListener('error', logError);
@@ -142,14 +139,6 @@ function markStale() {
 
 function redraw() {
   updateMap();
-}
-
-function pageSettings() {
-  return {
-    paper: appState.paper,
-    orientation: appState.orientation,
-    margin: Number(appState.margin),
-  };
 }
 
 /**
@@ -318,7 +307,7 @@ function footprintGeometry() {
   let aim = map.getCenter();
   if (isHorizon()) {
     const cam = cameraSettings();
-    const { drawable } = createPage(pageSettings());
+    const { drawable } = createPage(pageSettings(appState));
     ({ ring, farClipped, aim } = sheetFootprint({ ...cam, aspect: drawable.width / drawable.height }));
   } else {
     const { x, y, width, height } = horizonSheet().screenRect;
@@ -386,7 +375,7 @@ function updateFootprint() {
  * rectangle of the paper's shape that fits the window, with no pitch clamping.
  */
 function horizonSheet() {
-  const { drawable } = createPage(pageSettings());
+  const { drawable } = createPage(pageSettings(appState));
   const aspect = drawable.width / drawable.height;
   const view = getCanvasDimensions();
   let width = view.width;
@@ -416,7 +405,7 @@ function overplotFraction() {
     });
   if (!lifts) return 0;
 
-  const { drawable } = createPage(pageSettings());
+  const { drawable } = createPage(pageSettings(appState));
   const heightScale = Number(appState.heightScale);
   if (!(heightScale > 0)) return 0;
 
@@ -434,7 +423,7 @@ function overplotFraction() {
  * north-up while quietly enlarging it.
  */
 function currentSheet() {
-  const { drawable } = createPage(pageSettings());
+  const { drawable } = createPage(pageSettings(appState));
   const aspect = drawable.width / drawable.height;
 
   const { width: viewWidth, height: viewHeight } = getCanvasDimensions();
@@ -589,138 +578,6 @@ function debugInfo() {
   );
 }
 
-/** The optimiser's settings. They act at export, not at render; see `exportToSVG`. */
-function optimizeRequest() {
-  return {
-    dedupTolerance: appState.optimizeDedup ? Number(appState.dedupTolerance) : 0,
-    mergeTolerance: appState.optimizeMerge ? Number(appState.mergeTolerance) : 0,
-    simplifyTolerance: appState.optimizeSimplify ? Number(appState.simplifyTolerance) : 0,
-    sort: appState.optimizeSort,
-    reloop: appState.optimizeReloop,
-    allowReverse: true,
-    minStrokeLength: Number(appState.minStrokeLength) || 0,
-    minLoopDiameter: Number(appState.minLoopDiameter) || 0,
-    passOffset: Number(appState.passOffset) || 0,
-    shortStrokeAction: appState.shortStrokeAction,
-    shortJoinDistance:
-      appState.shortJoinDistance === '' || appState.shortJoinDistance === null
-        ? null
-        : Number(appState.shortJoinDistance),
-  };
-}
-
-/**
- * How many ridge lines to ask for: the count, or as many as fit at the distance
- * set. In the map view the rows are evenly spaced down the sheet, so a distance
- * is the drawable height over it.
- */
-function ridgeRowCount() {
-  const spacing = Number(appState.ridgeSpacing);
-  if (!(spacing > 0)) return Number(appState.lineDensity);
-  const { drawable } = createPage(pageSettings());
-  return Math.max(2, Math.min(MAX_RIDGE_LINES, Math.floor(drawable.height / spacing) + 1));
-}
-
-function buildRequest(corners, overplot, draft = false) {
-  // Files carry the styling; the worker takes a flat list and a pen per entry.
-  const { tracks: trackList, pens: trackPens } = flattenForRequest(appState.trackFiles);
-
-  const minStroke = Number(appState.minStrokeLength) || 0;
-
-  const detail = draft ? draftDetail(Number(appState.detail)) : Number(appState.detail);
-
-  return {
-    // Whether this render is a reduced-detail draft; the worker passes it back.
-    draft: draft && detail !== Number(appState.detail),
-    view: isHorizon() ? 'horizon' : 'map',
-    camera: cameraSettings(),
-    regionCorners: corners,
-    // How much of that region is below the sheet, and gets cut off at the edge.
-    overplot,
-    sourceId: appState.demSource,
-    detail,
-    algorithms: appState.selectedAlgorithms,
-    drape: appState.drape,
-    algorithmOptions: {
-      rowCount: ridgeRowCount(),
-      // In the camera view the distance is measured on the paper down the middle
-      // of the sheet; see `depthLinesBySpacing`.
-      ridgeSpacing: Number(appState.ridgeSpacing) > 0 ? Number(appState.ridgeSpacing) : null,
-      heightScale: Number(appState.heightScale),
-      oceanLevel: Number(appState.oceanLevel),
-      occlude: appState.occlude,
-      separation: Number(appState.separation),
-      minStroke: Number(appState.hachureMinStroke),
-      maxStroke: Number(appState.hachureMaxStroke),
-      gap: Number(appState.hachureGap),
-      interval: appState.contourInterval ? Number(appState.contourInterval) : null,
-      count: Number(appState.contourCount),
-      // Every pipeline wants it from the top of the sheet; see lighting.js.
-      azimuth: sheetAzimuth({
-        followsView: appState.sunFollowsView,
-        bearing: Number(appState.sunAzimuth),
-        lookDown: Number(appState.lookDown),
-        mapBearing: map.getBearing(),
-      }),
-      classes: Number(appState.tanakaClasses),
-      angle: Number(appState.hatchAngle),
-      spacing: Number(appState.hatchSpacing),
-      toneLevels: Number(appState.hatchLevels),
-      toneStyle: appState.toneStyle,
-      hatchDirection: appState.hatchDirection,
-      dotSpacing: Number(appState.dotSpacing),
-      dotLength: Number(appState.dotLength),
-      toneThreshold: Number(appState.toneThreshold),
-      smoothing: Number(appState.terrainSmoothing),
-      riverCatchment: Number(appState.riverCatchment),
-      lakes: !!appState.showLakes,
-      hachureSpacing: Number(appState.hachureSpacing),
-      bandInterval: appState.bandInterval ? Number(appState.bandInterval) : null,
-    },
-    tracks: trackList,
-    trackMode: appState.trackMode,
-    page: pageSettings(),
-    pens: {
-      terrain: { color: appState.terrainPenColor, width: Number(appState.terrainPenWidth) },
-      tracks: trackPens,
-      algorithmPens: appState.algorithmPens,
-    },
-    optimize: optimizeRequest(),
-    machine: {
-      drawSpeed: Number(appState.drawSpeed),
-      travelSpeed: Number(appState.travelSpeed),
-      penLiftTime: Number(appState.penLiftTime),
-      minStrokeLength: minStroke > 0 ? minStroke : 1,
-    },
-    background: appState.includeBackground ? appState.paperColor : null,
-    weightMode: appState.weightMode,
-    weightPasses: Number(appState.weightPasses),
-    compass: {
-      show: appState.showCompass,
-      radius: Number(appState.compassRadius),
-      corner: appState.compassCorner,
-      color: appState.compassColor,
-      width: Number(appState.compassPenWidth),
-      // Read from the map rather than from state, so it is whatever the sheet
-      // was actually framed at.
-      bearing: map.getBearing(),
-    },
-    title: appState.mapName || 'peak map',
-    // Today, where the user is, for the {date} variable.
-    date: new Date().toLocaleDateString('en-CA'),
-    text: appState.textItems.map((t) => ({ ...t })),
-    markers: placedMarkers(),
-  };
-}
-
-/** The symbols whose coordinates can be read, with them read. */
-function placedMarkers() {
-  return appState.markers.flatMap((marker) => {
-    const at = parseCoordinates(marker.coords);
-    return at ? [{ ...marker, ...at }] : [];
-  });
-}
-
 /** Show where the symbols are on the map, drawn or not. */
 function updateMarkerDots() {
   if (!map || !map.getSource('sheet-footprint')) return;
@@ -738,7 +595,7 @@ function updateMarkerDots() {
   }
   map.getSource('sheet-markers').setData({
     type: 'FeatureCollection',
-    features: placedMarkers().map((m) => ({
+    features: placedMarkers(appState).map((m) => ({
       type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [m.lng, m.lat] },
     })),
   });
@@ -841,7 +698,17 @@ function updateMap(options) {
   appState.sheetPitch = Math.round(sheet.pitch);
   appState.sheetClamped = sheet.clamped;
 
-  lastRequest = buildRequest(sheet.corners, sheet.overplot, draft);
+  lastRequest = buildRenderRequest(
+    appState,
+    {
+      camera: cameraSettings(),
+      bearing: map.getBearing(),
+      horizon: isHorizon(),
+      corners: sheet.corners,
+      overplot: sheet.overplot,
+    },
+    { draft }
+  );
   const drafted = draft && lastRequest.detail !== Number(appState.detail);
   const requestedAt = performance.now();
   requestRender(lastRequest, (progress) => {
@@ -895,7 +762,7 @@ function updateMap(options) {
  */
 async function exportToSVG() {
   if (!lastResult) return null;
-  const out = await requestExport(optimizeRequest(), styleOf(appState));
+  const out = await requestExport(optimizeRequest(appState), styleOf(appState));
   appState.metrics = formatMetrics(out.metrics);
   appState.penPlan = out.penPlan || null;
   appState.vpypeRecipe = out.vpype;
