@@ -1,0 +1,154 @@
+{
+  "draft": false,
+  "view": "horizon",
+  "camera": {
+    "targetLng": -7.6136,
+    "targetLat": 40.3217,
+    "lng": -7.6136,
+    "lat": 40.01394881035823,
+    "heading": 0,
+    "altitude": 12385.645029324289,
+    "fov": 45,
+    "pitch": 20,
+    "targetAhead": 34029.28004344887,
+    "frameWidth": 30000,
+    "maxDistance": 84446.8480695182,
+    "exaggeration": 1.5,
+    "distantDetail": 0.5,
+    "curvature": 1,
+    "skyline": true,
+    "depthBands": 1,
+    "fovClamped": false,
+    "distance": 36213.20343559643
+  },
+  "regionCorners": null,
+  "overplot": 0,
+  "sourceId": "terrarium",
+  "detail": 900,
+  "algorithms": [
+    "hillshade-hatching",
+    "ridgeline"
+  ],
+  "drape": false,
+  "algorithmOptions": {
+    "rowCount": 80,
+    "ridgeSpacing": null,
+    "heightScale": 26,
+    "oceanLevel": 0,
+    "occlude": true,
+    "separation": 4,
+    "minStroke": 0.8,
+    "maxStroke": 3.5,
+    "gap": 1.2,
+    "interval": null,
+    "count": 25,
+    "azimuth": 225,
+    "classes": 3,
+    "angle": 45,
+    "spacing": 0.6,
+    "toneLevels": 4,
+    "toneStyle": "hatch",
+    "hatchDirection": "contour",
+    "dotSpacing": 0.6,
+    "dotLength": 0.05,
+    "toneThreshold": 0.06,
+    "smoothing": 0.5,
+    "riverCatchment": 0.1,
+    "lakes": true,
+    "hachureSpacing": 1.1,
+    "bandInterval": null
+  },
+  "tracks": [],
+  "trackMode": "dotted",
+  "page": {
+    "paper": "A3",
+    "orientation": "landscape",
+    "margin": 15
+  },
+  "pens": {
+    "terrain": {
+      "color": "#161616",
+      "width": 0.25
+    },
+    "tracks": [],
+    "algorithmPens": {
+      "skyline": {
+        "color": "#161616",
+        "width": 1
+      },
+      "ridgeline": {
+        "color": "#161616",
+        "width": 0.4
+      },
+      "contours": {
+        "color": "#161616",
+        "width": 0.25
+      },
+      "contours-by-level": {
+        "color": "#161616",
+        "width": 0.25
+      },
+      "tanaka": {
+        "color": "#161616",
+        "width": 0.25
+      },
+      "streamlines": {
+        "color": "#161616",
+        "width": 0.25
+      },
+      "streamlines-contour": {
+        "color": "#161616",
+        "width": 0.25
+      },
+      "hachures": {
+        "color": "#161616",
+        "width": 0.25
+      },
+      "hachures-lehmann": {
+        "color": "#161616",
+        "width": 0.25
+      },
+      "drainage": {
+        "color": "#161616",
+        "width": 0.25
+      },
+      "hillshade-hatching": {
+        "color": "#8c8c8c",
+        "width": 0.3
+      }
+    }
+  },
+  "optimize": {
+    "dedupTolerance": 0.05,
+    "mergeTolerance": 0.15,
+    "simplifyTolerance": 0.08,
+    "sort": true,
+    "reloop": true,
+    "allowReverse": true,
+    "minStrokeLength": 1,
+    "minLoopDiameter": 1,
+    "passOffset": 0.1,
+    "shortStrokeAction": "join-or-drop",
+    "shortJoinDistance": null
+  },
+  "machine": {
+    "drawSpeed": 60,
+    "travelSpeed": 150,
+    "penLiftTime": 0.2,
+    "minStrokeLength": 1
+  },
+  "background": "#ffffff",
+  "weightMode": "passes",
+  "weightPasses": 3,
+  "compass": {
+    "show": true,
+    "radius": 12,
+    "corner": "bottom-right",
+    "color": "#161616",
+    "width": 0.4,
+    "bearing": 0
+  },
+  "title": "peak map",
+  "text": [],
+  "markers": []
+}
