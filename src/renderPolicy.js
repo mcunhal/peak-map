@@ -48,3 +48,13 @@ export function assertExportable(render) {
     throw new Error('The last render was a draft; render in full before exporting.');
   }
 }
+
+/**
+ * May a true render (the worker's full drawing of the sheet) start now? Not
+ * while Frame mode is framing: its gestures write `lookDown` live, and every
+ * such write would otherwise start a render nobody sees. Leaving Frame mode
+ * runs one.
+ */
+export function shouldTrueRender(state) {
+  return !(state && state.viewMode === 'frame');
+}

@@ -63,6 +63,9 @@ const appState = {
   // 'map' (the MapLibre map and the true preview) or 'frame' (the 3D draft that
   // frames the sheet). Panel state, not a render input. The switch is Task 12.
   viewMode: 'map',
+  // Frame mode's own framing `{ target, heading, lookDown, frameWidth }`, set by
+  // FrameView while it is open so the panel's camera readout follows it live.
+  frame: null,
   // Metres above the ground the camera is aimed at. Sets how strong the
   // perspective is; the map zoom sets how much is framed. While cameraAuto is
   // on, the altitude follows the zoom to hold one lens, and this is unused.

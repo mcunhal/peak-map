@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shouldAbandon, draftDetail, needsFullRenderBeforeExport, assertExportable } from './renderPolicy';
+import { shouldAbandon, draftDetail, needsFullRenderBeforeExport, assertExportable, shouldTrueRender } from './renderPolicy';
 
 describe('draftDetail', () => {
   it('is a quarter of the detail, never under 150', () => {
@@ -42,5 +42,13 @@ describe('assertExportable', () => {
   it('accepts a full render and a missing flag', () => {
     expect(() => assertExportable({ draft: false })).not.toThrow();
     expect(() => assertExportable({})).not.toThrow();
+  });
+});
+
+describe('shouldTrueRender', () => {
+  it('is off in Frame mode and on otherwise', () => {
+    expect(shouldTrueRender({ viewMode: 'frame' })).toBe(false);
+    expect(shouldTrueRender({ viewMode: 'map' })).toBe(true);
+    expect(shouldTrueRender({})).toBe(true);
   });
 });

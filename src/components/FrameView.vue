@@ -1,5 +1,7 @@
 <template>
-  <div class='frame-view' :class='{docked: settingsDocked}' ref='pane'>
+  <div class='frame-view' :class='{docked: settingsDocked}' ref='pane'
+       @pointerdown='onPointerDown' @pointermove='onPointerMove' @pointerup='onPointerEnd' @pointercancel='onPointerEnd'
+       @contextmenu.prevent>
     <canvas class='frame-canvas' ref='canvas' :style='canvasStyle'></canvas>
     <div class='frame-outline' :style='canvasStyle'></div>
     <div class='frame-draft'
@@ -13,6 +15,7 @@ import appState from '../appState';
 import { requestFrame, isCancellation } from '../renderService';
 import { frameArea } from '../frame/frameArea';
 import { needsFrameJob } from '../frame/frameKey';
+import { applyGesture } from '../frame/frameGestures';
 import { frameCamera } from '../frame/frameCamera';
 import { frameSetup, frameRequestParts, nearMetresPerSample, fitSheetRect } from '../frame/frameState';
 import { sheetFootprint } from '../dem/horizonRegion';
@@ -65,6 +68,9 @@ export default {
     this.seq = 0;
     this.raf = 0;
     this.destroyed = false;
+    this.dirty = false;
+    this.pointers = new Map();
+    this.lastPinch = 0;
   },
 
   mounted() {
@@ -73,6 +79,10 @@ export default {
       this.status = 'The map is not ready';
       return;
     }
+    appState.frame = this.frame;
+    this.onWheel = (event) => this.wheel(event);
+    // Not passive: the page must not scroll or zoom under the gesture.
+    this.$refs.pane.addEventListener('wheel', this.onWheel, { passive: false });
     this.measure();
     this.onResize = () => this.measure();
     window.addEventListener('resize', this.onResize);
@@ -95,6 +105,8 @@ export default {
   beforeDestroy() {
     this.destroyed = true;
     window.removeEventListener('resize', this.onResize);
+    if (this.$refs.pane) this.$refs.pane.removeEventListener('wheel', this.onWheel);
+    if (appState.frame === this.frame) appState.frame = null;
     (this.stops || []).forEach((stop) => stop());
     if (this.raf) cancelAnimationFrame(this.raf);
     if (this.scene) this.scene.dispose();
@@ -120,8 +132,14 @@ export default {
       this.scene.resize(this.rect.width, this.rect.height, Math.min(window.devicePixelRatio || 1, DPR_MAX));
     },
 
-    /** Something that moves the camera, restyles, or may change the layers happened. */
+    /** Something that moves the camera, restyles, or may change the layers happened: handled once, next frame. */
     changed() {
+      this.dirty = true;
+      this.schedule();
+    },
+
+    /** The work of `changed`, once per animation frame however many changes came. */
+    update() {
       if (this.destroyed || !this.scene || !this.frame) return;
       this.frame.lookDown = Number(appState.lookDown);
       const parts = frameRequestParts(appState, this.frame);
@@ -146,6 +164,7 @@ export default {
       this.pendingSignature = signature;
       const seq = ++this.seq;
       if (!this.result) this.status = 'Loading terrain';
+      if (import.meta.env.DEV) window.__frameJobs = (window.__frameJobs || 0) + 1;
       requestFrame(
         {
           sourceId: parts.sourceId,
@@ -171,6 +190,7 @@ export default {
           const now = frameRequestParts(appState, this.frame);
           this.scene.setTerrain(result, this.cameraFor().fc);
           this.draw(now);
+          this.schedule();
         })
         .catch((error) => {
           if (isCancellation(error) || this.destroyed) return;
@@ -205,7 +225,6 @@ export default {
         background: appState.includeBackground ? appState.paperColor : '#ffffff',
       });
       this.scene.setLayers(this.result.layers, stylePens(appState), { mmPerMetreAtTarget: setup.mmPerMetreAtTarget });
-      this.schedule();
     },
 
     /** One frame per change, never an idle loop. */
@@ -213,8 +232,76 @@ export default {
       if (this.raf) return;
       this.raf = requestAnimationFrame(() => {
         this.raf = 0;
-        if (this.scene) this.scene.render();
+        if (this.dirty) {
+          this.dirty = false;
+          this.update();
+        }
+        if (!this.scene) return;
+        const t0 = performance.now();
+        this.scene.render();
+        if (import.meta.env.DEV) (window.__frameTimes = window.__frameTimes || []).push(performance.now() - t0);
       });
+    },
+
+    // --- hand framing -----------------------------------------------------
+
+    /** Run a gesture through the reducer and write the result: appState for the camera, the frame's own for the rest. */
+    gesture(g) {
+      if (!this.frame) return;
+      const before = { ...this.frame, lookDown: Number(appState.lookDown), altitude: Number(appState.cameraAltitude), cameraAuto: appState.cameraAuto };
+      const after = applyGesture(before, g);
+      if (after === before) return;
+      this.frame.heading = after.heading;
+      this.frame.frameWidth = after.frameWidth;
+      this.frame.lookDown = after.lookDown;
+      if (after.lookDown !== before.lookDown) appState.lookDown = after.lookDown;
+      if (!appState.cameraAuto && after.altitude !== before.altitude) appState.cameraAltitude = after.altitude;
+      // The panel's camera readout follows live; the map is not touched.
+      appState.cameraInfo = appState.cameraPreview ? appState.cameraPreview() : null;
+      this.changed();
+    },
+
+    wheel(event) {
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1;
+      this.gesture({ type: 'wheel', deltaY: event.deltaY * unit });
+    },
+
+    onPointerDown(event) {
+      if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 2) return;
+      this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      this.lastPinch = this.pinchDistance();
+      try { this.$refs.pane.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+      event.preventDefault();
+    },
+
+    pinchDistance() {
+      if (this.pointers.size !== 2) return 0;
+      const [a, b] = [...this.pointers.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    },
+
+    onPointerMove(event) {
+      const last = this.pointers.get(event.pointerId);
+      if (!last) return;
+      const dx = event.clientX - last.x;
+      const dy = event.clientY - last.y;
+      this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (this.pointers.size === 1) {
+        const modifier = event.pointerType === 'mouse' && (event.shiftKey || event.altKey);
+        this.gesture(modifier ? { type: 'altitude', dy } : { type: 'drag', dx, dy });
+      } else if (this.pointers.size === 2) {
+        // Each finger reports its own move: half of it is the pair's.
+        this.gesture({ type: 'tilt', dy: dy / 2 });
+        const now = this.pinchDistance();
+        if (this.lastPinch > 0 && now > 0) this.gesture({ type: 'pinch', scale: now / this.lastPinch });
+        this.lastPinch = now;
+      }
+    },
+
+    onPointerEnd(event) {
+      this.pointers.delete(event.pointerId);
+      this.lastPinch = this.pinchDistance();
     },
   },
 };
@@ -232,6 +319,8 @@ export default {
   z-index: 3;
   background: #9a9a9a;
   overflow: hidden;
+  touch-action: none;
+  cursor: grab;
 }
 .frame-view.docked {
   left: app-width;
@@ -240,6 +329,7 @@ export default {
   position: absolute;
   display: block;
   background: white;
+  touch-action: none;
 }
 .frame-outline {
   position: absolute;

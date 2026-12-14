@@ -21,6 +21,7 @@ import { writeSvg } from './core/svgWriter';
 import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
 import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
+import { shouldTrueRender } from './renderPolicy';
 
 
 window.addEventListener('error', logError);
@@ -220,7 +221,11 @@ function cameraSettings() {
 function cameraPreview() {
   if (!map || !isHorizon()) return null;
   try {
-    const cam = cameraSettings();
+    // In Frame mode the Frame's own state is the camera, live.
+    const f = appState.viewMode === 'frame' ? appState.frame : null;
+    const cam = f
+      ? cameraSettingsFor({ center: f.target, bearing: f.heading, frameWidth: f.frameWidth }, appState)
+      : cameraSettings();
     return {
       fov: cam.fov,
       fovClamped: cam.fovClamped,
@@ -238,7 +243,8 @@ let syncingPitch = false;
 
 /** Lean the map to preview the look-down angle. */
 function syncPitchToLookDown() {
-  if (!map) return;
+  // The hidden map is not eased on every gesture step; leaving Frame mode puts it right.
+  if (!map || appState.viewMode === 'frame') return;
   const pitch = Math.min(85, Math.max(0, 90 - Number(appState.lookDown)));
   if (Math.abs(map.getPitch() - pitch) < 0.05) return;
   syncingPitch = true;
@@ -807,6 +813,8 @@ function updateMap(options) {
   // Also a map event handler, which passes an event: only an explicit flag counts.
   const draft = !!(options && options.draft === true);
   if (!map) return;
+  // Frame mode is framing by hand: no true render until it is left.
+  if (!shouldTrueRender(appState)) return;
 
   const canvas = getPreviewCanvas();
   if (!canvas) return;
