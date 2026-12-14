@@ -228,6 +228,17 @@ describe('a masked layer with a render cache', () => {
     expect(build(field, [contourLayer(mask(25, 65))], { cache }).out).toEqual(first);
   });
 
+  it('keeps every masked layer of a sheet, not just the last two', () => {
+    const cache = createRenderCache();
+    const layers = [[5, 25], [25, 45], [45, 65], [65, 85], [85, 100]]
+      .map(([lo, hi], i) => contourLayer(mask(lo, hi), `L${i + 1}`));
+    build(field, layers, { cache });
+    const warm = cache.stats();
+    // An unchanged sheet, as after a change to something else: nothing drawn again.
+    build(field, layers, { cache });
+    expect(cache.stats().misses).toBe(warm.misses);
+  });
+
   it('keeps lines for the same mask and runs again for a changed one', () => {
     const cache = createRenderCache();
     build(field, [contourLayer(mask(25, 65))], { cache });

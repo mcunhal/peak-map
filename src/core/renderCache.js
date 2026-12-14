@@ -26,8 +26,14 @@ const isTyped = (value) => ArrayBuffer.isView(value) || value instanceof ArrayBu
  * large to hash on every render. Object keys are sorted, so the order options
  * were assembled in does not matter; non-finite numbers are spelled out, since
  * JSON would turn NaN, Infinity and null into the same text.
+ *
+ * `precision` rounds every number to that many significant digits, for keys made
+ * of where the sheet is. MapLibre does not give back the same camera twice: the
+ * corners and the camera of one unmoved sheet come back differing in the 12th
+ * digit after a round trip through another view, or between a draft and the full
+ * render, and an exact key then never matched. See `GEOMETRY_PRECISION`.
  */
-export function cacheKey(value) {
+export function cacheKey(value, { precision = null } = {}) {
   const seen = new Set();
   let plain = true;
 
@@ -36,7 +42,8 @@ export function cacheKey(value) {
     if (v === null) return 'null';
     switch (typeof v) {
       case 'number':
-        return Number.isFinite(v) ? JSON.stringify(v) : `"#${String(v)}"`;
+        if (!Number.isFinite(v)) return `"#${String(v)}"`;
+        return JSON.stringify(precision ? Number(v.toPrecision(precision)) : v);
       case 'string':
         return JSON.stringify(v);
       case 'boolean':
@@ -82,13 +89,26 @@ export function cacheKey(value) {
 }
 
 /**
+ * Significant digits kept of the sheet's geometry in a cache key: a ten-millionth
+ * of a degree is about a centimetre on the ground, and an altitude of 20 km to a
+ * tenth of a millimetre; a sample is metres across. Far coarser than the noise,
+ * far finer than anything that changes the drawing.
+ */
+export const GEOMETRY_PRECISION = 10;
+
+/**
  * @param {object} [options]
  * @param {number} [options.perField] - results kept per owner, least recently used out first
  * @param {number} [options.perBulky] - the same, for entries marked `bulky`: whole
  *   fields and raster buffers, megabytes each, which a slider sweep would
  *   otherwise pile up by the dozen. Counted apart from the others.
+ * @param {number} [options.perMask] - the same, for entries marked `mask`: a masked
+ *   layer's copy of the surface, which owns that layer's lines. One is in use per
+ *   masked layer on every render, so they get room for a whole sheet of them; in
+ *   the bulky allowance a third masked layer evicted the first on every render,
+ *   and with it the lines, so every masked layer was drawn again each time.
  */
-export function createRenderCache({ perField = 24, perBulky = 2 } = {}) {
+export function createRenderCache({ perField = 24, perBulky = 2, perMask = 16 } = {}) {
   const owners = new WeakMap();
   let hits = 0;
   let misses = 0;
@@ -100,18 +120,18 @@ export function createRenderCache({ perField = 24, perBulky = 2 } = {}) {
      * A null key, or an owner that is not an object, always computes and stores
      * nothing: see `cacheKey`.
      */
-    memo(owner, key, compute, { bulky = false } = {}) {
+    memo(owner, key, compute, { bulky = false, mask = false } = {}) {
       if (key === null || key === undefined || owner === null || typeof owner !== 'object') {
         misses += 1;
         return compute();
       }
       let held = owners.get(owner);
       if (!held) {
-        held = { lines: new Map(), bulky: new Map() };
+        held = { lines: new Map(), bulky: new Map(), mask: new Map() };
         owners.set(owner, held);
       }
-      const entries = bulky ? held.bulky : held.lines;
-      const cap = bulky ? perBulky : perField;
+      const entries = mask ? held.mask : bulky ? held.bulky : held.lines;
+      const cap = mask ? perMask : bulky ? perBulky : perField;
       if (entries.has(key)) {
         hits += 1;
         const value = entries.get(key);

@@ -18,12 +18,12 @@ import {
   planMapView, composeMapView, planCameraView, composeCameraView, finishLayers, requestAttribution,
 } from '../core/sheet';
 import { assertExportable } from '../renderPolicy';
-import { createRenderCache, createRecentMemo } from '../core/renderCache';
+import { createRenderCache, createRecentMemo, cacheKey, GEOMETRY_PRECISION } from '../core/renderCache';
 
 let currentJob = 0;
 
 /**
- * The last two elevation fields built, and what each was built from.
+ * The last four elevation fields built, and what each was built from.
  *
  * Every render used to start by downloading and sampling the elevation again,
  * so changing a pen colour or a spacing re-ran "Downloading tiles" for ground
@@ -34,8 +34,13 @@ let currentJob = 0;
  *
  * Two, not one: a draft render samples at a lower `detail`, so a different key,
  * and with one entry the full render that follows it had to build its field again.
+ * Four, not two: the map view and the camera view sample different fields, so
+ * with two, switching views dropped the other view's draft and full fields, and
+ * every line cached under them, and switching back built it all again. A field
+ * is a few MB plus its cached lines; this is a one-person tool on a machine with
+ * memory to spare.
  */
-const fieldMemo = createRecentMemo(2);
+const fieldMemo = createRecentMemo(4);
 
 /**
  * What each algorithm drew, and the camera view's buffers, kept per field (see
@@ -45,6 +50,11 @@ const fieldMemo = createRecentMemo(2);
  * its lines with it.
  */
 const renderCache = createRenderCache();
+
+/** Where a field was sampled, as `fieldMemo`'s key: rounded, see `GEOMETRY_PRECISION`. */
+function fieldKey(parts) {
+  return cacheKey(parts, { precision: GEOMETRY_PRECISION }) ?? JSON.stringify(parts);
+}
 
 async function memoField(key, progress, build) {
   if (fieldMemo.has(key)) {
@@ -139,7 +149,7 @@ async function render(request, progress, stillCurrent) {
   let field, zoom = null, tileCount = 0, missingTiles = 0;
 
   ({ field, zoom, tileCount, missingTiles } = await memoField(
-    JSON.stringify(['map', sourceId, regionCorners || bbox, fieldWidth, fieldHeight, sheetHeight]),
+    fieldKey(['map', sourceId, regionCorners || bbox, fieldWidth, fieldHeight, sheetHeight]),
     progress,
     () => {
       progress('Downloading elevation tiles', 0);
@@ -230,7 +240,7 @@ async function renderHorizon(request, progress, stillCurrent) {
   const source = getDemSource(sourceId);
   if (!source) throw new Error(unavailableReason(sourceId));
   ({ field, zoom, tileCount, missingTiles } = await memoField(
-    JSON.stringify(['horizon', sourceId, regionInputs, fieldWidth, fieldHeight]),
+    fieldKey(['horizon', sourceId, regionInputs, fieldWidth, fieldHeight]),
     progress,
     () => {
       progress('Downloading elevation tiles', 0);

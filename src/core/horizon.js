@@ -33,7 +33,7 @@
  * every line that grazes a silhouette from drawing a row of slivers along it.
  */
 import { createHeightField, isNoData, NODATA, computeRange, cutSea } from './heightField';
-import { cacheKey, memoOrCompute } from './renderCache';
+import { cacheKey, memoOrCompute, GEOMETRY_PRECISION } from './renderCache';
 import { maskCriteria, maskBitmap } from './mask';
 import { sampleGrid, computeDarkness } from './derived';
 import { contourLevels, chooseLevels, smoothedShadeClasses } from './algorithms/contours';
@@ -720,7 +720,9 @@ export function buildHorizonLayers({
   // smoothing gets new ones. Kept results are shared by every later render and are
   // only read below: `Float32Array.from(buffers.Z)` and `new Float32Array(buffers.FY)`
   // copy before they write, and the isolines read the buffers as they are.
-  const regionKey = cacheKey([region.camera, region.slopeMax, region.halfTan]);
+  // Rounded, or the same view drawn twice (a draft, then the full render) keys
+  // its buffers apart: see GEOMETRY_PRECISION.
+  const regionKey = cacheKey([region.camera, region.slopeMax, region.halfTan], { precision: GEOMETRY_PRECISION });
   const cut = Number.isFinite(sheetOptions.oceanLevel)
     ? memoOrCompute(cache, suppliedField, `cutSea:${sheetOptions.oceanLevel}`, () =>
         cutSea(suppliedField, sheetOptions.oceanLevel), BULKY)

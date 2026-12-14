@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createRenderCache, createRecentMemo, cacheKey } from './renderCache';
+import { createRenderCache, createRecentMemo, cacheKey, GEOMETRY_PRECISION } from './renderCache';
 
 describe('createRenderCache', () => {
   it('memo computes once per key', () => {
@@ -92,6 +92,18 @@ describe('createRenderCache', () => {
 });
 
 describe('cacheKey', () => {
+  it('rounds to a precision, so geometry that only differs by float noise keys the same', () => {
+    // Two corners of one unmoved sheet, as MapLibre gave them back.
+    const a = { lng: -7.80880531070801, lat: 40.423513771307796 };
+    const b = { lng: -7.8088053107105395, lat: 40.423513771307114 };
+    expect(cacheKey(a)).not.toBe(cacheKey(b));
+    expect(cacheKey(a, { precision: GEOMETRY_PRECISION })).toBe(cacheKey(b, { precision: GEOMETRY_PRECISION }));
+    // A real move, a metre or so, is still a different key.
+    const moved = { lng: -7.80881531070801, lat: 40.423513771307796 };
+    expect(cacheKey(moved, { precision: GEOMETRY_PRECISION })).not.toBe(cacheKey(a, { precision: GEOMETRY_PRECISION }));
+    expect(cacheKey([NaN, Infinity], { precision: 3 })).toBe(cacheKey([NaN, Infinity]));
+  });
+
   it('is null for a function or Float32Array anywhere in the value', () => {
     expect(cacheKey(() => 1)).toBeNull();
     expect(cacheKey({ a: 1, b: () => 1 })).toBeNull();

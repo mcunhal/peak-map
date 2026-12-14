@@ -34,6 +34,8 @@ import { maskCriteria, maskBitmap, maskedField } from './mask';
 
 // Field-sized results (cuts, blurs) are kept few per owner; algorithm lines are not.
 const BULKY = { bulky: true };
+// A masked layer's copy of the surface: field-sized too, but one per masked layer (see createRenderCache).
+const MASKED = { mask: true };
 
 /** Options the app supplies in millimetres, with the default each falls back to. */
 const MILLIMETRE_OPTIONS = {
@@ -262,7 +264,7 @@ export function buildTerrainLayers({
     if (!surfaces.has(layer)) {
       const key = cacheKey(layer.mask);
       surfaces.set(layer, memoOrCompute(cache, surface, key === null ? null : `mask:${key}`, () =>
-        maskedField(surface, maskBitmap(field, surface, layer.mask, groundCellSize, region)), BULKY));
+        maskedField(surface, maskBitmap(field, surface, layer.mask, groundCellSize, region)), MASKED));
     }
     return surfaces.get(layer);
   };
