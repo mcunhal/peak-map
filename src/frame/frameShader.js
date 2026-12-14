@@ -91,8 +91,10 @@ void main() {
     float fade = smoothstep(${STRIPE_FADE_ZERO_PX.toFixed(1)}, ${STRIPE_FADE_FULL_PX.toFixed(1)}, spacingPx);
     float dist = abs(fract(t + 0.5) - 0.5);
     float line = (1.0 - smoothstep(0.0, max(w * uStripeWidthPx * 0.5, 1e-5), dist)) * fade;
-    // What the faded stripes would cover, as an even tone.
-    float tone = min(0.6, uStripeWidthPx * w) * (1.0 - fade);
+    // What the faded stripes would cover, as an even tone. Capped light: the
+    // true render never packs lines this close (Distant detail keeps far ridge
+    // lines apart), so at 0.6 the far slopes read as dark slabs it never draws.
+    float tone = min(0.25, uStripeWidthPx * w) * (1.0 - fade);
     colour = mix(colour, uStripeColor[i], clamp(line + tone, 0.0, 1.0));
   }
   outColor = vec4(colour, 1.0);
