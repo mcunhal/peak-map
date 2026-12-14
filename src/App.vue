@@ -59,8 +59,8 @@
 
     <div class='drawing-bar' v-if='drawingMaskFor'>
       <span>Drawing an area: click for each corner, double-click or click the first corner to close.</span>
-      <button type='button' @click='finishPolygon'>Done</button>
-      <button type='button' @click='cancelPolygon'>Cancel</button>
+      <button type='button' @click='finishPolygon()'>Done</button>
+      <button type='button' @click='cancelPolygon()'>Cancel</button>
     </div>
 
     <div class='about-line'>
@@ -246,12 +246,6 @@ export default {
 
   methods: {
     /** The drawing bar's buttons: the map keeps the session, this only asks it to end. */
-    finishPolygon() {
-      appState.finishPolygon();
-    },
-    cancelPolygon() {
-      appState.cancelPolygon();
-    },
     onMainActionClick() {
       this.shouldDraw = !this.shouldDraw;
     },
@@ -644,10 +638,12 @@ a {
 .drawing-bar {
   position: fixed;
   top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
+  // Centred without a translate, which shrank it to half the window's width on a phone.
+  left: 8px;
+  right: 8px;
+  width: fit-content;
+  margin: 0 auto;
   z-index: 6;
-  max-width: calc(100% - 16px);
   display: flex;
   align-items: center;
   gap: 8px;
