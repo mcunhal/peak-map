@@ -1,0 +1,241 @@
+<template>
+  <div class='stage stage-terrain'>
+    <h3>View</h3>
+    <div class='row'>
+      <div class='col'>Look down (&deg;)<param-info k='lookDown'></param-info></div>
+      <div class='col c-2'>
+        <input type='range' min='1' max='90' step='0.5' v-model.number='lookDown'>
+        <input type='number' step='0.5' v-model.number='lookDown' min='1' max='90'>
+      </div>
+    </div>
+    <div class='row' v-if='!isHorizon'>
+      <div class='col'></div>
+      <div class='col c-2 hint'>Straight down: the sheet is a map. Lower this, or tilt the map (right-drag, or two fingers), to look across the land as from an aircraft.</div>
+    </div>
+    <template v-if='isHorizon'>
+      <div class='row'>
+        <div class='col'>Camera altitude (m)<param-info k='cameraAltitude'></param-info></div>
+        <div class='col c-2'>
+          <label><input type='checkbox' :checked='cameraAuto' @change='setCameraAuto($event.target.checked)'> match the zoom</label>
+        </div>
+      </div>
+      <div class='row' v-if='!cameraAuto'>
+        <div class='col'></div>
+        <div class='col c-2'>
+          <input type='range' min='0' max='1000' step='1' v-model.number='altitudeSlider'>
+          <input type='number' class='wide-number' step='100' v-model.number='cameraAltitude' min='50' max='200000'>
+        </div>
+      </div>
+      <div class='row' v-if='cameraInfo'>
+        <div class='col'></div>
+        <div class='col c-2 hint'>
+          {{Math.round(cameraInfo.altitude)}} m up, aimed at the map centre, {{cameraInfo.distanceKm.toFixed(1)}} km away, through a {{cameraInfo.fov.toFixed(1)}}&deg; lens, framing {{cameraInfo.frameKm.toFixed(1)}} km there.
+          <strong v-if='cameraInfo.fovClamped'>{{cameraInfo.fov >= 100 ? 'Too low for this framing: the sheet shows less than the map. Climb, or zoom the map in.' : 'So high the lens is as long as it goes: the sheet shows more than the map. Descend, or zoom out.'}}</strong>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Exaggeration<param-info k='cameraExaggeration'></param-info></div>
+        <div class='col c-2'>
+          <input type='range' min='1' max='10' step='0.1' v-model='cameraExaggeration'>
+          <input type='number' step='0.1' v-model='cameraExaggeration' min='1' max='10'>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Max distance (km)<param-info k='cameraMaxDistanceKm'></param-info></div>
+        <div class='col c-2'>
+          <input type='range' min='0' max='1000' step='1' v-model.number='maxDistanceSlider'>
+          <input type='number' class='wide-number' step='10' v-model='cameraMaxDistanceKm' min='5' max='3000'>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Earth curvature (%)<param-info k='cameraCurvature'></param-info></div>
+        <div class='col c-2'>
+          <input type='range' min='0' max='100' step='5' v-model.number='cameraCurvature'>
+          <input type='number' step='5' v-model.number='cameraCurvature' min='0' max='100'>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Distant detail<param-info k='distantDetail'></param-info></div>
+        <div class='col c-2'>
+          <input type='range' min='0' max='1' step='0.05' v-model='distantDetail'>
+          <input type='number' step='0.05' v-model='distantDetail' min='0' max='1'>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Depth bands<param-info k='depthBands'></param-info></div>
+        <div class='col c-2'>
+          <select v-model.number='depthBands'>
+            <option :value='1'>1 (one layer)</option>
+            <option :value='2'>2 (near, far)</option>
+            <option :value='3'>3 (near, mid, far)</option>
+          </select>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Skyline<param-info k='showSkyline'></param-info></div>
+        <div class='col c-2'>
+          <input type='checkbox' v-model='showSkyline'>
+          <template v-if='showSkyline'>
+            <input type='color' v-model='skylinePen.color'>
+            <input type='number' step='0.05' min='0.1' max='2' v-model.number='skylinePen.width'>
+            <span class='unit'>mm</span>
+          </template>
+        </div>
+      </div>
+    </template>
+
+    <h3>Terrain</h3>
+    <template v-if="canDrape && !isHorizon">
+      <div class='row'>
+        <div class='col'>Drape<param-info k='drape'></param-info></div>
+        <div class='col c-2'>
+          <label><input type='checkbox' v-model='drape'> onto the relief</label>
+        </div>
+      </div>
+      </template>
+
+    <div class='row'>
+      <div class='col'>Terrain smoothing (mm)<param-info k='terrainSmoothing'></param-info></div>
+      <div class='col c-2'>
+        <input type='range' min='0' max='3' step='0.1' v-model='terrainSmoothing'>
+        <input type='number' step='0.1' v-model='terrainSmoothing' min='0' max='3'>
+      </div>
+    </div>
+
+    <div class='row' v-if='showsReliefHeight'>
+      <div class='col'>Relief height (mm)<param-info k='heightScale'></param-info></div>
+      <div class='col c-2'>
+        <input type='range' min='2' max='120' step='1' v-model='heightScale'>
+        <input type='number' step='1' v-model='heightScale' min='2' max='120'>
+      </div>
+    </div>
+    <div class='row' v-if='showsReliefHeight && isHorizon'>
+      <div class='col'></div>
+      <div class='col c-2 hint'>At {{lookDown}}&deg; the camera keeps {{Math.round(reliefShare * 100)}}% of it; the rest of the relief is perspective.</div>
+    </div>
+    <div class='row'>
+      <div class='col'>Ocean level<param-info k='oceanLevel'></param-info></div>
+      <div class='col c-2'>
+        <input type='range' min='-20' max='500' step='1' v-model='oceanLevel'>
+        <input type='number' step='1' v-model='oceanLevel' min='-20' max='500'>
+      </div>
+    </div>
+    <div class='row' v-if='hasRelief && !isHorizon'>
+      <div class='col'>Hide what is behind<param-info k='occlude'></param-info></div>
+      <div class='col c-2'><input type='checkbox' v-model='occlude'></div>
+    </div>
+
+    <div class='row' v-if='isLit'>
+      <div class='col'>Light<param-info k='sunFollowsView'></param-info></div>
+      <div class='col c-2'><label><input type='checkbox' v-model='sunFollowsView'> follows the view</label></div>
+    </div>
+    <div class='row' v-if='isLit && sunFollowsView'><div class='col'></div><div class='col c-2 hint'>From {{lightDescription}}.</div></div>
+    <div class='row' v-if='isLit && !sunFollowsView'>
+      <div class='col'>Sun bearing<param-info k='sunAzimuth'></param-info></div>
+      <div class='col c-2'>
+        <input type='range' min='0' max='359' step='1' v-model='sunAzimuth'>
+        <input type='number' step='1' v-model='sunAzimuth' min='0' max='359'>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import ParamInfo from '../ParamInfo.vue';
+import panelMixin from './panelMixin';
+import { liftWeight } from '../../dem/horizonRegion';
+import { viewLightAzimuth } from '../../lighting';
+
+// Altitude is set on a log slider, 100 m to 100 km: the difference between
+// 200 and 400 m matters as much as between 20 and 40 km.
+const ALT_MIN = 100;
+const ALT_DECADES = 3;
+
+/** The land itself: the view and camera, smoothing, relief height, ocean, light. */
+export default {
+  name: 'TerrainStage',
+  mixins: [panelMixin],
+  components: { ParamInfo },
+
+  computed: {
+    /** Max distance on a log scale: 5 km to 3000 km is too wide a range for a straight slider. */
+    maxDistanceSlider: {
+      get() {
+        const km = Math.max(5, Number(this.cameraMaxDistanceKm) || 5);
+        return Math.round((Math.log10(km / 5) / Math.log10(600)) * 1000);
+      },
+      set(t) {
+        const km = 5 * Math.pow(600, Number(t) / 1000);
+        this.cameraMaxDistanceKm = km < 50 ? Math.round(km) : km < 500 ? Math.round(km / 10) * 10 : Math.round(km / 50) * 50;
+      },
+    },
+    altitudeSlider: {
+      get() {
+        const a = Math.max(ALT_MIN, Number(this.cameraAltitude) || ALT_MIN);
+        return Math.round((Math.log10(a / ALT_MIN) / ALT_DECADES) * 1000);
+      },
+      set(t) {
+        const a = ALT_MIN * Math.pow(10, (ALT_DECADES * Number(t)) / 1000);
+        // Round to a sensible number of figures for the box beside it.
+        const step = a < 1000 ? 10 : a < 10000 ? 50 : 500;
+        this.cameraAltitude = Math.round(a / step) * step;
+      },
+    },
+    /** How much of the relief height a tilted camera still draws as lift. */
+    reliefShare() {
+      return liftWeight(Number(this.lookDown));
+    },
+    /**
+     * Relief height does something from above, and in a camera view only while
+     * the lift has not faded out; below 30 degrees the perspective alone shows
+     * the relief, so the setting would be a dead control.
+     */
+    showsReliefHeight() {
+      return this.hasRelief && (!this.isHorizon || this.reliefShare > 0);
+    },
+    canDrape() {
+      // Draping only moves planar linework; with ridge lines alone it is a
+      // switch that does nothing, so it is not offered.
+      return this.algorithms.some(
+        (a) => a.planar && this.techniques.includes(a.id)
+      );
+    },
+    /**
+     * Whether a relief is being built at all.
+     *
+     * Draping builds one even when the ridge lines are not drawn — the drapes
+     * still ride it and are still cut by it. So the settings that shape the
+     * relief have to be reachable then too; hiding them behind the ridge lines
+     * left the drape hint promising something the panel gave no way to control.
+     *
+     * Line count and smoothing stay with the ridge lines, because neither
+     * reaches a drape: the drape horizon is marked from every field row rather
+     * than the drawn ones, and from raw elevations rather than smoothed strokes.
+     */
+    hasRelief() {
+      return this.drawsRows || this.drape;
+    },
+    isLit() {
+      return this.techniques.some(a => a === 'tanaka' || a === 'hillshade-hatching' || a === 'hachures-lehmann');
+    },
+    /** Where the light following the view comes from, in words. */
+    lightDescription() {
+      const a = viewLightAzimuth(Number(this.lookDown));
+      const where = this.isHorizon
+        ? (a < 240 ? 'behind your left shoulder' : a < 300 ? 'your left' : 'ahead and to the left')
+        : 'the top left of the sheet';
+      return `${where} (${Math.round(a)}° from the top of the sheet)`;
+    },
+  },
+
+  methods: {
+    /** Leaving "match the zoom" starts from where it had the camera. */
+    setCameraAuto(on) {
+      if (!on && this.cameraInfo) {
+        this.cameraAltitude = Math.max(50, Math.round(this.cameraInfo.altitude / 10) * 10);
+      }
+      this.cameraAuto = on;
+    },
+  },
+};
+</script>

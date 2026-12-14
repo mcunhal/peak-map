@@ -1,10 +1,19 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PARAM_INFO, PARAM_KEYS } from './paramInfo';
 
-const app = readFileSync(join(__dirname, 'App.vue'), 'utf-8');
-const used = [...app.matchAll(/<param-info k='([^']+)'/g)].map((m) => m[1]);
+/** Every .vue file under src/, wherever the panel is split to. */
+function vueFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return vueFiles(path);
+    return entry.name.endsWith('.vue') ? [path] : [];
+  });
+}
+
+const panel = vueFiles(__dirname).map((file) => readFileSync(file, 'utf-8')).join('\n');
+const used = [...panel.matchAll(/<param-info k='([^']+)'/g)].map((m) => m[1]);
 
 describe('parameter explanations', () => {
   it('has an entry for every (i) on the panel', () => {
