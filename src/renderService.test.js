@@ -100,3 +100,72 @@ describe('renderService queue', () => {
     expect(abandons[0].id).toBe(w().posted[0].id);
   });
 });
+
+describe('renderService frame jobs', () => {
+  it('requestFrame posts a frame message and resolves with the result', async () => {
+    const f = svc.requestFrame({ k: 1 });
+    expect(w().posted[0]).toMatchObject({ type: 'frame', request: { k: 1 } });
+    w().reply({ id: w().posted[0].id, type: 'done', result: 'F' });
+    expect(await f).toBe('F');
+  });
+
+  it('forwards progress', () => {
+    const seen = [];
+    svc.requestFrame({}, (p) => seen.push(p));
+    w().reply({ id: w().posted[0].id, type: 'progress', message: 'm', fraction: 0.5 });
+    expect(seen).toEqual([{ message: 'm', fraction: 0.5 }]);
+  });
+
+  it('a newer frame supersedes an older one and abandons it in the worker', async () => {
+    const a = settle(svc.requestFrame({ n: 1 }));
+    const b = svc.requestFrame({ n: 2 });
+    expect(svc.isCancellation((await a).err)).toBe(true);
+    const oldId = w().posted[0].id;
+    expect(w().posted[1]).toMatchObject({ type: 'abandon', kind: 'frame', id: oldId });
+    expect(w().posted[2]).toMatchObject({ type: 'frame', request: { n: 2 } });
+    w().reply({ id: oldId, type: 'done', result: 'stale' });
+    w().reply({ id: w().posted[2].id, type: 'done', result: 'B' });
+    expect(await b).toBe('B');
+  });
+
+  it('a render neither cancels nor is cancelled by a frame, and both resolve', async () => {
+    const f = svc.requestFrame({ k: 1 });
+    const r = svc.requestRender({ n: 1 });
+    const r2 = svc.requestRender({ n: 2 });
+    const fid = w().posted[0].id;
+    const rid = w().posted[1].id;
+    expect(w().posted.some((m) => m.type === 'abandon')).toBe(false);
+    w().reply({ id: fid, type: 'done', result: 'F' });
+    expect(await f).toBe('F');
+    w().reply({ id: rid, type: 'done', result: 'R' });
+    expect(await r).toBe('R');
+    w().reply({ id: w().posted[2].id, type: 'done', result: 'R2' });
+    expect(await r2).toBe('R2');
+
+    const r3 = svc.requestRender({ n: 3 });
+    const f2 = svc.requestFrame({ k: 2 });
+    const f2id = w().posted.at(-1).id;
+    w().reply({ id: w().posted.find((m) => m.request?.n === 3).id, type: 'done', result: 'R3' });
+    w().reply({ id: f2id, type: 'done', result: 'F2' });
+    expect(await r3).toBe('R3');
+    expect(await f2).toBe('F2');
+  });
+
+  it('cancelPending cancels true renders but not the frame job', async () => {
+    const r = settle(svc.requestRender({ n: 1 }));
+    const f = svc.requestFrame({ k: 1 });
+    svc.cancelPending();
+    expect(svc.isCancellation((await r).err)).toBe(true);
+    w().reply({ id: w().posted.find((m) => m.type === 'frame').id, type: 'done', result: 'F' });
+    expect(await f).toBe('F');
+  });
+
+  it('a frame error rejects only the frame', async () => {
+    const f = settle(svc.requestFrame({}));
+    const r = svc.requestRender({ n: 1 });
+    w().reply({ id: w().posted[0].id, type: 'error', message: 'boom' });
+    expect((await f).err.message).toBe('boom');
+    w().reply({ id: w().posted[1].id, type: 'done', result: 'R' });
+    expect(await r).toBe('R');
+  });
+});

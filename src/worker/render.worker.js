@@ -17,10 +17,17 @@ import { exportSvg } from '../core/exportSvg';
 import {
   planMapView, composeMapView, planCameraView, composeCameraView, finishLayers, requestAttribution,
 } from '../core/sheet';
+import { composeFrame } from '../core/frameCompose';
+import { sampleDims, farDims, frameFieldKeys, buildFrameResponse } from '../frame/frameJob';
 import { assertExportable } from '../renderPolicy';
 import { createRenderCache, createRecentMemo, cacheKey, GEOMETRY_PRECISION } from '../core/renderCache';
 
 let currentJob = 0;
+/**
+ * The frame job the worker is on. Separate from `currentJob` so a frame job and a
+ * true render never reset each other's `stillCurrent()`; 'abandon' names the kind.
+ */
+let currentFrameJob = 0;
 
 /**
  * The last four elevation fields built, and what each was built from.
@@ -92,7 +99,15 @@ function runExport(optimizeSettings = {}, style = null) {
 }
 
 self.onmessage = async (event) => {
-  const { id, request, type, optimize, style } = event.data;
+  const { id, request, type, optimize, style, kind } = event.data;
+
+  if (type === 'abandon' && kind === 'frame') {
+    if (currentFrameJob === id) {
+      currentFrameJob = 0;
+      self.postMessage({ id, type: 'abandoned' });
+    }
+    return;
+  }
 
   if (type === 'abandon') {
     // Handled only when the running job yields at an await, so one stuck in a long
@@ -114,6 +129,21 @@ self.onmessage = async (event) => {
     return;
   }
 
+  if (type === 'frame') {
+    currentFrameJob = id;
+    const current = () => currentFrameJob === id;
+    const framing = (message, fraction) => {
+      if (current()) self.postMessage({ id, type: 'progress', message, fraction });
+    };
+    try {
+      const out = await frame(request, framing, current);
+      if (out && current()) self.postMessage({ id, type: 'done', result: out.result }, out.transfer);
+    } catch (error) {
+      if (current()) self.postMessage({ id, type: 'error', message: error.message || String(error) });
+    }
+    return;
+  }
+
   currentJob = id;
 
   const progress = (message, fraction) => {
@@ -130,6 +160,56 @@ self.onmessage = async (event) => {
     }
   }
 };
+
+/**
+ * The Frame view's job: the near and far plan fields on whole DEM tiles, and the
+ * planar layers drawn on the near one. See `frame/frameJob.js` for the shapes.
+ */
+async function frame(request, progress, stillCurrent) {
+  const { sourceId = 'terrarium', area, layers = [], sheetOptions = {}, mmPerSample, drawableHeightMm } = request;
+  const source = getDemSource(sourceId);
+  if (!source) throw new Error(unavailableReason(sourceId));
+
+  const keys = frameFieldKeys(sourceId, area);
+  const build = (range, dims, share) => () =>
+    buildHeightField({
+      source,
+      bbox: range.bbox,
+      fieldWidth: dims.width,
+      fieldHeight: dims.height,
+      zoom: range.zoom,
+      loadTile: loadTilePixels,
+      onProgress: ({ loaded, total, message }) =>
+        progress(message, total ? share[0] + (loaded / total) * (share[1] - share[0]) : share[0]),
+    });
+
+  const nearDims = sampleDims(area.near);
+  const far = farDims(area.far);
+  const near = await memoField(keys.near, progress, build(area.near, nearDims, [0, 0.4]));
+  if (!stillCurrent()) return null;
+  const farField = await memoField(keys.far, progress, build(area.far, far, [0.4, 0.6]));
+  if (!stillCurrent()) return null;
+
+  const range = computeRange(near.field, {
+    floor: Number.isFinite(sheetOptions.oceanLevel) ? sheetOptions.oceanLevel : undefined,
+  });
+  progress('Generating lines', 0.65);
+  const composed = composeFrame({ layers, sheetOptions }, near.field, range, {
+    cache: renderCache,
+    mmPerSample,
+    drawableHeightMm,
+  });
+  if (!stillCurrent()) return null;
+
+  return buildFrameResponse({
+    near: near.field,
+    far: farField.field,
+    layers: composed,
+    range,
+    key: area.key,
+    factor: nearDims.factor,
+  });
+}
 
 async function render(request, progress, stillCurrent) {
   if (request.view === 'horizon') return renderHorizon(request, progress, stillCurrent);

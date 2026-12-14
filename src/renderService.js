@@ -23,6 +23,12 @@ let running = null;
 let queued = null;
 /** Exports waiting for the renders to drain: {id, optimize, style}. */
 let exportQueue = [];
+/**
+ * The frame job in flight (the Frame view's terrain and draft lines): {id}.
+ * Its own slot, apart from `running`/`queued`, so frame and true renders never
+ * cancel each other. The worker keeps a matching separate current-job id.
+ */
+let frameJob = null;
 let recentMs = [];
 let timer = null;
 
@@ -102,6 +108,8 @@ function ensureWorker() {
       return;
     }
 
+    if (frameJob && frameJob.id === id && type !== 'progress') frameJob = null;
+
     if (type === 'abandoned') {
       settle(id, 'reject', cancelled('Abandoned for a newer render'));
       finishRunning(id, false);
@@ -117,6 +125,7 @@ function ensureWorker() {
   worker.onerror = (event) => {
     running = null;
     queued = null;
+    frameJob = null;
     exportQueue = [];
     stopTimer();
     for (const [id, job] of pending) {
@@ -128,7 +137,11 @@ function ensureWorker() {
   return worker;
 }
 
-/** Abandon anything running, queued or waiting. */
+/**
+ * Abandon any true render running, queued or waiting, and waiting exports. A
+ * frame job is left alone: it is not a render, and its caller (the Frame view)
+ * supersedes it with `requestFrame` itself.
+ */
 export function cancelPending(reason = 'Superseded by a newer render') {
   if (running) {
     // Tell the worker to stop spending time on it; its reply is then unknown and ignored.
@@ -139,6 +152,7 @@ export function cancelPending(reason = 'Superseded by a newer render') {
   exportQueue = [];
   stopTimer();
   for (const [id, job] of pending) {
+    if (frameJob && id === frameJob.id) continue;
     pending.delete(id);
     job.reject(cancelled(reason));
   }
@@ -163,6 +177,34 @@ export function requestRender(request, onProgress) {
 
   pump();
   if (running && queued) watchForOutlier();
+  return promise;
+}
+
+/**
+ * Build the Frame view's terrain and draft lines. One frame job at a time: a
+ * newer call supersedes the older (which settles as cancelled and is told to
+ * stop in the worker). It never touches a true render, and none touches it.
+ *
+ * @param {object} request - `{ sourceId, camera, area, layers, sheetOptions,
+ *   mmPerSample, drawableHeightMm }`. `area` is a `frameArea()` result;
+ *   `mmPerSample` is paper millimetres per near-field sample, that is
+ *   (near metres per sample) * drawable.width / camera.frameWidth.
+ * @param {Function} [onProgress]
+ * @returns {Promise<object>} see `src/frame/frameJob.js`
+ */
+export function requestFrame(request, onProgress) {
+  if (frameJob) {
+    const old = frameJob;
+    frameJob = null;
+    ensureWorker().postMessage({ type: 'abandon', kind: 'frame', id: old.id });
+    settle(old.id, 'reject', cancelled('Superseded by a newer frame'));
+  }
+  const id = nextId++;
+  const promise = new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject, onProgress });
+  });
+  frameJob = { id };
+  ensureWorker().postMessage({ id, type: 'frame', request });
   return promise;
 }
 
