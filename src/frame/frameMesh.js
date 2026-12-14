@@ -177,3 +177,11 @@ export function segmentsFor(strips) {
   }
   return out;
 }
+
+/** Most triangles in the near mesh before it is decimated. */
+export const MAX_NEAR_TRIANGLES = 1_000_000;
+
+/** Smallest step that keeps a width x height grid within the triangle budget (2 per cell). */
+export function meshStepFor(width, height, maxTriangles = MAX_NEAR_TRIANGLES) {
+  return Math.max(1, Math.ceil(Math.sqrt((2 * width * height) / maxTriangles)));
+}

@@ -23,6 +23,7 @@ describe('render input classification', () => {
     const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
     const readers = [
       ['./main.js', ['cameraSettings'], 'appState'],
+      ['./frame/frameState.js', ['cameraSettingsFor'], 'state'],
       ['./renderRequest.js', ['buildRenderRequest', 'optimizeRequest', 'pageSettings', 'ridgeRowCount', 'placedMarkers', 'sheetOptionsFor', 'layersFor'], 'state'],
     ];
     const keys = new Set();

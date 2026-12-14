@@ -2,6 +2,7 @@
   <div class='app-container' :class='{docked: settingsDocked}'>
     <div id='map' ref='map'></div>
     <canvas class='absolute height-map' ref='heightMap'></canvas>
+    <frame-view v-if="viewMode === 'frame'"></frame-view>
     <div v-if='shouldDraw && previewDraft' class='draft-badge'>draft</div>
     <div id='progress' :style="{opacity: renderProgress ? 1 : 0}">
       {{renderProgress && renderProgress.message}}
@@ -80,6 +81,7 @@ import appState from './appState';
 import About from './components/About.vue';
 import EditableLabel from './components/EditableLabel.vue';
 import Loading from './components/Loading.vue';
+import FrameView from './components/FrameView.vue';
 import SettingsSearch from './components/SettingsSearch.vue';
 import AreaStage from './components/stages/AreaStage.vue';
 import TerrainStage from './components/stages/TerrainStage.vue';
@@ -107,7 +109,7 @@ const DOCK_MIN_WIDTH = 1000;
 export default {
   name: 'App',
   mixins: [panelMixin],
-  components: { Loading, About, EditableLabel, SettingsSearch, AreaStage, TerrainStage, LayersStage, OverlaysStage, SheetStage, OutputStage },
+  components: { Loading, FrameView, About, EditableLabel, SettingsSearch, AreaStage, TerrainStage, LayersStage, OverlaysStage, SheetStage, OutputStage },
 
   mounted() {
     this.onResize = () => { appState.windowWidth = window.innerWidth; appState.sizeDirty = true; if (appState.settingsDocked) appState.updateSizes(); };

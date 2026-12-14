@@ -219,17 +219,54 @@ export function composeMapView(request, plan, field, range, { cache } = {}) {
 }
 
 /**
+ * The technique ids a request draws and the sheet options that belong to the
+ * sheet: from `layers` and `sheetOptions` for a request with layers, else the
+ * old shared bag.
+ */
+function requestTechniques(request) {
+  const { algorithms = null, algorithm = 'ridgeline', algorithmOptions = {} } = request;
+  const ids = request.layers
+    ? request.layers.map((layer) => layer.technique)
+    : algorithms && algorithms.length ? algorithms : [algorithm];
+  const sheetOptions = request.layers ? (request.sheetOptions || {}) : algorithmOptions;
+  return { ids, sheetOptions };
+}
+
+/**
+ * Relief height in millimetres carried into the tilted view and faded with the
+ * angle (see `liftWeight`). Only where the map view would lift anything at all:
+ * a sheet of flat contours must stay flat as the camera comes off straight down,
+ * or the switch between the two pipelines at 90 degrees would show.
+ * Shared with Frame mode (`frame/frameState.js`), so both lift identically.
+ */
+export function cameraLiftMm(request, pitch) {
+  const { ids, sheetOptions } = requestTechniques(request);
+  const lifts = request.drape || ids.some((id) => {
+    try {
+      return !getAlgorithm(id).planar;
+    } catch {
+      return false;
+    }
+  });
+  return lifts && Number.isFinite(sheetOptions.heightScale)
+    ? sheetOptions.heightScale * liftWeight(pitch)
+    : 0;
+}
+
+/** `{ liftMmPerMetre, liftBase }` for a lift in mm over a field's range, or null (no lift). */
+export function liftFromRange(liftMm, range) {
+  if (liftMm > 0 && !range.isEmpty && range.heightRange > 0) {
+    return { liftMmPerMetre: liftMm / range.heightRange, liftBase: range.minHeight };
+  }
+  return null;
+}
+
+/**
  * The camera view's camera, page and region, from the request: what the worker
  * must know to build the field. `camera` is completed by `composeCameraView`.
  */
 export function planCameraView(request) {
-  const {
-    algorithms = null,
-    algorithm = 'ridgeline',
-    algorithmOptions = {},
-    page: pageSettings = {},
-    camera: cameraSettings = {},
-  } = request;
+  const { page: pageSettings = {}, camera: cameraSettings = {} } = request;
 
   const camera = { ...HORIZON_DEFAULTS, ...cameraSettings };
   if (!Number.isFinite(camera.lng) || !Number.isFinite(camera.lat)) {
@@ -238,26 +275,8 @@ export function planCameraView(request) {
   const page = createPage(pageSettings);
   const aspect = page.drawable.width / page.drawable.height;
 
-  // Relief height, carried into the tilted view and faded with the angle (see
-  // `liftWeight`). Only where the map view would lift anything at all: a sheet
-  // of flat contours must stay flat as the camera comes off straight down, or
-  // the switch between the two pipelines at 90 degrees would show.
-  const ids = request.layers
-    ? request.layers.map((layer) => layer.technique)
-    : algorithms && algorithms.length ? algorithms : [algorithm];
-  // What belongs to the sheet: from `sheetOptions` for a request with layers,
-  // else the old shared bag.
-  const sheetOptions = request.layers ? (request.sheetOptions || {}) : algorithmOptions;
-  const lifts = request.drape || ids.some((id) => {
-    try {
-      return !getAlgorithm(id).planar;
-    } catch {
-      return false;
-    }
-  });
-  const liftMm = lifts && Number.isFinite(sheetOptions.heightScale)
-    ? sheetOptions.heightScale * liftWeight(camera.pitch)
-    : 0;
+  const { ids } = requestTechniques(request);
+  const liftMm = cameraLiftMm(request, camera.pitch);
 
   const regionInputs = {
     lng: camera.lng,
@@ -310,10 +329,8 @@ export function composeCameraView(request, plan, field, range, { cache } = {}) {
   if (Number.isFinite(sheetOptions.smoothing) && Number.isFinite(camera.frameWidth) && camera.frameWidth > 0) {
     camera.smoothing = sheetOptions.smoothing * (camera.frameWidth / page.drawable.width);
   }
-  if (liftMm > 0 && !range.isEmpty && range.heightRange > 0) {
-    camera.liftMmPerMetre = liftMm / range.heightRange;
-    camera.liftBase = range.minHeight;
-  }
+  const lift = liftFromRange(liftMm, range);
+  if (lift) Object.assign(camera, lift);
 
   let { layers, points: places } = buildHorizonLayers({
     points: markers.map((m) => ({ lat: m.lat, lon: m.lng })),

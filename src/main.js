@@ -16,10 +16,11 @@ import { parseGpx } from './gpx/parse';
 import { makeTrackFile } from './gpx/trackFiles';
 import { createPage, pointOnSheet } from './core/page';
 import { getAlgorithm } from './core/algorithms/index';
-import { sheetFootprint, cameraForTarget, autoAltitude, liftWeight, MAX_PITCH } from './dem/horizonRegion';
+import { sheetFootprint, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { writeSvg } from './core/svgWriter';
 import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
+import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
 
 
 window.addEventListener('error', logError);
@@ -65,6 +66,17 @@ appState.syncPitchToLookDown = syncPitchToLookDown;
 appState.cameraPreview = cameraPreview;
 appState.testSheetSvg = testSheetSvg;
 appState.frameWidthMetres = () => (map ? frameWidthMetres() : null);
+/** The map's framing as Frame mode's starting state, or null before the map exists. */
+appState.frameFromMap = () => {
+  if (!map) return null;
+  const c = map.getCenter();
+  return {
+    target: { lng: c.lng, lat: c.lat },
+    heading: map.getBearing(),
+    lookDown: Number(appState.lookDown),
+    frameWidth: frameWidthMetres(),
+  };
+};
 
 function init() {
   updateSizes();
@@ -198,40 +210,10 @@ function frameWidthMetres() {
  * The worker gets it in its own terms, the point under the camera and a lens.
  */
 function cameraSettings() {
-  const center = map.getCenter();
-  const frameWidth = frameWidthMetres();
-  const lookDown = Number(appState.lookDown);
-  const cam = cameraForTarget({
-    lng: center.lng,
-    lat: center.lat,
-    heading: map.getBearing(),
-    lookDown,
-    altitude: appState.cameraAuto
-      ? autoAltitude(frameWidth, lookDown)
-      : Number(appState.cameraAltitude),
-    frameWidth,
-  });
-  return {
-    targetLng: cam.targetLng,
-    targetLat: cam.targetLat,
-    lng: cam.lng,
-    lat: cam.lat,
-    heading: cam.heading,
-    altitude: cam.altitude,
-    fov: cam.fov,
-    pitch: cam.pitch,
-    targetAhead: cam.targetAhead,
-    frameWidth,
-    // Never stop short of what the camera is aimed at.
-    maxDistance: Math.max(Number(appState.cameraMaxDistanceKm) * 1000, cam.targetAhead * 1.6 + frameWidth),
-    exaggeration: Number(appState.cameraExaggeration),
-    distantDetail: Number(appState.distantDetail),
-    curvature: Math.min(1, Math.max(0, Number(appState.cameraCurvature) / 100)),
-    skyline: !!appState.showSkyline,
-    depthBands: Number(appState.depthBands),
-    fovClamped: cam.fovClamped,
-    distance: cam.distance,
-  };
+  return cameraSettingsFor(
+    { center: map.getCenter(), bearing: map.getBearing(), frameWidth: frameWidthMetres() },
+    appState
+  );
 }
 
 /** What the panel says about the camera it would draw with, live. */
@@ -384,16 +366,9 @@ function updateFootprint() {
  */
 function horizonSheet() {
   const { drawable } = createPage(pageSettings(appState));
-  const aspect = drawable.width / drawable.height;
   const view = getCanvasDimensions();
-  let width = view.width;
-  let height = width / aspect;
-  if (height > view.height) {
-    height = view.height;
-    width = height * aspect;
-  }
   return {
-    screenRect: { x: (view.width - width) / 2, y: (view.height - height) / 2, width, height },
+    screenRect: fitSheetRect(drawable.width / drawable.height, view.width, view.height),
     corners: null,
     overplot: 0,
     pitch: 0,

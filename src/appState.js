@@ -60,6 +60,9 @@ const appState = {
   // Degrees below level. 90 is straight down, the classic map; anything less
   // is drawn by the camera. The map's tilt follows it, and the other way round.
   lookDown: 90,
+  // 'map' (the MapLibre map and the true preview) or 'frame' (the 3D draft that
+  // frames the sheet). Panel state, not a render input. The switch is Task 12.
+  viewMode: 'map',
   // Metres above the ground the camera is aimed at. Sets how strong the
   // perspective is; the map zoom sets how much is framed. While cameraAuto is
   // on, the altitude follows the zoom to hold one lens, and this is unused.
