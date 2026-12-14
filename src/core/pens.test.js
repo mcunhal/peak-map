@@ -70,3 +70,37 @@ describe('the compass layer', () => {
     expect(applyPens(a, { compass: { color: '#222222', width: 0.7 } })).toEqual(b);
   });
 });
+
+describe('resolvePen for layers', () => {
+  const terrain = { color: '#111111', width: 0.4 };
+  const p1 = { color: '#aa0000', width: 0.3 };
+  const p2 = { color: '#0000aa', width: 0.6 };
+  const sky = { color: '#00aa00', width: 0.9 };
+  const layers = [
+    { id: 'L1', technique: 'contours', name: 'x', pens: { contours: p1 } },
+    { id: 'L2', technique: 'ridgeline', pens: { ridgeline: p2 } },
+    { id: 'L3', technique: 'contours', pens: {} },
+  ];
+
+  it('gives each layer of one technique its own pen', () => {
+    expect(resolvePen('layer:L1/contours', { terrain, layers })).toEqual(p1);
+    expect(resolvePen('layer:L2/ridgeline', { terrain, layers })).toEqual(p2);
+  });
+  it('falls back to terrain, then the default, as layerRecord does', () => {
+    expect(resolvePen('layer:L3/contours', { terrain, layers })).toEqual(terrain);
+    expect(resolvePen('layer:L1/other', { terrain, layers })).toEqual(terrain);
+    expect(resolvePen('layer:L3/contours', { layers })).toEqual({ color: '#161616', width: 0.3 });
+  });
+  it('treats an unknown layer, or no layers, as terrain', () => {
+    expect(resolvePen('layer:L9/contours', { terrain, layers })).toEqual(terrain);
+    expect(resolvePen('layer:L1/contours', { terrain })).toEqual(terrain);
+    expect(resolvePen('layer:L1/contours', {})).toEqual({ color: '#161616', width: 0.3 });
+  });
+  it('resolves the skyline: own pen, old pen, first ridge-line layer, terrain', () => {
+    expect(resolvePen('skyline', { skyline: sky, terrain, layers })).toEqual(sky);
+    expect(resolvePen('skyline', { algorithmPens: { skyline: p1 }, terrain, layers })).toEqual(p1);
+    expect(resolvePen('skyline', { terrain, layers })).toEqual(p2);
+    expect(resolvePen('skyline', { terrain, layers: [layers[0]] })).toEqual(terrain);
+    expect(resolvePen('skyline', { algorithmPens: { ridgeline: p1 }, terrain })).toEqual(p1);
+  });
+});

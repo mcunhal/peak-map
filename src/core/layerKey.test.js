@@ -1,0 +1,43 @@
+import { describe, it, expect } from 'vitest';
+import { layerGeometryKey } from './layerKey';
+
+const base = () => [
+  { id: 'L1', name: 'Contours', technique: 'contours', enabled: true, options: { interval: 10, a: 1 }, mask: null, pens: { contours: { color: '#111', width: 0.3 } } },
+  { id: 'L2', name: 'Hatch', technique: 'hatch', enabled: true, options: {}, mask: { kind: 'polygon', points: [[0, 0], [1, 1]] }, pens: { hatch: { color: '#222', width: 0.2 } } },
+];
+
+describe('layerGeometryKey', () => {
+  const key = layerGeometryKey(base());
+  it('ignores pens and names', () => {
+    const l = base();
+    l[0].pens.contours.color = '#fff';
+    l[1].pens = {};
+    l[0].name = 'Other';
+    delete l[1].name;
+    expect(layerGeometryKey(l)).toBe(key);
+  });
+  it('is stable under key order, nested too', () => {
+    const l = base().map((x) => Object.fromEntries(Object.entries(x).reverse()));
+    l[0].options = { a: 1, interval: 10 };
+    expect(layerGeometryKey(l)).toBe(key);
+  });
+  const changes = {
+    id: (l) => { l[0].id = 'L9'; },
+    technique: (l) => { l[0].technique = 'hatch'; },
+    enabled: (l) => { l[1].enabled = false; },
+    options: (l) => { l[0].options.interval = 50; },
+    mask: (l) => { l[1].mask.points[1] = [2, 2]; },
+    order: (l) => { l.reverse(); },
+    'added layer': (l) => { l.push({ id: 'L3', technique: 'contours' }); },
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    it(`changes with ${what}`, () => {
+      const l = base();
+      change(l);
+      expect(layerGeometryKey(l)).not.toBe(key);
+    });
+  }
+  it('handles no layers', () => {
+    expect(layerGeometryKey(undefined)).toBe('[]');
+  });
+});

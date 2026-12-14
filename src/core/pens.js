@@ -19,18 +19,36 @@ const DEFAULT_COMPASS = { color: '#161616', width: 0.35 };
 
 /**
  * @typedef {{color: string, width: number}} Pen
- * @typedef {{terrain?: Pen, algorithmPens?: Object<string, Pen>, compass?: Pen}} StylePens
+ * @typedef {{terrain?: Pen, algorithmPens?: Object<string, Pen>, compass?: Pen, skyline?: Pen, layers?: {id: string, technique?: string, pens?: Object<string, Pen>}[]}} StylePens
  */
 
 /** @returns {Pen|null} null for a ref this module does not know */
 export function resolvePen(penRef, pens = {}) {
   if (typeof penRef !== 'string') return null;
+  if (penRef.startsWith('layer:')) {
+    // layer:<layer id>/<slot>. Ids carry no '/', so the last one splits. Same
+    // order as `layerRecord`: the layer's slot pen, else terrain, else default.
+    const rest = penRef.slice('layer:'.length);
+    const cut = rest.lastIndexOf('/');
+    const id = cut < 0 ? rest : rest.slice(0, cut);
+    const slot = cut < 0 ? '' : rest.slice(cut + 1);
+    const layer = Array.isArray(pens.layers) ? pens.layers.find((l) => l && l.id === id) : null;
+    return (layer && layer.pens && layer.pens[slot]) || pens.terrain || DEFAULT_PEN;
+  }
   if (penRef.startsWith('algorithm:')) {
     const id = penRef.slice('algorithm:'.length);
     return (pens.algorithmPens && pens.algorithmPens[id]) || pens.terrain || DEFAULT_PEN;
   }
   if (penRef === 'skyline') {
-    return (pens.algorithmPens && pens.algorithmPens.skyline) || resolvePen('algorithm:ridgeline', pens);
+    // The camera view's order: the sheet's own pen, the old per-technique one,
+    // then the first ridge-line layer's (layers given) or the old ridge-line pen.
+    if (pens.skyline) return pens.skyline;
+    if (pens.algorithmPens && pens.algorithmPens.skyline) return pens.algorithmPens.skyline;
+    if (Array.isArray(pens.layers) && pens.layers.length) {
+      const ridge = pens.layers.find((l) => l && l.technique === 'ridgeline');
+      return (ridge && ridge.pens && ridge.pens.ridgeline) || pens.terrain || DEFAULT_PEN;
+    }
+    return resolvePen('algorithm:ridgeline', pens);
   }
   if (penRef === 'compass') {
     const compass = pens.compass || {};

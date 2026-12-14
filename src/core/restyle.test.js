@@ -6,6 +6,7 @@ import { createPage, createPageMapper } from './page';
 import { createHeightField, computeRange } from './heightField';
 import { cameraForTarget, createHorizonRegion, liftWeight } from '../dem/horizonRegion';
 import { applyPens } from './pens';
+import { stylePens } from '../restyle';
 
 /**
  * Restyling the last render must equal rendering again with the new pens. If a
@@ -42,6 +43,26 @@ describe('restyling equals re-rendering', () => {
   const A = pensFor('A');
   const B = pensFor('B');
 
+  // The camera view, with the skyline layer on.
+  const frameWidth = 30000;
+  const cam = cameraForTarget({ lng: -7.6, lat: 40.33, heading: 0, lookDown: 35, altitude: 20500, frameWidth });
+  const liftMm = 26 * liftWeight(cam.pitch);
+  const camera = {
+    ...HORIZON_DEFAULTS, ...cam, frameWidth, skyline: true,
+    maxDistance: Math.max(40000, cam.targetAhead * 1.6 + frameWidth),
+    exaggeration: 1.5,
+    smoothing: 0.9 * (frameWidth / page.drawable.width),
+  };
+  const region = createHorizonRegion({
+    lng: cam.lng, lat: cam.lat, heading: 0, fov: cam.fov, pitch: cam.pitch, altitude: cam.altitude,
+    aspect: page.drawable.width / page.drawable.height, maxDistance: camera.maxDistance, exaggeration: 1.5,
+    liftFraction: liftMm / page.drawable.height, targetAhead: cam.targetAhead,
+  });
+  const field = hills(200, 300, region);
+  const range = computeRange(field, {});
+  camera.liftMmPerMetre = liftMm / range.heightRange;
+  camera.liftBase = range.minHeight;
+
   for (const weightMode of ['passes', 'pen']) {
     for (const drape of [false, true]) {
       it.each(ids)(`map view ${drape ? 'draped' : 'flat'}, ${weightMode}: %s`, (id) => {
@@ -53,25 +74,6 @@ describe('restyling equals re-rendering', () => {
       });
     }
 
-    // The camera view, with the skyline layer on.
-    const frameWidth = 30000;
-    const cam = cameraForTarget({ lng: -7.6, lat: 40.33, heading: 0, lookDown: 35, altitude: 20500, frameWidth });
-    const liftMm = 26 * liftWeight(cam.pitch);
-    const camera = {
-      ...HORIZON_DEFAULTS, ...cam, frameWidth, skyline: true,
-      maxDistance: Math.max(40000, cam.targetAhead * 1.6 + frameWidth),
-      exaggeration: 1.5,
-      smoothing: 0.9 * (frameWidth / page.drawable.width),
-    };
-    const region = createHorizonRegion({
-      lng: cam.lng, lat: cam.lat, heading: 0, fov: cam.fov, pitch: cam.pitch, altitude: cam.altitude,
-      aspect: page.drawable.width / page.drawable.height, maxDistance: camera.maxDistance, exaggeration: 1.5,
-      liftFraction: liftMm / page.drawable.height, targetAhead: cam.targetAhead,
-    });
-    const field = hills(200, 300, region);
-    const range = computeRange(field, {});
-    camera.liftMmPerMetre = liftMm / range.heightRange;
-    camera.liftBase = range.minHeight;
 
     it.each(ids)(`camera view, ${weightMode}: %s`, (id) => {
       const run = (pens) =>
@@ -81,4 +83,47 @@ describe('restyling equals re-rendering', () => {
       expect(same(applyPens(a, B))).toEqual(same(run(B)));
     });
   }
+
+  // Sheets of layers: two layers of one technique, each in its own pen.
+  const layerSheet = (v) => {
+    const p = pensFor(v);
+    const mk = (id, technique, options, k) => ({ id, technique, options, pens: { [technique]: { color: p.algorithmPens[ids[k]].color, width: p.algorithmPens[ids[k]].width } } });
+    return {
+      pens: { terrain: p.terrain, skyline: p.algorithmPens.skyline, tracks: [] },
+      layers: [
+        mk('L1', 'contours', { interval: 40, heightScale: 25 }, 1),
+        mk('L2', 'contours', { interval: 120, heightScale: 25 }, 2),
+        mk('L3', 'ridgeline', { rowCount: 20, heightScale: 25 }, 3),
+      ],
+    };
+  };
+  const withLayers = (s) => ({ ...s.pens, layers: s.layers });
+  const LA = layerSheet('A');
+  const LB = layerSheet('B');
+
+  for (const drape of [false, true]) {
+    it(`layers, map view ${drape ? 'draped' : 'flat'}`, () => {
+      const run = (s) =>
+        buildTerrainLayers({ field: flatField, mapper, layers: s.layers, sheetOptions: { heightScale: 25 }, pens: withLayers(s), drape });
+      const a = run(LA);
+      expect(a.map((l) => l.penRef)).toEqual(expect.arrayContaining(['layer:L1/contours', 'layer:L2/contours']));
+      expect(same(applyPens(a, withLayers(LB)))).toEqual(same(run(LB)));
+      expect(same(a)).not.toEqual(same(run(LB)));
+    });
+  }
+
+  it('layers, camera view', () => {
+    const run = (s) =>
+      buildHorizonLayers({ field, region, page, layers: s.layers, sheetOptions: { heightScale: 25 }, camera, pens: withLayers(s), tracks: [] }).layers;
+    const a = run(LA);
+    expect(a.map((l) => l.penRef)).toEqual(expect.arrayContaining(['layer:L1/contours', 'layer:L2/contours', 'layer:L3/ridgeline']));
+    expect(same(applyPens(a, withLayers(LB)))).toEqual(same(run(LB)));
+  });
+
+  it('stylePens carries the layers and the skyline pen, and none when absent', () => {
+    const layers = [{ id: 'L1', pens: {} }];
+    const skylinePen = { color: '#123456', width: 1 };
+    expect(stylePens({ terrainPenColor: '#000', terrainPenWidth: 0.3, compassColor: '#000', compassPenWidth: 0.3, layers, skylinePen })).toMatchObject({ layers, skyline: skylinePen });
+    expect(stylePens({ terrainPenColor: '#000', terrainPenWidth: 0.3, compassColor: '#000', compassPenWidth: 0.3 })).toMatchObject({ layers: [], skyline: undefined });
+  });
 });
