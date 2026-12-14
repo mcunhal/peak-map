@@ -78,13 +78,14 @@ export function composeFrame(request, field, range, { cache, mmPerSample = 1, dr
       });
       continue;
     }
-    const penRef = `layer:${layer.id}/${getAlgorithm(layer.technique).pens[0].slot}`;
+    // Every output of this layer, whichever of its pen slots it is drawn in.
+    const prefix = `layer:${layer.id}/`;
     for (const item of drawn) {
-      if (item.penRef !== penRef) continue;
+      if (!String(item.penRef).startsWith(prefix)) continue;
       out.push({
         id: item.id,
         layerId: layer.id,
-        penRef,
+        penRef: item.penRef,
         polylines: scale === 1 ? item.polylines : item.polylines.map((line) => line.map((v) => v / scale)),
         ...(item.dots ? { dots: true } : {}),
       });
