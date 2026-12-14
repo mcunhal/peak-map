@@ -17,7 +17,7 @@
         </a>
         <a href="#" class='draw peaks' :title='mainActionTitle' @click.prevent='onMainActionClick'>{{mainActionText}}</a>
       </div>
-      <div class='settings-panel' v-if='settingsOpen && shouldDraw'>
+      <div class='settings-panel' v-if='settingsOpen && shouldDraw' v-show='!panelHiddenForDrawing'>
       <settings-search></settings-search>
       <div class='settings-shell'>
       <nav class='stage-rail' role='tablist' aria-label='Settings stages'>
@@ -55,6 +55,12 @@
       </div>
       </div>
 
+    </div>
+
+    <div class='drawing-bar' v-if='drawingMaskFor'>
+      <span>Drawing an area: click for each corner, double-click or click the first corner to close.</span>
+      <button type='button' @click='finishPolygon'>Done</button>
+      <button type='button' @click='cancelPolygon'>Cancel</button>
     </div>
 
     <div class='about-line'>
@@ -195,6 +201,14 @@ export default {
     wantsDock() {
       return this.settingsOpen && this.shouldDraw && this.windowWidth >= DOCK_MIN_WIDTH;
     },
+    /**
+     * Drawing an area needs the map in view: where the panel covers it (anywhere
+     * it is not docked beside the map, so on a phone) it steps aside meanwhile.
+     * Hidden, not removed, so the editor that is waiting for the ring stays.
+     */
+    panelHiddenForDrawing() {
+      return !!this.drawingMaskFor && !this.settingsDocked;
+    },
     infoEntry() {
       return (this.infoKey && PARAM_INFO[this.infoKey]) || null;
     },
@@ -231,6 +245,13 @@ export default {
 
 
   methods: {
+    /** The drawing bar's buttons: the map keeps the session, this only asks it to end. */
+    finishPolygon() {
+      appState.finishPolygon();
+    },
+    cancelPolygon() {
+      appState.cancelPolygon();
+    },
     onMainActionClick() {
       this.shouldDraw = !this.shouldDraw;
     },
@@ -619,6 +640,24 @@ a {
     margin-left: 12px;
   }
 }
+/* Over the map while an area is drawn: what to do, and a way to end it without a keyboard. */
+.drawing-bar {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: calc(100% - 16px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid border-color;
+  border-radius: 4px;
+}
+
 .about-line {
   position: fixed
 

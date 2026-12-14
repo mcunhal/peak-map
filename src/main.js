@@ -19,6 +19,7 @@ import { getAlgorithm } from './core/algorithms/index';
 import { sheetFootprint, cameraForTarget, autoAltitude, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { writeSvg } from './core/svgWriter';
 import { styleOf, presentResult } from './restyle';
+import * as polygon from './mapPolygon';
 
 
 window.addEventListener('error', logError);
@@ -55,6 +56,11 @@ appState.mapCentre = () => (map ? map.getCenter() : null);
 appState.pickPoint = pickPoint;
 appState.pickSheetPoint = pickSheetPoint;
 appState.cancelPick = cancelPick;
+appState.drawPolygon = drawPolygon;
+appState.finishPolygon = finishPolygon;
+appState.cancelPolygon = cancelPolygon;
+appState.showMaskAreas = showMaskAreas;
+appState.hideMaskAreas = hideMaskAreas;
 appState.syncPitchToLookDown = syncPitchToLookDown;
 appState.cameraPreview = cameraPreview;
 appState.testSheetSvg = testSheetSvg;
@@ -84,6 +90,8 @@ function init() {
     ensureFootprintLayers();
     updateFootprint();
     updateMarkerDots();
+    ensureMaskAreaLayers();
+    updateMaskAreas();
   });
   // Follows the map live, so the view can be aimed before drawing it.
   map.on('move', updateFootprint);
@@ -611,6 +619,7 @@ let pickHandler = null;
  */
 function pickPoint(done) {
   cancelPick();
+  cancelPolygon();
   if (!map) return;
   const canvas = getPreviewCanvas();
   if (canvas) canvas.style.visibility = 'hidden';
@@ -649,6 +658,154 @@ function pickSheetPoint(done) {
   };
   window.addEventListener('keydown', pickKeyHandler);
   return true;
+}
+
+// --- mask areas ---------------------------------------------------------------
+
+const AREA_COLOR = '#1f78d1';
+// The layer whose areas are on show (its editor is open) and their rings.
+let shownAreas = { layerId: null, polygons: [] };
+// The polygon being drawn: a `mapPolygon` session, and what to do with its ring.
+let drawing = null;
+let drawDone = null;
+let drawRestore = null;
+
+/** Where the map shows a place, in screen pixels: what "near" is judged in. */
+const projectToScreen = (lngLat) => {
+  const p = map.project(lngLat);
+  return [p.x, p.y];
+};
+
+function ensureMaskAreaLayers() {
+  if (!map || map.getSource('mask-areas')) return;
+  map.addSource('mask-areas', { type: 'geojson', data: EMPTY_COLLECTION });
+  const kind = (value) => ['==', ['get', 'kind'], value];
+  map.addLayer({
+    id: 'mask-areas-fill', type: 'fill', source: 'mask-areas', filter: kind('area'),
+    paint: { 'fill-color': AREA_COLOR, 'fill-opacity': 0.18 },
+  });
+  map.addLayer({
+    id: 'mask-areas-outline', type: 'line', source: 'mask-areas', filter: kind('area'),
+    paint: { 'line-color': AREA_COLOR, 'line-width': 2 },
+  });
+  map.addLayer({
+    id: 'mask-areas-draft', type: 'line', source: 'mask-areas', filter: kind('draft'),
+    layout: { 'line-join': 'round' },
+    paint: { 'line-color': AREA_COLOR, 'line-width': 2, 'line-dasharray': [2, 2] },
+  });
+  map.addLayer({
+    id: 'mask-areas-vertices', type: 'circle', source: 'mask-areas', filter: kind('vertex'),
+    paint: {
+      // The first corner is bigger: clicking it closes the area.
+      'circle-radius': ['case', ['get', 'first'], 7, 4],
+      'circle-color': '#ffffff', 'circle-stroke-color': AREA_COLOR, 'circle-stroke-width': 2,
+    },
+  });
+}
+
+/** Repaint the areas on show and the one being drawn; empty when there are neither. */
+function updateMaskAreas() {
+  if (!map || !map.getSource('mask-areas')) return;
+  const draft = drawing && drawing.status === 'drawing' ? drawing : null;
+  map.getSource('mask-areas').setData(
+    shownAreas.polygons.length || draft ? polygon.polygonsGeoJSON(shownAreas.polygons, draft) : EMPTY_COLLECTION
+  );
+}
+
+/** Show a layer's mask areas on the map while its editor is open. */
+function showMaskAreas(layerId, polygons) {
+  shownAreas = { layerId, polygons: polygons || [] };
+  updateMaskAreas();
+}
+
+/** Stop showing `layerId`'s areas; a no-op if another layer's are on show by now. */
+function hideMaskAreas(layerId) {
+  if (shownAreas.layerId !== layerId) return;
+  shownAreas = { layerId: null, polygons: [] };
+  updateMaskAreas();
+}
+
+/**
+ * Draw a polygon on the map, one click per corner. Double-click, or a click on
+ * the first corner, closes it; Escape cancels. `done(ring)` gets the ring of
+ * `[lng, lat]` once closed. Like `pickPoint` the drawn sheet is lifted out of
+ * the way (a click lands on the map beneath it, which a tilted view does not
+ * draw at that spot) and the cursor is a crosshair. A double-click would zoom
+ * the map between corners, so that is off meanwhile.
+ */
+function drawPolygon(done) {
+  cancelPick();
+  cancelPolygon();
+  if (!map) return;
+  const canvas = getPreviewCanvas();
+  if (canvas) canvas.style.visibility = 'hidden';
+  map.getCanvas().style.cursor = 'crosshair';
+  const zoomsOnDoubleClick = map.doubleClickZoom.isEnabled();
+  map.doubleClickZoom.disable();
+  drawing = polygon.startPolygon();
+  drawDone = done;
+
+  const onClick = (event) => {
+    const at = [event.lngLat.lng, event.lngLat.lat];
+    if (polygon.nearFirst(drawing, at, projectToScreen)) {
+      // On the first corner the click closes the area, once there are enough
+      // corners; before that it is ignored rather than stacking a corner on it.
+      drawing = polygon.closeIfNearFirst(drawing, at, projectToScreen);
+    } else {
+      // A double-click's second click lands on the first's corner: dropped.
+      drawing = polygon.addVertex(drawing, at, projectToScreen, 3);
+    }
+    settlePolygon();
+  };
+  const onDoubleClick = (event) => {
+    event.preventDefault();
+    settlePolygon(polygon.finish(drawing));
+  };
+  const onKey = (event) => {
+    if (event.key === 'Escape') settlePolygon(polygon.cancel(drawing));
+  };
+  map.on('click', onClick);
+  map.on('dblclick', onDoubleClick);
+  window.addEventListener('keydown', onKey);
+  drawRestore = () => {
+    map.off('click', onClick);
+    map.off('dblclick', onDoubleClick);
+    window.removeEventListener('keydown', onKey);
+    if (zoomsOnDoubleClick) map.doubleClickZoom.enable();
+  };
+  updateMaskAreas();
+}
+
+/** After a step: carry on drawing, or end the session and hand the ring over. */
+function settlePolygon(next) {
+  if (next) drawing = next;
+  if (!drawing) return;
+  if (drawing.status === 'drawing') {
+    updateMaskAreas();
+    return;
+  }
+  const ring = polygon.ringOf(drawing);
+  const done = drawDone;
+  cancelPolygon();
+  if (ring && done) done(ring);
+}
+
+/** Close the polygon as drawn so far (the Done button): cancelled if it has fewer than three corners. */
+function finishPolygon() {
+  if (drawing) settlePolygon(polygon.finish(drawing));
+}
+
+/** Stop drawing and put everything back: the sheet, the cursor, double-click zoom. */
+function cancelPolygon() {
+  if (drawRestore) drawRestore();
+  drawRestore = null;
+  drawing = null;
+  drawDone = null;
+  if (map) map.getCanvas().style.cursor = '';
+  const canvas = getPreviewCanvas();
+  if (canvas) canvas.style.visibility = '';
+  appState.drawingMaskFor = null;
+  updateMaskAreas();
 }
 
 let pickKeyHandler = null;

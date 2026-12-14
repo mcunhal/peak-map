@@ -106,6 +106,13 @@ export const PARAM_INFO = {
       'The steepness the mask acts on, in degrees from level (0) to a cliff (90), measured on the smoothed ground in real units, so it does not change with the detail. Leave a limit empty to leave that end open: a minimum of 35 alone is everything steeper than 35 degrees. With both empty the mask does not look at steepness. Together with an elevation range, a place must meet both.',
     related: ['maskMode', 'maskElevation', 'terrainSmoothing'],
   },
+  maskAreas: {
+    label: 'Mask areas',
+    units: 'polygons drawn on the map',
+    what:
+      'Outlines drawn on the map that limit where this layer draws. Press Draw area, click the map for each corner, and finish by double-clicking or by clicking the first corner again (Escape cancels). While drawing, the drawn sheet is lifted away so the map underneath shows. With Include the layer draws only inside the areas; with Exclude it draws everywhere except inside them. Several areas add up, and they combine with the elevation and slope limits: a place must meet all of them. Areas can be added and deleted, not reshaped.',
+    related: ['maskMode', 'maskElevation', 'maskSlope'],
+  },
   demSource: {
     label: 'Elevation data',
     units: 'source',

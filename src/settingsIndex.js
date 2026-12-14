@@ -65,7 +65,7 @@ export const SETTING_STAGE = {
 };
 
 /** Every layer's mask settings; each is found at the mask section's heading. */
-export const MASK_KEYS = ['maskMode', 'maskElevation', 'maskSlope'];
+export const MASK_KEYS = ['maskMode', 'maskElevation', 'maskSlope', 'maskAreas'];
 
 /** At most this many results. */
 export const MAX_RESULTS = 12;

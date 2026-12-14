@@ -63,6 +63,20 @@
                    @input='setMaskBound("slope", 1, $event.target.value)'>
           </div>
         </div>
+        <div class='row' data-option='maskAreas'>
+          <div class='col'>Areas<param-info k='maskAreas'></param-info></div>
+          <div class='col c-2'>
+            <button type='button' class='draw-area' @click='toggleDrawArea'>{{drawing ? 'Cancel drawing' : 'Draw area'}}</button>
+            <span class='hint' v-if='drawing'>click the map; double-click to close</span>
+          </div>
+        </div>
+        <div class='row area-row' v-for='(ring, index) in areas' :key='index'>
+          <div class='col'>Area {{index + 1}} &middot; {{ring.length}} points</div>
+          <div class='col c-2'>
+            <a href='#' class='layer-action' title='Delete this area' :aria-label='"Delete area " + (index + 1)'
+               @click.prevent='deleteArea(index)'>&times;</a>
+          </div>
+        </div>
       </template>
     </template>
     <div class='row' v-for='pen in pens' :key='pen.slot'>
@@ -128,12 +142,59 @@ export default {
     maskMode() {
       return this.layer.mask ? this.layer.mask.mode : 'none';
     },
+    /** The mask's polygons, each a ring of [lng, lat]. */
+    areas() {
+      return (this.layer.mask && this.layer.mask.polygons) || [];
+    },
+    /** This layer's area is being drawn on the map. */
+    drawing() {
+      return this.state.drawingMaskFor === this.layer.id;
+    },
     pens() {
       return this.algorithm.pens.filter((p) => this.layer.pens[p.slot]);
     },
   },
 
+  watch: {
+    // The areas follow the mask, so an add, a delete or a mode change shows at once.
+    'layer.mask': { handler() { this.showAreas(); }, deep: true },
+  },
+
+  mounted() {
+    this.showAreas();
+  },
+
+  beforeDestroy() {
+    // Closing the editor stops a drawing for it and takes its areas off the map.
+    if (this.drawing) appState.cancelPolygon();
+    if (appState.hideMaskAreas) appState.hideMaskAreas(this.layer.id);
+  },
+
   methods: {
+    /** Put this layer's areas on the map, where its editor is open. */
+    showAreas() {
+      if (appState.showMaskAreas) appState.showMaskAreas(this.layer.id, this.areas);
+    },
+    /** Start drawing an area on the map, or stop if one is being drawn. */
+    toggleDrawArea() {
+      if (this.drawing) {
+        appState.cancelPolygon();
+        return;
+      }
+      if (!appState.drawPolygon) return;
+      const layer = this.layer;
+      appState.drawPolygon((ring) => {
+        // A new mask object, so the layers watcher sees the geometry change. A
+        // layer with no mask gets an include mask, which the area then limits.
+        const own = layer.mask || { mode: 'include', elevation: null, slope: null, polygons: [] };
+        this.$set(layer, 'mask', { ...own, polygons: [...(own.polygons || []), ring] });
+      });
+      // drawPolygon starts by cancelling any drawing before it, which clears this.
+      appState.drawingMaskFor = layer.id;
+    },
+    deleteArea(index) {
+      this.updateMask({ polygons: this.areas.filter((_, i) => i !== index) });
+    },
     labelOf(option) {
       const entry = PARAM_INFO[option.stateKey];
       return entry ? entry.label : option.key;
@@ -210,6 +271,9 @@ export default {
   color inherit
 .layer-editor .mask-head
   margin-top 6px
+.layer-editor .area-row .layer-action
+  text-decoration none
+  color inherit
 .layer-editor [data-option^=mask] input[type=number]
   width 5em
 </style>

@@ -101,6 +101,9 @@ const appState = {
   markerReport: {},
   // Waiting for a click on the map: a marker's id, 'new', or null.
   picking: null,
+  // Drawing a mask area on the map: the id of the layer it is for, or null.
+  // Panel state, not a render input: only the finished ring changes the layer.
+  drawingMaskFor: null,
 
   // --- compass -----------------------------------------------------------
   showCompass: true,
