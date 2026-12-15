@@ -55,7 +55,7 @@ export const EARTH_RADIUS = 6371000;
 // close up to. Twice that at 0, none at 1.
 const RELAXED_SPACING_MM = 1.5;
 // Algorithms placed on the ground whose lines thin out where they crowd.
-const CROWDING = new Set(['streamlines', 'streamlines-contour', 'hachures', 'hachures-lehmann', 'curvature']);
+const CROWDING = new Set(['streamlines', 'streamlines-contour', 'hachures', 'hachures-lehmann', 'curvature', 'cast-shadow']);
 // The sizes the ground-computed path always converts, with the millimetres each
 // falls back to when the layer does not carry it. Any other key of the map
 // view's MILLIMETRE_OPTIONS is converted only when the layer carries it.
@@ -1142,8 +1142,9 @@ export function buildHorizonLayers({
       let visible = [];
       for (const line of group.polylines) visible.push(...seenRuns(line, field, buffers, region));
       // Streamlines and hatching are placed on the ground, so they crowd on the
-      // paper as the ground recedes; thin them to what the gap allows. Never dots.
-      if (CROWDING.has(id) && !group.dots) visible = thinCrowded(visible, relaxedGap);
+      // paper as the ground recedes; thin them to what the gap allows. Never
+      // dots, and never a group that outlines something (`thin: false`).
+      if (CROWDING.has(id) && !group.dots && group.thin !== false) visible = thinCrowded(visible, relaxedGap);
       if (group.slot) {
         // A technique with several pens: each group is its own pen, unweighted.
         pushBanded(layer, group.name, visible, { dots: group.dots, slot: group.slot });

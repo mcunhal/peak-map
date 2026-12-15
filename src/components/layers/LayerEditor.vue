@@ -107,6 +107,7 @@ const CHOICE_LABELS = {
   angle: 'Fixed angle',
   across: 'Across the form',
   along: 'Along the form',
+  none: 'None',
 };
 
 /**

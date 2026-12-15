@@ -54,6 +54,8 @@ export const MILLIMETRE_OPTIONS = {
   hachureSpacing: 1.1,
   // Curvature streamlines: how far the ground is blurred before its bending is measured.
   curvatureScale: 1.5,
+  // Cast shadow: the gap between hatch lines in the shadow.
+  shadowSpacing: 0.8,
   // Tanaka: how much arc the shade is averaged over, and the shortest stretch
   // allowed to change weight.
   tanakaWindow: 1.5,
@@ -99,6 +101,7 @@ export const ALGORITHM_OPTION_KEYS = {
   curvature: [...STREAMLINE_KEYS, 'curvatureScale', 'curvatureThreshold', 'curvatureDirection'],
   hachures: [...STREAMLINE_KEYS, 'minStroke', 'maxStroke', 'gap', 'minSlope', 'maxSlope'],
   'hachures-lehmann': [...LIGHT_KEYS, 'hachureSpacing', 'bandInterval', 'minSlopeDeg', 'minRing', 'maxLength', 'gapFraction', 'shadowAt'],
+  'cast-shadow': ['azimuth', 'zFactor', 'shadowAltitude', 'shadowFill', 'shadowSpacing', 'shadowAngle', 'shadowLine'],
   drainage: ['riverCatchment', 'majorFactor', 'lakes', 'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing'],
   'hillshade-hatching': [
     ...LIGHT_KEYS, 'stepSize', 'toneStyle', 'hatchDirection', 'angle', 'spacing', 'maxSpacing',

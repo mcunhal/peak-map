@@ -24,6 +24,7 @@ import { chaikin } from '../smooth';
 import { drainage } from './drainage';
 import { lehmannHachures, lehmannInterval } from './lehmann';
 import { curvatureStreamlines } from './curvature';
+import { castShadow } from './shadow';
 
 /** A typical ground size of one sample, metres, from the per-row table or a number. */
 function metresPerSample(cellSize) {
@@ -396,6 +397,46 @@ export const ALGORITHMS = {
         { name: 'rivers', weight: 1 / 3, polylines: minor },
         { name: 'rivers-major', weight: 2 / 3, polylines: major },
         { name: 'lakes', weight: 1 / 3, polylines: lakes },
+      ];
+    },
+  },
+
+  'cast-shadow': {
+    id: 'cast-shadow',
+    name: 'Cast shadow',
+    description:
+      'Where the sun does not reach: hatching inside the shadow and a line along its edge. Unlike the shading, a ridge throws its shadow across the valley beside it.',
+    planar: true,
+    family: 'shading',
+    pens: [
+      { slot: 'cast-shadow', label: 'Shadow hatching' },
+      { slot: 'cast-shadow-line', label: 'Shadow line' },
+    ],
+    options: [
+      { key: 'shadowAltitude', stateKey: 'shadowAltitude', default: 30, units: '°', kind: 'number' },
+      { key: 'shadowFill', stateKey: 'shadowFill', default: 'contour', units: null, kind: 'choice', choices: ['contour', 'angle', 'none'] },
+      { key: 'shadowSpacing', stateKey: 'shadowSpacing', default: 0.8, units: 'mm', kind: 'number', showIf: (o) => (o.shadowFill ?? 'contour') !== 'none' },
+      { key: 'shadowAngle', stateKey: 'shadowAngle', default: 45, units: '°', kind: 'number', showIf: (o, c) => o.shadowFill === 'angle' && !c.horizon },
+      { key: 'shadowLine', stateKey: 'shadowLine', default: true, units: null, kind: 'bool' },
+    ],
+    defaults: {
+      shadowAltitude: 30,
+      shadowFill: 'contour',
+      // Samples; composite.js converts it from millimetres.
+      shadowSpacing: 3,
+      shadowAngle: 45,
+      shadowLine: true,
+      azimuth: 315,
+      zFactor: HILLSHADE_Z_FACTOR,
+      // Ground metres per sample; null means the run is one field unit.
+      groundCellSize: null,
+    },
+    run(field, options) {
+      const { hatch, line } = castShadow(field, options);
+      return [
+        { name: 'shadow-hatch', slot: 'cast-shadow', polylines: hatch },
+        // An outline: the camera view must not thin it where it crowds.
+        { name: 'shadow-line', slot: 'cast-shadow-line', polylines: line, thin: false },
       ];
     },
   },

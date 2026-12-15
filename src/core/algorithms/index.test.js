@@ -43,6 +43,12 @@ describe('every algorithm', () => {
         for (const group of groups) {
           expect(typeof group.name).toBe('string');
           expect(Array.isArray(group.polylines)).toBe(true);
+          if (group.slot) {
+            // A group with a pen of its own is unweighted, and names a real slot.
+            expect(group.weight).toBeUndefined();
+            expect(ALGORITHMS[id].pens.map((p) => p.slot)).toContain(group.slot);
+            continue;
+          }
           expect(group.weight).toBeGreaterThan(0);
           expect(group.weight).toBeLessThanOrEqual(1);
         }

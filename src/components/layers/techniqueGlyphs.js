@@ -81,6 +81,12 @@ export const TECHNIQUE_GLYPHS = {
     '<path d="M13 21C12 18 8 17 3 17"/>' +
     '<ellipse cx="10" cy="5.5" rx="5" ry="2.7"/>',
 
+  // A peak, the shadow it throws outlined to its right, hatched inside.
+  'cast-shadow':
+    '<path d="M2 26L14 4L22 18"/>' +
+    '<path d="M14 4L38 22L22 18"/>' +
+    '<path stroke-width="0.8" d="M18 10L20 13M21 9L25 15M24 11L29 17M27 13L33 19M30 15L35 20"/>',
+
   // Diagonal hatching, thinning to the left where the ground is lighter.
   'hillshade-hatching':
     '<path d="M3 19L19 3M3 25L25 3M9 25L31 3M15 25L37 3M21 25L37 9M27 25L37 15M33 25L37 21"/>',

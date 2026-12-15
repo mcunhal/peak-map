@@ -12,7 +12,7 @@ function shown(technique, overrides, context) {
 describe('showIf: options that do not apply are hidden', () => {
   it('shows every option of a technique without conditions', () => {
     for (const id of Object.keys(ALGORITHMS)) {
-      if (id === 'hillshade-hatching') continue;
+      if (ALGORITHMS[id].options.some((o) => o.showIf)) continue;
       expect(shown(id, {}, { horizon: false })).toEqual(ALGORITHMS[id].options.map((o) => o.key));
     }
   });
@@ -37,6 +37,17 @@ describe('showIf: options that do not apply are hidden', () => {
       expect(shown('hillshade-hatching', { toneStyle: 'dots' }, { horizon })).toEqual(
         ['toneStyle', 'dotSpacing', 'dotLength', 'toneThreshold']);
     }
+  });
+
+  it('cast shadow: the angle only for a fixed-angle fill from above, the spacing only with a fill', () => {
+    expect(shown('cast-shadow', {}, { horizon: false })).toEqual(
+      ['shadowAltitude', 'shadowFill', 'shadowSpacing', 'shadowLine']);
+    expect(shown('cast-shadow', { shadowFill: 'angle' }, { horizon: false })).toEqual(
+      ['shadowAltitude', 'shadowFill', 'shadowSpacing', 'shadowAngle', 'shadowLine']);
+    expect(shown('cast-shadow', { shadowFill: 'angle' }, { horizon: true })).toEqual(
+      ['shadowAltitude', 'shadowFill', 'shadowSpacing', 'shadowLine']);
+    expect(shown('cast-shadow', { shadowFill: 'none' }, { horizon: false })).toEqual(
+      ['shadowAltitude', 'shadowFill', 'shadowLine']);
   });
 
   it('treats a missing context or option bag as the defaults', () => {

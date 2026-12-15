@@ -285,6 +285,41 @@ export const PARAM_INFO = {
       'For curvature streamlines: ground that bends less than this share of the sheet\'s strongest bending is left white, so even slopes and flat floors stay as paper. The strongest is measured on the sheet itself (the 98th percentile), so the same value suits any area and any zoom. 0 draws everywhere the ground bends at all.',
     related: ['curvatureDirection', 'curvatureScale'],
   },
+  shadowAltitude: {
+    label: 'Sun height',
+    units: 'degrees above the horizon',
+    what:
+      'For cast shadow: how high the sun stands. The direction is the sheet\'s light; this is only for the shadows, because a shadow thrown across a valley needs a low sun, and the shading\'s 45° throws almost none. Lower gives longer shadows that reach across valleys; higher keeps only the faces turned away from the sun. Heights are exaggerated as the shading\'s are, so the shadows agree with it. At 0 or below nothing is lit and nothing is drawn.',
+    related: ['shadowFill', 'shadowLine', 'sunAzimuth'],
+  },
+  shadowFill: {
+    label: 'Fill',
+    units: 'along contours, fixed angle or none',
+    what:
+      'For cast shadow: how the shadow is hatched. Along the contours follows the ground, as engraved shading does; a fixed angle draws straight rules, the plainer look of a shadow on a technical drawing (only in the map view: the camera view always follows the contours); none leaves only the line along the edge of the shadow.',
+    related: ['shadowSpacing', 'shadowAngle', 'shadowLine'],
+  },
+  shadowSpacing: {
+    label: 'Hatch spacing',
+    units: 'mm between lines',
+    what:
+      'For cast shadow: the distance between the hatch lines inside a shadow. The spacing is the same everywhere in the shadow: a shadow is either there or not, so it has no tone to follow.',
+    related: ['shadowFill', 'separation'],
+  },
+  shadowAngle: {
+    label: 'Hatch angle',
+    units: 'degrees',
+    what:
+      'For cast shadow with a fixed-angle fill: the angle of the rules, measured on the sheet. Only in the map view.',
+    related: ['shadowFill', 'shadowSpacing'],
+  },
+  shadowLine: {
+    label: 'Shadow line',
+    units: 'on or off',
+    what:
+      'For cast shadow: draws the edge of the shadow, where the sunlight stops, with the layer\'s second pen. With no fill it is the whole drawing: a line that wraps the ground where light turns to dark, whether the dark is a shadow thrown by a ridge or a slope turned from the sun.',
+    related: ['shadowFill', 'shadowAltitude'],
+  },
   hachureMinStroke: {
     label: 'Shortest stroke',
     units: 'mm',
