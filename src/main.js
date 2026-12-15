@@ -27,9 +27,13 @@ import { applyFlyGesture } from './frame/flyGestures';
 import { placeTarget } from './lib/placeTarget';
 import { shouldTrueRender, needsFullRenderBeforeExport } from './renderPolicy';
 import { mapFromFrame, frameFromMap, fitZoom, trueRenderKey, exportReady, exportAction } from './frame/frameSync';
-
+import { restoreSettings, loadSaved, loadView, storeView } from './persist';
 
 window.addEventListener('error', logError);
+
+// The last session's settings go in before the first render. Only here, in the
+// browser: tests import appState alone and keep its defaults.
+restoreSettings(appState, loadSaved());
 
 // Dev-only handle so the app state can be driven from the console (and from
 // automated checks, where the tab is hidden and the rAF render loop is throttled).
@@ -101,13 +105,17 @@ appState.flyGround = () => (flyGround ? flyGround.value : null);
 function init() {
   updateSizes();
 
+  // A link's hash says where; without one, the place the map was left at.
+  const saved = location.hash.length > 1 ? null : loadView();
   window.map = map = new maplibregl.Map({
     trackResize: false,
     container: 'map',
     minZoom: 0,
     style: buildRasterStyle(),
-    center: [-7.6, 40.33], // Serra da Estrela
-    zoom: 10.2,
+    center: saved ? saved.center : [-7.6, 40.33], // Serra da Estrela
+    zoom: saved ? saved.zoom : 10.2,
+    bearing: saved ? saved.bearing : 0,
+    pitch: saved ? saved.pitch : 0,
     hash: true,
     // The map's tilt previews the camera's look-down angle, 90 - pitch, and a
     // steep look down is a shallow pitch; 85 is as far as the map will lean.
@@ -119,6 +127,7 @@ function init() {
   map.getContainer().addEventListener('wheel', climbFlyCameraOnWheel, { capture: true, passive: false });
   listenToEvents(true);
 
+  map.on('moveend', saveView);
   map.on('load', () => {
     appState.angle = map.getBearing();
     ensureFootprintLayers();
@@ -150,6 +159,8 @@ function init() {
     } else {
       syncPitchToLookDown();
     }
+    // Restored with the sheet drawn: draw it again, once the map has settled.
+    if (appState.shouldDraw) map.once('idle', updateMap);
   });
 
   // Upstream disabled this. Rotation now changes what is drawn, so a phone needs
@@ -157,6 +168,11 @@ function init() {
   // tilt.
   map.touchZoomRotate.enableRotation();
   if (map.touchPitch && map.touchPitch.enable) map.touchPitch.enable();
+}
+
+function saveView() {
+  const c = map.getCenter();
+  storeView({ center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
 }
 
 function listenToEvents(newIsListening) {

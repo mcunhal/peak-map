@@ -154,6 +154,7 @@ import { SYMBOLS } from '../../core/symbols';
 import { VARIABLES } from '../../core/variables';
 import { parseCoordinates } from '../../core/coordinates';
 import { currentPenWidth } from '../../penProfiles';
+import { nextIdAfter } from '../../persist';
 
 // Not imported from core/text: that pulls in the glyphs, which only the worker needs.
 const TEXT_FONTS = [{ id: 'sans', name: 'Sans' }, { id: 'serif', name: 'Serif' }, { id: 'script', name: 'Script' }];
@@ -161,8 +162,9 @@ const TEXT_ANCHORS = [
   'top-left', 'top', 'top-right', 'left', 'centre', 'right', 'bottom-left', 'bottom', 'bottom-right',
 ];
 
-let nextTextId = 1;
-let nextMarkerId = 1;
+// Restored items keep their ids (persist.js); new ones carry on above them.
+let nextTextId = nextIdAfter(appState.textItems);
+let nextMarkerId = nextIdAfter(appState.markers);
 
 /** What is drawn on top of the terrain: the compass, GPX routes, lettering and symbols. */
 export default {
