@@ -326,6 +326,18 @@ Spec "Phase 4b"; plan `docs/superpowers/plans/2026-12-15-fly-camera.md`.
     unchanged.
   - The map's pitch stays 0.
   - Leaving Frame centres the map on the aim point.
+  - Shift-scroll climbs the camera (`climbFlyCameraOnWheel`, a capture
+    listener on the map's container, so MapLibre never sees the wheel).
+- **`MAX_ALTITUDE`** (`frame/flyCamera.js`, 36,000 km) caps climbing and every
+  altitude slider. The curvature is still the parabola every view uses, so very
+  high up the true drawing is a flat world map, not a ball, and Frame's mesh
+  stops matching it above a few hundred km (it also draws the sea).
+- **The place search** (`MapSearch.vue`, `lib/placeTarget.js`,
+  `appState.goToPlace`) queries Nominatim on submit only, at most once a second,
+  per its usage policy. A fly camera keeps its offset from the map centre in
+  metres; `panCamera` is wrong for this, because over a jump of a continent one
+  latitude's metres per degree puts it tens of km off. `fitBounds` gets the
+  map's bearing, or it turns the map north up under a camera that did not turn.
 
 ## Layout
 

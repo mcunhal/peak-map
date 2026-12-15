@@ -346,8 +346,16 @@ heading and look-down, and its lens in millimetres (24 is wide, 200 is a long
 lens). Switching places it from the current map view, so the picture does not
 move. In Frame, drag to look around, right-drag (two fingers on a phone) to move
 over the ground, scroll (or pinch) to fly forward, and shift-scroll to climb;
-the lens buttons and sliders are at the bottom left. The camera never goes
-below 10 m above the ground under it: fly into a hill and it rises over it.
+the lens buttons and sliders are at the bottom left. Shift-scroll over the map
+climbs too, and the altitude slider in the panel runs from sea level to
+36,000 km, high enough to see the whole Earth (up there the drawing is a flat
+world map, not a globe, and Frame's draft is only rough above a few hundred km).
+The camera never goes below 10 m above the ground under it: fly into a hill and
+it rises over it.
+
+**Finding a place.** The search box at the top left of the map looks a place up
+on OpenStreetMap (Nominatim) and moves the map there. A fly camera comes along,
+standing where it stood from the map centre.
 
 "Draft" means the Frame picture is an approximation. Contours, hachures and the
 other plan techniques are drawn on the ground; ridge lines show as evenly spaced
