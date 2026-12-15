@@ -101,7 +101,7 @@ export const ALGORITHMS = {
     options: [
       // Derived: the request builder computes rowCount from lineDensity and ridgeSpacing (ridgeRowCount),
       // so lineDensity is the state value and the algorithm never reads it directly.
-      { key: 'rowCount', stateKey: 'lineDensity', default: 60, units: null, kind: 'number', derived: true },
+      { key: 'rowCount', stateKey: 'lineDensity', default: 120, units: null, kind: 'number', derived: true },
       { key: 'ridgeSpacing', stateKey: 'ridgeSpacing', default: '', units: 'mm', kind: 'blankable' },
     ],
     // Ridge lines read the same smoothed surface as every other algorithm (see

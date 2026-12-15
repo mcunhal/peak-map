@@ -96,7 +96,7 @@ describe('defaultLayerOptions', () => {
     expect(shading).toEqual({
       angle: 45, toneLevels: 4, toneStyle: 'hatch', hatchDirection: 'contour', toneThreshold: 0.06,
     });
-    expect(defaultLayerOptions('ridgeline')).toEqual({ rowCount: 60, ridgeSpacing: '' });
+    expect(defaultLayerOptions('ridgeline')).toEqual({ rowCount: 120, ridgeSpacing: '' });
   });
 
   it('carries the technique settings that leave the sheet', () => {

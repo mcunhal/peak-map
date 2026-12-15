@@ -47,7 +47,7 @@
   ],
   "drape": false,
   "algorithmOptions": {
-    "rowCount": 60,
+    "rowCount": 120,
     "ridgeSpacing": null,
     "heightScale": 26,
     "oceanLevel": 0,

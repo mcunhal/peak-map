@@ -36,7 +36,7 @@ describe('layerSummary', () => {
   });
 
   it('ridge lines: count, or the distance when one is set', () => {
-    expect(layerSummary(make('ridgeline'), sheet())).toBe('60 lines · 0.25 black');
+    expect(layerSummary(make('ridgeline'), sheet())).toBe('120 lines · 0.25 black');
     expect(layerSummary(make('ridgeline', { options: { ridgeSpacing: 1.5 } }), sheet())).toBe('1.5 mm · 0.25 black');
   });
 
