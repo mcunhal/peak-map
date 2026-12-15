@@ -10,7 +10,7 @@ import appState from './appState';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { buildRasterStyle } from './config';
-import { requestRender, requestExport, isCancellation, cancelPending } from './renderService';
+import { requestRender, requestExport, requestGround, isCancellation, cancelPending } from './renderService';
 import { drawPreview, formatMetrics } from './preview';
 import { parseGpx } from './gpx/parse';
 import { makeTrackFile } from './gpx/trackFiles';
@@ -21,6 +21,7 @@ import { writeSvg } from './core/svgWriter';
 import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
 import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
+import { completeFlyCamera, placeFromMap } from './frame/flyCamera';
 import { shouldTrueRender, needsFullRenderBeforeExport } from './renderPolicy';
 import { mapFromFrame, frameFromMap, fitZoom, trueRenderKey, exportReady, exportAction } from './frame/frameSync';
 
@@ -88,6 +89,7 @@ appState.openFrame = openFrame;
 appState.leaveFrame = leaveFrame;
 appState.showTruePreview = showTruePreview;
 appState.prepareExport = prepareExport;
+appState.placeCameraFromMap = placeCameraFromMap;
 
 function init() {
   updateSizes();
@@ -199,7 +201,19 @@ function redraw() {
  * is the map's too.
  */
 function isHorizon() {
+  // A fly camera is always the camera's: it has no map view to be the plan of.
+  if (flying()) return true;
   return Number(appState.lookDown) < MAX_PITCH + 0.25;
+}
+
+/** Whether the camera is the fly camera: placed in the world, not aimed at the map centre. */
+function flying() {
+  return appState.cameraMode === 'fly' && !!appState.flyCamera;
+}
+
+/** The look-down the sheet is drawn at: the fly camera's, or the map's. */
+function currentLookDown() {
+  return flying() ? Number(appState.flyCamera.lookDown) : Number(appState.lookDown);
 }
 
 /** Ground metres across the sheet at the map centre: what the zoom frames. */
@@ -222,10 +236,48 @@ function frameWidthMetres() {
  * The worker gets it in its own terms, the point under the camera and a lens.
  */
 function cameraSettings() {
+  // A fly camera does not read the map: no centre, no zoom.
+  if (flying()) return cameraSettingsFor({}, appState);
   return cameraSettingsFor(
     { center: map.getCenter(), bearing: map.getBearing(), frameWidth: frameWidthMetres() },
     appState
   );
+}
+
+// The ground under the fly camera's foot, as the worker will read it, for what
+// the main thread draws before a render lands (the footprint, the panel's
+// readout). `{lng, lat, value}`; null until the first answer.
+let flyGround = null;
+let flyGroundAsked = null;
+
+/** The ground at a fly camera's foot if it is known, else null, and asks for it. */
+function flyGroundAt(cam) {
+  if (flyGround && flyGround.lng === cam.lng && flyGround.lat === cam.lat) return flyGround.value;
+  const key = `${cam.lng},${cam.lat}`;
+  if (flyGroundAsked !== key) {
+    flyGroundAsked = key;
+    requestGround([{ lng: cam.lng, lat: cam.lat }], appState.demSource)
+      .then(([value]) => {
+        flyGround = { lng: cam.lng, lat: cam.lat, value: Number.isFinite(value) ? value : null };
+        updateFootprint();
+      })
+      .catch((error) => {
+        if (!isCancellation(error)) flyGroundAsked = null;
+      });
+  }
+  return null;
+}
+
+/**
+ * `cameraSettings()` as the main thread draws it: a fly camera completed the
+ * way the worker completes it (`completeFlyCamera`), from the ground at its
+ * foot once that is known. Until then the ground is taken as sea level, and
+ * there is no aim point. The request itself never carries these.
+ */
+function displayCamera() {
+  const cam = cameraSettings();
+  if (cam.altitudeReference !== 'sea') return cam;
+  return completeFlyCamera(cam, flyGroundAt(cam)).camera;
 }
 
 /** What the panel says about the camera it would draw with, live. */
@@ -236,14 +288,19 @@ function cameraPreview() {
     const f = appState.viewMode === 'frame' ? appState.frame : null;
     const cam = f
       ? cameraSettingsFor({ center: f.target, bearing: f.heading, frameWidth: f.frameWidth }, appState)
-      : cameraSettings();
+      : displayCamera();
+    const fly = cam.altitudeReference === 'sea';
     return {
+      fly,
       fov: cam.fov,
-      fovClamped: cam.fovClamped,
+      fovClamped: !!cam.fovClamped,
       altitude: cam.altitude,
-      distanceKm: cam.distance / 1000,
-      frameKm: cam.frameWidth / 1000,
-      lift: liftWeight(Number(appState.lookDown)),
+      // A fly camera aims at no point, and has no frame width, until the
+      // worker has the ground (or ever, looking level).
+      distanceKm: Number.isFinite(cam.distance) ? cam.distance / 1000
+        : Number.isFinite(cam.targetAhead) ? Math.hypot(cam.targetAhead, cam.altitude) / 1000 : 0,
+      frameKm: Number.isFinite(cam.frameWidth) ? cam.frameWidth / 1000 : 0,
+      lift: liftWeight(fly ? Number(appState.flyCamera.lookDown) : Number(appState.lookDown)),
     };
   } catch {
     return null;
@@ -313,7 +370,7 @@ function footprintGeometry() {
   let farClipped = false;
   let aim = map.getCenter();
   if (isHorizon()) {
-    const cam = cameraSettings();
+    const cam = displayCamera();
     const { drawable } = createPage(pageSettings(appState));
     ({ ring, farClipped, aim } = sheetFootprint({ ...cam, aspect: drawable.width / drawable.height }));
   } else {
@@ -822,11 +879,14 @@ let lastTarget = null;
 
 /** The render request for the map as it is now. `sheet` is `horizonSheet()` or `currentSheet()`. */
 function buildCurrentRequest(sheet, { draft = false } = {}) {
+  // A fly camera's heading and look-down, not the map's, orient the light and
+  // the compass.
+  const fly = flying();
   return buildRenderRequest(
-    appState,
+    fly ? { ...appState, lookDown: currentLookDown() } : appState,
     {
       camera: cameraSettings(),
-      bearing: map.getBearing(),
+      bearing: fly ? Number(appState.flyCamera.heading) : map.getBearing(),
       horizon: isHorizon(),
       corners: sheet.corners,
       overplot: sheet.overplot,
@@ -849,6 +909,59 @@ function currentTrueKey() {
 let lastTrueKey = null;
 appState.lastTrueKey = () => lastTrueKey;
 appState.currentTrueKey = currentTrueKey;
+
+/**
+ * Turn the map's framing into a fly camera, leaving the picture as it is.
+ *
+ * The fly camera stands where the map camera stood, at the eye height the
+ * worker used for it (`result.camera.eye`), so the first needs a TRUE render of
+ * the current framing: the last one if it is that, else one is made first
+ * (`prepareExport`'s logic). Straight down the map pipeline draws the sheet and
+ * reports no eye, so a horizon render of the framing is asked for outright; it
+ * is not kept as the last render, and the fly camera's own render follows.
+ *
+ * @returns {Promise<object|null>} the fly camera, or null if it could not be placed
+ */
+async function placeCameraFromMap() {
+  if (!map || !appState.shouldDraw || flying()) return null;
+  let result = null;
+  if (isHorizon()) {
+    const action = exportAction({ viewMode: appState.viewMode, lastTrueKey, currentKey: currentTrueKey() });
+    if (action === 'leave-frame') {
+      await leaveFrame();
+    } else if (action === 'render' || appState.previewDraft || (appState.renderPending && appState.renderPending())) {
+      if (appState.cancelPendingRender) appState.cancelPendingRender();
+      await updateMap();
+    }
+    if (exportReady(lastTrueKey, currentTrueKey()) && !appState.previewDraft && lastResult && lastResult.camera) {
+      result = lastResult;
+    }
+  } else if (appState.viewMode === 'frame') {
+    await leaveFrame();
+  }
+  if (!result) {
+    const sheet = horizonSheet();
+    const request = buildRenderRequest(appState, {
+      camera: cameraSettings(),
+      bearing: map.getBearing(),
+      horizon: true,
+      corners: sheet.corners,
+      overplot: sheet.overplot,
+    });
+    try {
+      result = await requestRender(request, () => {});
+    } catch (error) {
+      if (isCancellation(error)) return null;
+      throw error;
+    }
+  }
+  if (!result || !result.camera) return null;
+  // The map camera, now that the render is done: what it drew with.
+  const fly = placeFromMap(result, cameraSettings());
+  appState.flyCamera = fly;
+  appState.cameraMode = 'fly';
+  return fly;
+}
 
 /** Open Frame mode: it takes its framing from the map and runs the frame job only. */
 function openFrame() {

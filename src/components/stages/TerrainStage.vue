@@ -26,7 +26,7 @@
           <input type='number' class='wide-number' step='100' v-model.number='cameraAltitude' min='50' max='200000'>
         </div>
       </div>
-      <div class='row' v-if='cameraInfo'>
+      <div class='row' v-if='cameraInfo && !cameraInfo.fly'>
         <div class='col'></div>
         <div class='col c-2 hint'>
           {{Math.round(cameraInfo.altitude)}} m up, aimed at the map centre, {{cameraInfo.distanceKm.toFixed(1)}} km away, through a {{cameraInfo.fov.toFixed(1)}}&deg; lens, framing {{cameraInfo.frameKm.toFixed(1)}} km there.

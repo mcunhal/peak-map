@@ -128,3 +128,14 @@ describe('frameArea', () => {
     expect(count(a.near)).toBeLessThanOrEqual(64);
   });
 });
+
+describe('frameArea for a fly camera, which has no frameWidth', () => {
+  it('takes the width from the footprint and picks a finite zoom', () => {
+    const f = fixture({ lookDown: 45 });
+    const { frameWidth: _w, targetAhead: _a, targetLat: _t, targetLng: _g, ...fly } = f.camera;
+    const a = frameArea({ camera: fly, footprint: f.footprint, maxDistance: MAX_DISTANCE, sourceMaxZoom: 15 });
+    expect(Number.isFinite(a.near.zoom)).toBe(true);
+    expect(a.near.zoom).toBeGreaterThan(5);
+    expect(Math.abs(a.near.zoom - area(f).near.zoom)).toBeLessThanOrEqual(2);
+  });
+});

@@ -60,6 +60,13 @@ const appState = {
   // Degrees below level. 90 is straight down, the classic map; anything less
   // is drawn by the camera. The map's tilt follows it, and the other way round.
   lookDown: 90,
+  // 'map': the camera is aimed at the map centre (lookDown, cameraAltitude and
+  // the zoom set it). 'fly': it is placed in the world by `flyCamera`.
+  cameraMode: 'map',
+  // The fly camera: `{ lng, lat, altitude, heading, lookDown, focalMm }`, or
+  // null. (lng, lat) is the point under it; altitude is the eye in metres above
+  // SEA LEVEL; the lens is a focal length in mm across a 36 mm sheet.
+  flyCamera: null,
   // 'map' (the MapLibre map and the true preview) or 'frame' (the 3D draft that
   // frames the sheet). Panel state, not a render input. The Frame / True preview switch is in App.vue.
   viewMode: 'map',

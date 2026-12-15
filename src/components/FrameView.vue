@@ -13,7 +13,7 @@
 <script>
 import appState from '../appState';
 import { requestFrame, isCancellation } from '../renderService';
-import { frameArea } from '../frame/frameArea';
+import { frameArea, frameWidthOf } from '../frame/frameArea';
 import { needsFrameJob } from '../frame/frameKey';
 import { applyGesture } from '../frame/frameGestures';
 import { frameCamera } from '../frame/frameCamera';
@@ -191,7 +191,7 @@ export default {
           area,
           layers: parts.layers,
           sheetOptions: parts.sheetOptions,
-          mmPerSample: (nearMetresPerSample(area, parts.camera.targetLat) * drawable.width) / parts.camera.frameWidth,
+          mmPerSample: (nearMetresPerSample(area, parts.camera.targetLat ?? parts.camera.lat) * drawable.width) / frameWidthOf(parts.camera, footprint),
           drawableHeightMm: drawable.height,
         },
         (progress) => {

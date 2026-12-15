@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { flyGeometry, completeFlyCamera, CLEARANCE } from './flyCamera';
-import { MAX_PITCH } from '../dem/horizonRegion';
+import { flyGeometry, completeFlyCamera, CLEARANCE, focalToFov, fovToFocal, placeFromMap } from './flyCamera';
+import { MAX_PITCH, MAX_FOV, MIN_FOV } from '../dem/horizonRegion';
 
 const base = { lng: -7.6, lat: 40.3, heading: 0, pitch: 30, fov: 60, altitude: 2000, maxDistance: 40000 };
 const DEG = Math.PI / 180;
@@ -97,5 +97,35 @@ describe('completeFlyCamera', () => {
     expect(camera.frameWidth).toBeUndefined();
     expect(camera.eye).toBe(2000);
     expect(camera.altitude).toBe(500);
+  });
+});
+
+describe('the lens', () => {
+  it('a 50 mm lens is about 39.6 degrees across the sheet', () => {
+    expect(focalToFov(50)).toBeCloseTo(39.6, 1);
+  });
+  it('round-trips within the offered range', () => {
+    for (const f of [24, 35, 50, 85, 135, 200]) expect(fovToFocal(focalToFov(f))).toBeCloseTo(f, 9);
+  });
+  it('clamps to the fov limits', () => {
+    expect(focalToFov(1)).toBe(MAX_FOV);
+    expect(focalToFov(100000)).toBe(MIN_FOV);
+    expect(fovToFocal(500)).toBeCloseTo(36 / (2 * Math.tan((MAX_FOV * DEG) / 2)), 9);
+    expect(Number.isFinite(fovToFocal(0))).toBe(true);
+  });
+});
+
+describe('placeFromMap', () => {
+  it('takes the foot, the reported eye, heading, look-down and lens', () => {
+    const fly = placeFromMap(
+      { camera: { eye: 2345, ground: 1200, lifted: false } },
+      { lng: -7.7, lat: 40.2, heading: 30, pitch: 45, fov: focalToFov(35), altitude: 999 }
+    );
+    expect(fly.lng).toBe(-7.7);
+    expect(fly.lat).toBe(40.2);
+    expect(fly.altitude).toBe(2345);
+    expect(fly.heading).toBe(30);
+    expect(fly.lookDown).toBe(45);
+    expect(fly.focalMm).toBeCloseTo(35, 9);
   });
 });

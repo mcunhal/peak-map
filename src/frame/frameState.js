@@ -8,7 +8,8 @@
  * with the map's centre, bearing and frame width; `frameSetup` is the same call
  * with Frame mode's own.
  */
-import { cameraForTarget, autoAltitude } from '../dem/horizonRegion';
+import { cameraForTarget, autoAltitude, MAX_PITCH } from '../dem/horizonRegion';
+import { focalToFov } from './flyCamera';
 import { regionFromBbox } from '../dem/tileMath';
 import { createPage } from '../core/page';
 import { isNoData } from '../core/heightField';
@@ -31,6 +32,7 @@ import { frameGeometryKey } from './frameKey';
  * @param {object} state - appState (or a copy of it with Frame's `lookDown`)
  */
 export function cameraSettingsFor({ center, bearing, frameWidth }, state) {
+  if (state.cameraMode === 'fly' && state.flyCamera) return flyCameraSettings(state.flyCamera, state);
   const lookDown = Number(state.lookDown);
   const cam = cameraForTarget({
     lng: center.lng,
@@ -62,6 +64,30 @@ export function cameraSettingsFor({ center, bearing, frameWidth }, state) {
     depthBands: Number(state.depthBands),
     fovClamped: cam.fovClamped,
     distance: cam.distance,
+  };
+}
+
+/**
+ * A fly camera as the worker takes it: placed in the world, above sea level.
+ * The target, the aim and `frameWidth` are not set here; the worker reads the
+ * ground at the foot and completes them (`completeFlyCamera`). The look-down
+ * is held to `[0, MAX_PITCH]`.
+ */
+function flyCameraSettings(fly, state) {
+  return {
+    altitudeReference: 'sea',
+    lng: Number(fly.lng),
+    lat: Number(fly.lat),
+    altitude: Number(fly.altitude),
+    heading: Number(fly.heading),
+    pitch: Math.min(MAX_PITCH, Math.max(0, Number(fly.lookDown))),
+    fov: focalToFov(fly.focalMm),
+    maxDistance: Number(state.cameraMaxDistanceKm) * 1000,
+    exaggeration: Number(state.cameraExaggeration),
+    distantDetail: Number(state.distantDetail),
+    curvature: Math.min(1, Math.max(0, Number(state.cameraCurvature) / 100)),
+    skyline: !!state.showSkyline,
+    depthBands: Number(state.depthBands),
   };
 }
 

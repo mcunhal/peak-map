@@ -13,7 +13,7 @@ export const GEOMETRY_INPUTS = [
   'sunAzimuth', 'sunFollowsView',
   // Pen defaults: what a layer draws with unless its own options override them.
   'hatchSpacing', 'dotSpacing', 'dotLength', 'terrainSmoothing',
-  'lookDown', 'cameraAuto', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraCurvature', 'mapName',
+  'lookDown', 'cameraMode', 'flyCamera', 'cameraAuto', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraCurvature', 'mapName',
   'cameraExaggeration', 'distantDetail', 'showSkyline', 'depthBands',
   'paper', 'orientation', 'margin',
   'weightMode', 'weightPasses',
@@ -30,7 +30,7 @@ export const GEOMETRY_INPUTS = [
 ];
 
 /** The members of GEOMETRY_INPUTS that need a deep watch. */
-export const DEEP_INPUTS = ['trackFiles', 'textItems', 'markers'];
+export const DEEP_INPUTS = ['trackFiles', 'textItems', 'markers', 'flyCamera'];
 
 /**
  * Settings that are geometry and style at once, so neither list alone is right.

@@ -186,7 +186,7 @@ export default {
     // Display-only, so repaint from the last render rather than making a new one.
     // The sheet outline on the map follows the camera settings immediately; it
     // is cheap, so it is not debounced like a render.
-    ['lookDown', 'cameraAuto', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraExaggeration',
+    ['lookDown', 'cameraMode', 'flyCamera', 'cameraAuto', 'cameraAltitude', 'cameraMaxDistanceKm', 'cameraExaggeration',
      'paper', 'orientation', 'margin'].forEach((key) => {
       this.unwatch.push(this.$watch(key, () => appState.updateFootprint && appState.updateFootprint()));
     });

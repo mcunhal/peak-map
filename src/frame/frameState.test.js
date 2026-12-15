@@ -164,3 +164,31 @@ describe('groundLikeWorker', () => {
     expect(groundLikeWorker(spikeState, camera, empty, [])).toBeNull();
   });
 });
+
+describe('cameraSettingsFor in fly mode', () => {
+  const fly = { lng: -7.6, lat: 40.3, altitude: 2500, heading: 75, lookDown: 30, focalMm: 50 };
+  const state = { ...appState, cameraMode: 'fly', flyCamera: fly };
+
+  it('is a camera above sea level, as the worker takes it', () => {
+    const s = cameraSettingsFor({ center: { lng: 0, lat: 0 }, bearing: 5, frameWidth: 1 }, state);
+    expect(s).toMatchObject({ altitudeReference: 'sea', lng: -7.6, lat: 40.3, altitude: 2500, heading: 75, pitch: 30 });
+    expect(s.fov).toBeCloseTo(39.6, 1);
+    expect(s.maxDistance).toBe(Number(state.cameraMaxDistanceKm) * 1000);
+    expect(s.exaggeration).toBe(Number(state.cameraExaggeration));
+    expect(s.skyline).toBe(!!state.showSkyline);
+    expect(s.depthBands).toBe(Number(state.depthBands));
+    for (const key of ['targetAhead', 'targetLng', 'targetLat', 'frameWidth']) expect(key in s).toBe(false);
+  });
+
+  it('caps the look-down at MAX_PITCH and floors it at level', () => {
+    expect(cameraSettingsFor({}, { ...state, flyCamera: { ...fly, lookDown: 90 } }).pitch).toBe(89.5);
+    expect(cameraSettingsFor({}, { ...state, flyCamera: { ...fly, lookDown: -5 } }).pitch).toBe(0);
+  });
+
+  it('is the map camera when the mode is map, or there is no fly camera', () => {
+    const view = { center: { lng: -7.6, lat: 40.33 }, bearing: 10, frameWidth: 20000 };
+    const want = referenceCameraSettings(view.center, 10, 20000, appState);
+    expect(cameraSettingsFor(view, { ...appState, cameraMode: 'map', flyCamera: fly })).toEqual(want);
+    expect(cameraSettingsFor(view, { ...appState, cameraMode: 'fly', flyCamera: null })).toEqual(want);
+  });
+});

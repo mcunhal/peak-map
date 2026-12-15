@@ -9,9 +9,45 @@
  * `flyGeometry` is pure and is the one place those rules live. The worker and
  * the Frame view both call it, so they agree.
  */
-import { MAX_PITCH, METRES_PER_DEGREE_LAT, METRES_PER_DEGREE_LNG } from '../dem/horizonRegion';
+import { MAX_PITCH, MIN_FOV, MAX_FOV, METRES_PER_DEGREE_LAT, METRES_PER_DEGREE_LNG } from '../dem/horizonRegion';
 
 const DEG = Math.PI / 180;
+
+/** The sheet's width as a full-frame camera's: 36 mm across. */
+const SENSOR_MM = 36;
+
+/** The field of view, in degrees across the sheet, of a lens of `focalMm`, held to what the camera offers. */
+export function focalToFov(focalMm) {
+  const fov = (2 * Math.atan(SENSOR_MM / (2 * Number(focalMm)))) / DEG;
+  return Math.min(MAX_FOV, Math.max(MIN_FOV, Number.isFinite(fov) ? fov : MAX_FOV));
+}
+
+/** The lens, in mm, for a field of view in degrees (clamped to the offered range first). */
+export function fovToFocal(fov) {
+  const clamped = Math.min(MAX_FOV, Math.max(MIN_FOV, Number(fov)));
+  return SENSOR_MM / (2 * Math.tan((clamped * DEG) / 2));
+}
+
+/**
+ * The fly camera that draws what a map camera drew.
+ *
+ * Same foot, heading, look-down and field of view; the eye is the one the
+ * worker used for the map camera (`result.camera.eye`), now absolute. With the
+ * same eye the picture is the same wherever the ground at the foot turns out to be.
+ *
+ * @param {{camera: {eye: number}}} result - a horizon result
+ * @param {object} settings - the map camera's `cameraSettingsFor` output
+ */
+export function placeFromMap(result, settings) {
+  return {
+    lng: settings.lng,
+    lat: settings.lat,
+    altitude: result.camera.eye,
+    heading: settings.heading,
+    lookDown: settings.pitch,
+    focalMm: fovToFocal(settings.fov),
+  };
+}
 
 /** The least height of the eye above the ground at the camera's foot, in metres. */
 export const CLEARANCE = 10;

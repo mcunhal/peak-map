@@ -58,6 +58,21 @@ function withBbox(r) {
 }
 
 /**
+ * The ground across the sheet, in metres: the camera's `frameWidth`, or, for a
+ * fly camera (which has none until the worker has read the ground), the mean of
+ * the footprint's near and far edges.
+ */
+export function frameWidthOf(camera, footprint) {
+  if (Number.isFinite(camera.frameWidth) && camera.frameWidth > 0) return camera.frameWidth;
+  const [nl, nr, fr, fl] = footprint.ring;
+  const edge = (a, b) => Math.hypot(
+    (b.lng - a.lng) * METRES_PER_DEGREE_LAT * Math.cos(camera.lat * DEG),
+    (b.lat - a.lat) * METRES_PER_DEGREE_LAT
+  );
+  return (edge(nl, nr) + edge(fl, fr)) / 2;
+}
+
+/**
  * @param {object} p
  * @param {object} p.camera     - cameraSettings() shape (lng/lat foot, targetLat, frameWidth)
  * @param {{ring: {lng, lat}[]}} p.footprint - a sheetFootprint() result
@@ -69,7 +84,7 @@ function withBbox(r) {
  */
 export function frameArea({ camera, footprint, maxDistance, sourceMaxZoom, budget = 64, detail = 600 }) {
   const targetLat = camera.targetLat ?? camera.lat;
-  const wanted = camera.frameWidth / detail;
+  const wanted = frameWidthOf(camera, footprint) / detail;
   let zNear = 0;
   while (zNear < sourceMaxZoom && pixelMetres(zNear, targetLat) > wanted) zNear += 1;
 
