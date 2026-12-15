@@ -413,6 +413,86 @@ look-down 45.
 
 ---
 
+### Phase 4b: fly the camera
+
+*Asked for by the owner on 2026-12-15, after using Frame mode.*
+
+**Why.** The camera is aimed at the map centre (`cameraForTarget`).
+- "Altitude" is the height above the ground *at that centre*. Changing it slides
+  the camera along its line of sight, so it behaves as a distance, not an
+  altitude.
+- The lens changes on its own to keep the same ground across the sheet. Raising
+  the camera is therefore a dolly zoom: the framing stays and the perspective
+  changes.
+
+Frame mode made this visible. A 3D view needs a camera that behaves like one.
+
+**The model.** The camera is the thing you set:
+
+| Setting | Meaning |
+|---|---|
+| Position | The point on the ground under the camera (lng, lat) |
+| Altitude | Metres above sea level. Changing it moves the camera straight up or down |
+| Heading | Degrees from north, turning the camera where it stands |
+| Look-down | 0 (level) to 90 (straight down), tilting it where it stands |
+| Lens | A focal length in mm, as on a full-frame camera across the sheet's width: `fov = 2·atan(36 / 2f)` |
+
+What lands on the sheet is what that camera sees. The map's centre and zoom
+follow from the camera; they no longer drive it.
+
+**Modes.**
+- `cameraMode: 'map'` is the existing aimed camera, unchanged. Presets and
+  shared settings keep working.
+- `cameraMode: 'fly'` is the new model.
+- **Place camera from map** turns a map framing into a fly camera, using
+  `cameraForTarget` and the current settings. The picture on the sheet is
+  unchanged by the switch. "Match the zoom" becomes this one-off placement.
+
+**Frame controls (fly).**
+
+| Input | Effect |
+|---|---|
+| Drag (one finger) | Look around: heading and look-down, camera stays put |
+| Right-drag, or two-finger drag | Move over the ground, relative to the heading; altitude kept |
+| Wheel, or pinch | Fly forward or back along the heading; altitude kept |
+| Shift-wheel, or the altitude slider | Up or down |
+| Lens presets (24, 35, 50, 85, 135, 200 mm) and a slider | The lens |
+
+- A small readout in Frame shows altitude, height above the ground under the
+  camera, heading, look-down and lens.
+- The camera cannot go below the ground under it plus 10 m.
+
+**Map and True preview (fly).**
+- The map shows the camera's position and the sheet's footprint.
+- Panning the map moves the camera with it.
+- Rotating the map turns the heading.
+- Zooming the map only zooms the map.
+- Leaving Frame centres the map on the point the view's axis meets the ground,
+  or on the camera itself when the axis meets no ground.
+
+**Panel.** The Terrain stage's camera settings show the five settings above,
+each editable, plus "Place camera from map".
+
+**The worker.** It already takes a position, heading, look-down and lens. One
+change: with `altitudeReference: 'sea'`, the eye is `altitude`, not the ground
+at the target plus `altitude` (`groundUnderCamera`). The ground still sets the
+reference height for exaggeration. The goldens are unaffected, because `'map'`
+is the default.
+
+**Straight down.** At look-down 90 a fly camera frames
+`2 · (altitude − ground) · tan(fov/2)` across, centred under the camera. The map
+pipeline draws it, as today.
+
+**Correctness tests.**
+- A fly camera placed from a map framing reproduces that framing: same corners
+  within 0.5 mm.
+- Raising the altitude moves the eye straight up, with the same position,
+  heading and lens.
+- `frameCamera` still agrees with `rasteriseHorizon` within 0.5 mm with
+  `altitudeReference: 'sea'`.
+
+---
+
 ### Phase 5: techniques from erzberg's catalogue
 
 Each technique is a registry entry in `core/algorithms`, with options in
