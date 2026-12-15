@@ -22,6 +22,7 @@ import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
 import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
 import { completeFlyCamera, placeFromMap } from './frame/flyCamera';
+import { followMapMove, centreAfterEdit, clearGround, tickEnd } from './frame/flyMap';
 import { shouldTrueRender, needsFullRenderBeforeExport } from './renderPolicy';
 import { mapFromFrame, frameFromMap, fitZoom, trueRenderKey, exportReady, exportAction } from './frame/frameSync';
 
@@ -90,6 +91,9 @@ appState.leaveFrame = leaveFrame;
 appState.showTruePreview = showTruePreview;
 appState.prepareExport = prepareExport;
 appState.placeCameraFromMap = placeCameraFromMap;
+appState.setFlyCamera = setFlyCamera;
+appState.followFlyCamera = followFlyCamera;
+appState.flyGround = () => (flyGround ? flyGround.value : null);
 
 function init() {
   updateSizes();
@@ -113,6 +117,7 @@ function init() {
   map.on('load', () => {
     appState.angle = map.getBearing();
     ensureFootprintLayers();
+    flyMapSeen = mapNow();
     updateFootprint();
     updateMarkerDots();
     ensureMaskAreaLayers();
@@ -120,6 +125,8 @@ function init() {
   });
   // Follows the map live, so the view can be aimed before drawing it.
   map.on('move', updateFootprint);
+  // A fly camera follows the map: panned with it, turned with it.
+  map.on('move', followMapToFlyCamera);
   // Tilting the map is tilting the camera: one view, one angle.
   map.on('pitchend', syncLookDownToPitch);
   // A link carries the tilt in its hash. Adopt it as the camera's angle rather
@@ -151,18 +158,27 @@ function listenToEvents(newIsListening) {
   if (newIsListening) {
     if (!isListening) {
       map.on('moveend', updateMapWhenIdle);
-      map.on('movestart', markStale);
+      map.on('movestart', markStaleUnlessFlying);
     }
     isListening = true;
   } else {
     map.off('moveend', updateMapWhenIdle);
-    map.off('movestart', markStale);
+    map.off('movestart', markStaleUnlessFlying);
     isListening = false;
   }
 }
 
 function updateMapWhenIdle() {
+  // A fly camera does not read the map's zoom, so a map move only matters when
+  // it moved the camera (`followMapToFlyCamera`), and that is the camera's
+  // watcher's render, not this one.
+  if (flying()) return;
   map.once('idle', updateMap);
+}
+
+/** Moving the map dims the preview, unless the camera is flying: then only a move that moves the camera does. */
+function markStaleUnlessFlying() {
+  if (!flying()) markStale();
 }
 
 function markStale() {
@@ -260,9 +276,15 @@ function flyGroundAt(cam) {
       .then(([value]) => {
         flyGround = { lng: cam.lng, lat: cam.lat, value: Number.isFinite(value) ? value : null };
         updateFootprint();
+        // Keep the lifted altitude, so going back does not drop the eye again.
+        const now = appState.flyCamera;
+        if (flyGround.value !== null && now && now.lng === cam.lng && now.lat === cam.lat) {
+          liftFlyCamera(flyGround.value, true);
+        }
       })
       .catch((error) => {
-        if (!isCancellation(error)) flyGroundAsked = null;
+        // Asked again by the next `updateFootprint`, whatever the reason it did not land.
+        flyGroundAsked = null;
       });
   }
   return null;
@@ -300,6 +322,8 @@ function cameraPreview() {
       distanceKm: Number.isFinite(cam.distance) ? cam.distance / 1000
         : Number.isFinite(cam.targetAhead) ? Math.hypot(cam.targetAhead, cam.altitude) / 1000 : 0,
       frameKm: Number.isFinite(cam.frameWidth) ? cam.frameWidth / 1000 : 0,
+      // The ground under a fly camera's foot, when it is known.
+      ground: fly ? flyGroundAt(appState.flyCamera) : null,
       lift: liftWeight(fly ? Number(appState.flyCamera.lookDown) : Number(appState.lookDown)),
     };
   } catch {
@@ -313,6 +337,12 @@ let syncingPitch = false;
 function syncPitchToLookDown() {
   // The hidden map is not eased on every gesture step; leaving Frame mode puts it right.
   if (!map || appState.viewMode === 'frame') return;
+  // A fly camera has its own look-down; the map stays plan view, and cannot be tilted.
+  if (flying()) {
+    map.setMaxPitch(0);
+    return;
+  }
+  if (map.getMaxPitch() < 85) map.setMaxPitch(85);
   const pitch = Math.min(85, Math.max(0, 90 - Number(appState.lookDown)));
   if (Math.abs(map.getPitch() - pitch) < 0.05) return;
   syncingPitch = true;
@@ -324,7 +354,8 @@ function syncPitchToLookDown() {
 
 /** The map was tilted by hand: that is the camera's angle now. */
 function syncLookDownToPitch() {
-  if (!map || syncingPitch) return;
+  // The fly camera's look-down is its own: the map's tilt is not it.
+  if (!map || syncingPitch || flying()) return;
   const pitch = map.getPitch();
   // The map leans no further than 85; a shallower look down stays as it was.
   if (pitch >= 84.9 && Number(appState.lookDown) < 5) return;
@@ -410,6 +441,26 @@ function ensureFootprintLayers() {
   lineLayer('sheet-footprint-sides', 'side', { 'line-width': 2 });
   lineLayer('sheet-footprint-near', 'near', { 'line-width': 5 });
   lineLayer('sheet-footprint-limit', 'limit', { 'line-width': 2, 'line-dasharray': [3, 3] });
+  // The fly camera: a dot at its foot and a short tick the way it faces.
+  map.addSource('fly-camera', { type: 'geojson', data: EMPTY_COLLECTION });
+  map.addLayer({
+    id: 'fly-camera-heading',
+    type: 'line',
+    source: 'fly-camera',
+    filter: ['==', ['get', 'kind'], 'heading'],
+    layout: { 'line-cap': 'round' },
+    paint: { 'line-color': FOOTPRINT_COLOR, 'line-width': 4 },
+  });
+  map.addLayer({
+    id: 'fly-camera-foot',
+    type: 'circle',
+    source: 'fly-camera',
+    filter: ['==', ['get', 'kind'], 'foot'],
+    paint: {
+      'circle-radius': 7, 'circle-color': FOOTPRINT_COLOR,
+      'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
+    },
+  });
   map.addLayer({
     id: 'sheet-footprint-aim',
     type: 'circle',
@@ -422,9 +473,116 @@ function ensureFootprintLayers() {
   });
 }
 
+const TICK_PIXELS = 26;
+
+/** The fly camera's marker: a point at its foot and a tick along its heading. Empty when not flying. */
+function flyMarkerGeometry() {
+  if (!map || !flying()) return EMPTY_COLLECTION;
+  const cam = appState.flyCamera;
+  const lng = Number(cam.lng);
+  const lat = Number(cam.lat);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return EMPTY_COLLECTION;
+  const foot = map.project([lng, lat]);
+  const end = map.unproject(tickEnd(foot, Number(cam.heading) || 0, map.getBearing(), TICK_PIXELS));
+  return {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', properties: { kind: 'foot' }, geometry: { type: 'Point', coordinates: [lng, lat] } },
+      { type: 'Feature', properties: { kind: 'heading' }, geometry: { type: 'LineString', coordinates: [[lng, lat], [end.lng, end.lat]] } },
+    ],
+  };
+}
+
+// The map as the last handled move left it, and the camera objects the map
+// itself wrote (so its watcher is not mistaken for a panel edit).
+let flyMapSeen = null;
+let flyOwnCamera = null;
+let flyPrevCamera = null;
+let syncingFly = false;
+
+function mapNow() {
+  const c = map.getCenter();
+  return { lng: c.lng, lat: c.lat, zoom: map.getZoom(), bearing: map.getBearing() };
+}
+
+/**
+ * The map moved: a fly camera follows (`followMapMove`): panned by the same
+ * ground offset, turned to the map's bearing; a zoom changes only the map.
+ * The camera's watcher renders; nothing here does.
+ */
+function followMapToFlyCamera() {
+  const now = mapNow();
+  const before = flyMapSeen || now;
+  flyMapSeen = now;
+  if (syncingFly || !flying() || appState.viewMode === 'frame') return;
+  const next = followMapMove(appState.flyCamera, before, now);
+  if (next === appState.flyCamera) return;
+  flyOwnCamera = next;
+  appState.flyRaised = false;
+  appState.flyCamera = next;
+  markStale();
+  // New ground under the foot: the worker lifts the eye over it, and so does the camera we keep.
+  flyGroundAt(next);
+}
+
+/** Runs `fn` with the map's move handlers told these moves are ours. */
+function withSyncingFly(fn) {
+  const was = syncingFly;
+  syncingFly = true;
+  try {
+    return fn();
+  } finally {
+    syncingFly = was;
+    if (map) flyMapSeen = mapNow();
+  }
+}
+
+/**
+ * The fly camera changed from outside the map (the panel): the map follows, by
+ * the camera's own ground offset, and turns to its heading. Called from the
+ * `flyCamera` watcher. The map's own writes, and Frame's, are left alone.
+ */
+function followFlyCamera() {
+  const cam = appState.flyCamera;
+  const prev = flyPrevCamera;
+  flyPrevCamera = cam;
+  if (!map || !flying() || appState.viewMode === 'frame' || cam === flyOwnCamera || !prev) return;
+  const options = {};
+  const centre = centreAfterEdit(map.getCenter(), prev, cam);
+  const c = map.getCenter();
+  if (centre.lng !== c.lng || centre.lat !== c.lat) options.center = [centre.lng, centre.lat];
+  if (Number.isFinite(Number(cam.heading)) && Number(cam.heading) !== map.getBearing()) options.bearing = Number(cam.heading);
+  if (Object.keys(options).length) withSyncingFly(() => map.jumpTo(options));
+}
+
+/**
+ * Edit the fly camera from the panel: `patch` is merged into a NEW camera. The
+ * eye is held at least 10 m above the ground under the foot: at once when that
+ * ground is known, else as soon as it arrives. `flyRaised` says it was raised.
+ */
+function setFlyCamera(patch) {
+  if (!appState.flyCamera) return;
+  appState.flyRaised = false;
+  const cam = { ...appState.flyCamera, ...patch };
+  appState.flyCamera = cam;
+  liftFlyCamera(flyGroundAt(cam), true);
+}
+
+/** Raises the camera over `ground` (metres) if it is below it; marks it raised. */
+function liftFlyCamera(ground, note) {
+  if (!flying() || appState.viewMode === 'frame') return;
+  const cam = appState.flyCamera;
+  const lifted = clearGround(cam, ground);
+  if (lifted === cam) return;
+  if (cam === flyOwnCamera) flyOwnCamera = lifted;
+  appState.flyCamera = lifted;
+  if (note) appState.flyRaised = true;
+}
+
 function updateFootprint() {
   appState.cameraInfo = cameraPreview();
   if (!map || !map.getSource('sheet-footprint')) return;
+  if (map.getSource('fly-camera')) map.getSource('fly-camera').setData(flyMarkerGeometry());
   let data = EMPTY_COLLECTION;
   try {
     data = footprintGeometry();
@@ -958,8 +1116,13 @@ async function placeCameraFromMap() {
   if (!result || !result.camera) return null;
   // The map camera, now that the render is done: what it drew with.
   const fly = placeFromMap(result, cameraSettings());
+  // Placed, not edited: the map stays where it is and the old camera is no reference.
+  flyOwnCamera = fly;
+  flyPrevCamera = null;
+  appState.flyRaised = false;
   appState.flyCamera = fly;
   appState.cameraMode = 'fly';
+  flyGroundAt(fly);
   return fly;
 }
 
@@ -983,6 +1146,7 @@ function openFrame() {
  */
 async function leaveFrame() {
   if (appState.viewMode !== 'frame') return null;
+  if (map && flying()) return leaveFrameFlying();
   const frame = appState.frame ? { ...appState.frame } : null;
   if (!map || !frame) {
     appState.viewMode = 'map';
@@ -1011,6 +1175,42 @@ async function leaveFrame() {
   }
   // Let the watchers the framing and the switch triggered run, then drop the
   // debounced render they armed: the one below is the render.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  if (appState.cancelPendingRender) appState.cancelPendingRender();
+  return updateMap();
+}
+
+/**
+ * Leave Frame with a fly camera: the camera is the framing, so the map is put
+ * where it points. Centred on the point its axis meets the ground, or on the
+ * camera's foot when the axis meets none (looking level, or no ground there);
+ * turned to its heading, plan view, and the zoom is left as it was (a fly
+ * camera has no frame width for the zoom to fit). One true render.
+ */
+async function leaveFrameFlying() {
+  const cam = appState.flyCamera;
+  // The ground under the foot, so the aim point is the worker's.
+  let ground = null;
+  try {
+    [ground] = await requestGround([{ lng: cam.lng, lat: cam.lat }], appState.demSource);
+  } catch (error) {
+    if (!isCancellation(error)) throw error;
+  }
+  const geometry = completeFlyCamera(cameraSettings(), Number.isFinite(ground) ? ground : null).camera;
+  const aimed = Number.isFinite(geometry.targetLng) && Number.isFinite(geometry.targetLat);
+  const centre = aimed ? [geometry.targetLng, geometry.targetLat] : [Number(cam.lng), Number(cam.lat)];
+  appState.viewMode = 'map';
+
+  const wasListening = isListening;
+  listenToEvents(false);
+  syncingPitch = true;
+  try {
+    map.setMaxPitch(0);
+    withSyncingFly(() => map.jumpTo({ center: centre, bearing: Number(cam.heading) || 0, pitch: 0 }));
+  } finally {
+    syncingPitch = false;
+    listenToEvents(wasListening);
+  }
   await new Promise((resolve) => setTimeout(resolve, 0));
   if (appState.cancelPendingRender) appState.cancelPendingRender();
   return updateMap();

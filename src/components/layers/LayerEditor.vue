@@ -136,7 +136,7 @@ export default {
     },
     /** The camera view is on (see isHorizon in panelMixin). */
     isHorizon() {
-      return Number(this.state.lookDown) < MAX_PITCH + 0.25;
+      return this.state.cameraMode === 'fly' || Number(this.state.lookDown) < MAX_PITCH + 0.25;
     },
     /** 'none' when the layer has no mask. */
     maskMode() {

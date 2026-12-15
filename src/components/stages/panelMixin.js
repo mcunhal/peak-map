@@ -28,7 +28,15 @@ export default {
   computed: {
     /** Drawn by the camera rather than as a map; see isHorizon in main.js. */
     isHorizon() {
-      return Number(this.lookDown) < MAX_PITCH + 0.25;
+      return this.flies || Number(this.lookDown) < MAX_PITCH + 0.25;
+    },
+    /** The camera is the fly camera (placed in the world, not aimed at the map centre). */
+    flies() {
+      return this.cameraMode === 'fly' && !!this.flyCamera;
+    },
+    /** The look-down the sheet is drawn at: the fly camera's, or the aimed camera's. */
+    sheetLookDown() {
+      return this.flies ? Number(this.flyCamera.lookDown) : Number(this.lookDown);
     },
     /**
      * The techniques of the enabled layers, in plot order (one entry per layer).

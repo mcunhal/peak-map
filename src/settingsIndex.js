@@ -21,6 +21,12 @@ export const SETTING_STAGE = {
   demSource: 'area',
   detail: 'area',
 
+  cameraMode: 'terrain',
+  flyPosition: 'terrain',
+  flyAltitude: 'terrain',
+  flyHeading: 'terrain',
+  flyLookDown: 'terrain',
+  flyLens: 'terrain',
   lookDown: 'terrain',
   cameraAltitude: 'terrain',
   cameraExaggeration: 'terrain',
@@ -70,7 +76,8 @@ export const MASK_KEYS = ['maskMode', 'maskElevation', 'maskSlope', 'maskAreas']
 /** At most this many results. */
 export const MAX_RESULTS = 12;
 
-const isHorizon = (state) => Number(state.lookDown) < MAX_PITCH + 0.25;
+// A fly camera is always the camera's, never the plan.
+const isHorizon = (state) => state.cameraMode === 'fly' || Number(state.lookDown) < MAX_PITCH + 0.25;
 
 /**
  * `[{ key, label, text, stage, layerId?, layerName? }]`: the sheet settings

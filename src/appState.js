@@ -67,6 +67,8 @@ const appState = {
   // null. (lng, lat) is the point under it; altitude is the eye in metres above
   // SEA LEVEL; the lens is a focal length in mm across a 36 mm sheet.
   flyCamera: null,
+  // The panel's hint: the last edit left the eye lower than the ground allows, and it was raised.
+  flyRaised: false,
   // 'map' (the MapLibre map and the true preview) or 'frame' (the 3D draft that
   // frames the sheet). Panel state, not a render input. The Frame / True preview switch is in App.vue.
   viewMode: 'map',

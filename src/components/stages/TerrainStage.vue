@@ -2,6 +2,72 @@
   <div class='stage stage-terrain'>
     <h3>View</h3>
     <div class='row'>
+      <div class='col'>Camera<param-info k='cameraMode'></param-info></div>
+      <div class='col c-2 camera-mode'>
+        <label><input type='radio' name='cameraMode' value='map' :checked='!flies' @change='setCameraMode("map")'> Aimed at the map centre</label>
+        <label><input type='radio' name='cameraMode' value='fly' :checked='flies' :disabled='!shouldDraw' @change='setCameraMode("fly")'> Fly</label>
+      </div>
+    </div>
+    <div class='row' v-if='!shouldDraw && !flies'>
+      <div class='col'></div>
+      <div class='col c-2 hint'>Draw the region first: Fly starts from the camera the map is aiming.</div>
+    </div>
+    <template v-if='flies'>
+      <div class='row'>
+        <div class='col'>Position<param-info k='flyPosition'></param-info></div>
+        <div class='col c-2 fly-position'>
+          <input type='number' step='0.0001' min='-90' max='90' :value='flyField(flyCamera.lat, 5)' @change='setFlyNumber("lat", $event, -90, 90)' aria-label='Camera latitude'>
+          <input type='number' step='0.0001' min='-180' max='180' :value='flyField(flyCamera.lng, 5)' @change='setFlyNumber("lng", $event, -180, 180)' aria-label='Camera longitude'>
+          <span class='unit'>lat, lng</span>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Altitude (m)<param-info k='flyAltitude'></param-info></div>
+        <div class='col c-2'>
+          <input type='number' class='wide-number' step='10' :value='flyField(flyCamera.altitude, 0)' @change='setFlyNumber("altitude", $event, -500, 100000)' aria-label='Camera altitude above sea level'>
+          <span class='unit'>above sea level</span>
+        </div>
+      </div>
+      <div class='row' v-if='flyHeightAboveGround !== null || flyRaised'>
+        <div class='col'></div>
+        <div class='col c-2 hint'>
+          <template v-if='flyHeightAboveGround !== null'>{{flyHeightAboveGround}} m above the ground here. </template>
+          <strong v-if='flyRaised'>Raised to clear the ground.</strong>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Heading (&deg;)<param-info k='flyHeading'></param-info></div>
+        <div class='col c-2'>
+          <input type='number' step='1' min='0' max='360' :value='flyField(flyCamera.heading, 1)' @change='setFlyHeading($event)' aria-label='Camera heading'>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Look down (&deg;)<param-info k='flyLookDown'></param-info></div>
+        <div class='col c-2'>
+          <input type='range' min='0' max='89.5' step='0.5' :value='flyCamera.lookDown' @input='setFlyNumber("lookDown", $event, 0, 89.5)' aria-label='Camera look-down slider'>
+          <input type='number' step='0.5' min='0' max='89.5' :value='flyField(flyCamera.lookDown, 1)' @change='setFlyNumber("lookDown", $event, 0, 89.5)' aria-label='Camera look-down'>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'>Lens (mm)<param-info k='flyLens'></param-info></div>
+        <div class='col c-2'>
+          <select @change='setFlyNumber("focalMm", $event, 1, 1000)' aria-label='Lens presets'>
+            <option v-for='mm in lensPresets' :key='mm' :value='mm' :selected='mm === lensPreset'>{{mm}} mm</option>
+            <option v-if='lensPreset === ""' value='' selected>{{flyField(flyCamera.focalMm, 0)}} mm</option>
+          </select>
+          <input type='number' class='wide-number' step='1' min='1' max='1000' :value='flyField(flyCamera.focalMm, 0)' @change='setFlyNumber("focalMm", $event, 1, 1000)' aria-label='Camera lens in mm'>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'></div>
+        <div class='col c-2'><button type='button' @click='placeCameraFromMap()'>Place camera from map</button></div>
+      </div>
+      <div class='row' v-if='!flyAims'>
+        <div class='col'></div>
+        <div class='col c-2 hint'>Looking level, or with no ground in view, the camera aims at no point on the map.</div>
+      </div>
+    </template>
+    <div class='row' v-if='!flies'>
       <div class='col'>Look down (&deg;)<param-info k='lookDown'></param-info></div>
       <div class='col c-2'>
         <input type='range' min='1' max='90' step='0.5' v-model.number='lookDown'>
@@ -13,20 +79,20 @@
       <div class='col c-2 hint'>Straight down: the sheet is a map. Lower this, or tilt the map (right-drag, or two fingers), to look across the land as from an aircraft.</div>
     </div>
     <template v-if='isHorizon'>
-      <div class='row'>
+      <div class='row' v-if='!flies'>
         <div class='col'>Camera altitude (m)<param-info k='cameraAltitude'></param-info></div>
         <div class='col c-2'>
           <label><input type='checkbox' :checked='cameraAuto' @change='setCameraAuto($event.target.checked)'> match the zoom</label>
         </div>
       </div>
-      <div class='row' v-if='!cameraAuto'>
+      <div class='row' v-if='!flies && !cameraAuto'>
         <div class='col'></div>
         <div class='col c-2'>
           <input type='range' min='0' max='1000' step='1' v-model.number='altitudeSlider'>
           <input type='number' class='wide-number' step='100' v-model.number='cameraAltitude' min='50' max='200000'>
         </div>
       </div>
-      <div class='row' v-if='cameraInfo && !cameraInfo.fly'>
+      <div class='row' v-if='!flies && cameraInfo && !cameraInfo.fly'>
         <div class='col'></div>
         <div class='col c-2 hint'>
           {{Math.round(cameraInfo.altitude)}} m up, aimed at the map centre, {{cameraInfo.distanceKm.toFixed(1)}} km away, through a {{cameraInfo.fov.toFixed(1)}}&deg; lens, framing {{cameraInfo.frameKm.toFixed(1)}} km there.
@@ -111,7 +177,7 @@
     </div>
     <div class='row' v-if='showsReliefHeight && isHorizon'>
       <div class='col'></div>
-      <div class='col c-2 hint'>At {{lookDown}}&deg; the camera keeps {{Math.round(reliefShare * 100)}}% of it; the rest of the relief is perspective.</div>
+      <div class='col c-2 hint'>At {{sheetLookDown}}&deg; the camera keeps {{Math.round(reliefShare * 100)}}% of it; the rest of the relief is perspective.</div>
     </div>
     <div class='row'>
       <div class='col'>Ocean level<param-info k='oceanLevel'></param-info></div>
@@ -151,6 +217,9 @@ import { viewLightAzimuth } from '../../lighting';
 const ALT_MIN = 100;
 const ALT_DECADES = 3;
 
+/** The lens presets, in mm: 24 and 35 wide, 50 normal, 85 to 200 long. */
+const LENS_PRESETS = [24, 35, 50, 85, 135, 200];
+
 /** The land itself: the view and camera, smoothing, relief height, ocean, light. */
 export default {
   name: 'TerrainStage',
@@ -158,6 +227,24 @@ export default {
   components: { ParamInfo },
 
   computed: {
+    lensPresets() {
+      return LENS_PRESETS;
+    },
+    /** The preset the lens is at, or '' when it is in between. */
+    lensPreset() {
+      const mm = this.flyCamera ? Number(this.flyCamera.focalMm) : NaN;
+      return LENS_PRESETS.find((p) => Math.abs(p - mm) < 0.5) || '';
+    },
+    /** The eye above the ground under the camera, once that ground is known, else null. */
+    flyHeightAboveGround() {
+      const info = this.cameraInfo;
+      if (!this.flyCamera || !info || !info.fly || !Number.isFinite(info.ground)) return null;
+      return Math.round(Number(this.flyCamera.altitude) - info.ground);
+    },
+    /** Whether the camera's axis meets the ground at some point the map can show. */
+    flyAims() {
+      return !!this.cameraInfo && this.cameraInfo.frameKm > 0;
+    },
     /** Max distance on a log scale: 5 km to 3000 km is too wide a range for a straight slider. */
     maxDistanceSlider: {
       get() {
@@ -183,7 +270,7 @@ export default {
     },
     /** How much of the relief height a tilted camera still draws as lift. */
     reliefShare() {
-      return liftWeight(Number(this.lookDown));
+      return liftWeight(this.sheetLookDown);
     },
     /**
      * Relief height does something from above, and in a camera view only while
@@ -220,7 +307,7 @@ export default {
     },
     /** Where the light following the view comes from, in words. */
     lightDescription() {
-      const a = viewLightAzimuth(Number(this.lookDown));
+      const a = viewLightAzimuth(this.sheetLookDown);
       const where = this.isHorizon
         ? (a < 240 ? 'behind your left shoulder' : a < 300 ? 'your left' : 'ahead and to the left')
         : 'the top left of the sheet';
@@ -229,6 +316,33 @@ export default {
   },
 
   methods: {
+    /** Switching to Fly places the camera where the map's aimed one stands; back to aimed lets the map aim again. */
+    async setCameraMode(mode) {
+      if (mode === 'fly') {
+        if (!this.flies) await this.placeCameraFromMap();
+      } else {
+        this.cameraMode = 'map';
+      }
+    },
+    /** A number for a field, to `digits` places, without trailing noise. */
+    flyField(value, digits) {
+      const n = Number(value);
+      return Number.isFinite(n) ? Number(n.toFixed(digits)) : '';
+    },
+    /** One fly camera field from an input, clamped to what it may be; a bad entry leaves the camera as it was. */
+    setFlyNumber(key, event, min, max) {
+      const n = Number(event.target.value);
+      if (event.target.value === '' || !Number.isFinite(n)) {
+        event.target.value = this.flyField(this.flyCamera[key], 5);
+        return;
+      }
+      this.setFlyCamera({ [key]: Math.min(max, Math.max(min, n)) });
+    },
+    setFlyHeading(event) {
+      const n = Number(event.target.value);
+      if (event.target.value === '' || !Number.isFinite(n)) return;
+      this.setFlyCamera({ heading: ((n % 360) + 360) % 360 });
+    },
     /** Leaving "match the zoom" starts from where it had the camera. */
     setCameraAuto(on) {
       if (!on && this.cameraInfo) {

@@ -20,6 +20,48 @@ export const PARAM_INFO = {
       'The angle the camera looks down at the map centre. 90 is straight down: the sheet is a true map, drawn exactly as the plan view always was. Lower tilts the camera back, so you see the land obliquely, as from an aircraft; near 0 you look along the ground at the horizon. The map tilts to match, and the map centre stays the point the camera aims at, so the map zoom still decides how much ground is framed there.',
     related: ['cameraAltitude', 'cameraExaggeration', 'heightScale', 'cameraMaxDistanceKm'],
   },
+  cameraMode: {
+    label: 'Camera',
+    units: 'aimed at the map centre, or flown',
+    what:
+      'Aimed at the map centre is the camera the sheet has always had: it looks at the middle of the map, the map zoom decides how much ground it frames, and Camera altitude is its distance from there. Fly sets the camera down in the world instead: you choose where it stands, how high above sea level, which way it faces, how far down it looks and which lens it has, and the sheet shows what it sees. Switching to Fly places the camera where the aimed one stood, so the picture does not change. The map then shows the camera and what it sees; drag the map to move the camera, turn it to turn the camera. Switching back lets the map aim the camera again.',
+    related: ['flyPosition', 'flyAltitude', 'flyHeading', 'flyLookDown', 'flyLens'],
+  },
+  flyPosition: {
+    label: 'Camera position',
+    units: 'degrees latitude and longitude',
+    what:
+      'The point on the ground the camera stands over, as decimal degrees (north and east are positive). It does not set the height: that is the altitude. Dragging the map moves it, and so does typing here; the map follows. Place camera from map puts it where the aimed camera stood.',
+    related: ['flyAltitude', 'flyHeading', 'cameraMode'],
+  },
+  flyAltitude: {
+    label: 'Camera altitude (above sea level)',
+    units: 'metres above sea level',
+    what:
+      'How high the eye is above sea level, not above the ground: raising it moves the camera straight up and nothing else changes but the view. The camera is never under the ground. It stays at least 10 m above the ground it stands over, so a lower number is raised to that height (the panel says so), and moving it over higher ground lifts it, and keeps it lifted. The height above the ground is shown beside it once the elevation there has loaded.',
+    related: ['flyPosition', 'flyLookDown', 'cameraMode'],
+  },
+  flyHeading: {
+    label: 'Camera heading',
+    units: 'degrees clockwise from north',
+    what:
+      'Which way the camera faces: 0 is north, 90 east, 180 south, 270 west. Turning it turns the camera where it stands. Rotating the map sets it, and typing it turns the map to match.',
+    related: ['flyLookDown', 'flyPosition', 'cameraMode'],
+  },
+  flyLookDown: {
+    label: 'Camera look-down',
+    units: 'degrees below level',
+    what:
+      'How far down the camera tilts, where it stands: 0 looks level at the horizon, 90 straight down. Up to 89.5, as straight down is the plain map view. Unlike the aimed camera it never changes the position or the height. Looking level there is no point on the ground the camera is aimed at, so the map shows only the camera.',
+    related: ['flyHeading', 'flyLens', 'cameraMode'],
+  },
+  flyLens: {
+    label: 'Camera lens',
+    units: 'mm, as on a full-frame camera',
+    what:
+      'The focal length across the width of the sheet, as for a 36 mm wide frame. 24 and 35 are wide and take in a lot; 50 is close to what the eye sees, about 40 degrees; 85 to 200 are long and pick out a distant ridge. Changing it only changes how much of the view the sheet takes in: the camera does not move.',
+    related: ['flyLookDown', 'cameraMaxDistanceKm', 'cameraMode'],
+  },
   cameraAltitude: {
     label: 'Camera altitude',
     units: 'metres above the ground the camera aims at',

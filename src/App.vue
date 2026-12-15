@@ -194,6 +194,14 @@ export default {
     this.unwatch.push(
       this.$watch('lookDown', () => appState.syncPitchToLookDown && appState.syncPitchToLookDown())
     );
+    // A fly camera keeps the map in plan view; the aimed one leans it again.
+    this.unwatch.push(
+      this.$watch('cameraMode', () => appState.syncPitchToLookDown && appState.syncPitchToLookDown())
+    );
+    // A fly camera edited in the panel carries the map with it.
+    this.unwatch.push(
+      this.$watch('flyCamera', () => appState.followFlyCamera && appState.followFlyCamera())
+    );
     PREVIEW_INPUTS.forEach((key) => {
       this.unwatch.push(this.$watch(key, () => appState.redrawPreview && appState.redrawPreview()));
     });
@@ -926,6 +934,9 @@ a {
   border-radius: 1px;
 }
 .settings-form input[type='number'].wide-number { max-width: 64px; }
+/* The fly camera's position: both numbers in full, one under the other if the column is narrow. */
+.settings-form .fly-position input[type='number'] { width: 84px; max-width: 84px; }
+.settings-form .camera-mode label { display: block; }
 
 /* The open explanation stays in view at the foot of the panel while it scrolls. */
 .settings-form .info-panel {
