@@ -25,6 +25,7 @@ import { drainage } from './drainage';
 import { lehmannHachures, lehmannInterval } from './lehmann';
 import { curvatureStreamlines } from './curvature';
 import { castShadow } from './shadow';
+import { crossHatching } from './crosshatch';
 
 /** A typical ground size of one sample, metres, from the per-row table or a number. */
 function metresPerSample(cellSize) {
@@ -438,6 +439,48 @@ export const ALGORITHMS = {
         // An outline: the camera view must not thin it where it crowds.
         { name: 'shadow-line', slot: 'cast-shadow-line', polylines: line, thin: false },
       ];
+    },
+  },
+
+  'cross-hatch': {
+    id: 'cross-hatch',
+    name: 'Engraving cross-hatch',
+    description:
+      'Shadow built up in layers, as on a copperplate: the faintest shadow takes one direction of hatching, deeper shadow a second across it, and so on up to four, each with its own pen.',
+    planar: true,
+    family: 'shading',
+    pens: [
+      { slot: 'cross-hatch', label: 'Direction 1' },
+      { slot: 'cross-hatch-2', label: 'Direction 2' },
+      { slot: 'cross-hatch-3', label: 'Direction 3' },
+      { slot: 'cross-hatch-4', label: 'Direction 4' },
+    ],
+    options: [
+      { key: 'crossDirections', stateKey: 'crossDirections', default: 3, units: null, kind: 'number' },
+      { key: 'crossSpacing', stateKey: 'crossSpacing', default: 1, units: 'mm', kind: 'number' },
+      { key: 'crossStrokes', stateKey: 'crossStrokes', default: 'form', units: null, kind: 'choice', choices: ['form', 'ruled'], showIf: (o, c) => !c.horizon },
+      { key: 'crossAngle', stateKey: 'crossAngle', default: 45, units: '°', kind: 'number', showIf: (o, c) => o.crossStrokes === 'ruled' && !c.horizon },
+    ],
+    defaults: {
+      crossDirections: 3,
+      // Samples; composite.js converts it from millimetres.
+      crossSpacing: 3,
+      crossStrokes: 'form',
+      crossAngle: 45,
+      azimuth: 315,
+      altitude: SUN_ALTITUDE,
+      zFactor: HILLSHADE_Z_FACTOR,
+      toneGamma: 0.8,
+      // Ground metres per sample; null means the run is one field unit.
+      groundCellSize: null,
+    },
+    run(field, options) {
+      const directions = crossHatching(field, litDarkness(field, options), options);
+      return directions.map((polylines, k) => ({
+        name: `cross-hatch-${k + 1}`,
+        slot: k === 0 ? 'cross-hatch' : `cross-hatch-${k + 1}`,
+        polylines,
+      }));
     },
   },
 

@@ -87,6 +87,11 @@ export const TECHNIQUE_GLYPHS = {
     '<path d="M14 4L38 22L22 18"/>' +
     '<path stroke-width="0.8" d="M18 10L20 13M21 9L25 15M24 11L29 17M27 13L33 19M30 15L35 20"/>',
 
+  // One direction of hatching across the tile, a second over its darker half.
+  'cross-hatch':
+    '<path d="M3 13L13 3M3 21L21 3M5 27L29 3M13 27L37 3M21 27L37 11M29 27L37 19"/>' +
+    '<path stroke-width="0.8" d="M19 5L37 23M17 11L33 27M17 19L25 27M23 3L37 17"/>',
+
   // Diagonal hatching, thinning to the left where the ground is lighter.
   'hillshade-hatching':
     '<path d="M3 19L19 3M3 25L25 3M9 25L31 3M15 25L37 3M21 25L37 9M27 25L37 15M33 25L37 21"/>',

@@ -56,6 +56,8 @@ export const MILLIMETRE_OPTIONS = {
   curvatureScale: 1.5,
   // Cast shadow: the gap between hatch lines in the shadow.
   shadowSpacing: 0.8,
+  // Engraving cross-hatch: the gap between strokes of one direction.
+  crossSpacing: 1,
   // Tanaka: how much arc the shade is averaged over, and the shortest stretch
   // allowed to change weight.
   tanakaWindow: 1.5,
@@ -102,6 +104,7 @@ export const ALGORITHM_OPTION_KEYS = {
   hachures: [...STREAMLINE_KEYS, 'minStroke', 'maxStroke', 'gap', 'minSlope', 'maxSlope'],
   'hachures-lehmann': [...LIGHT_KEYS, 'hachureSpacing', 'bandInterval', 'minSlopeDeg', 'minRing', 'maxLength', 'gapFraction', 'shadowAt'],
   'cast-shadow': ['azimuth', 'zFactor', 'shadowAltitude', 'shadowFill', 'shadowSpacing', 'shadowAngle', 'shadowLine'],
+  'cross-hatch': [...LIGHT_KEYS, 'crossDirections', 'crossSpacing', 'crossStrokes', 'crossAngle'],
   drainage: ['riverCatchment', 'majorFactor', 'lakes', 'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing'],
   'hillshade-hatching': [
     ...LIGHT_KEYS, 'stepSize', 'toneStyle', 'hatchDirection', 'angle', 'spacing', 'maxSpacing',

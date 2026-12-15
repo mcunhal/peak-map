@@ -108,6 +108,8 @@ const CHOICE_LABELS = {
   across: 'Across the form',
   along: 'Along the form',
   none: 'None',
+  form: 'Following the ground',
+  ruled: 'Straight rules',
 };
 
 /**

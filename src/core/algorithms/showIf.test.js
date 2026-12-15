@@ -50,6 +50,13 @@ describe('showIf: options that do not apply are hidden', () => {
       ['shadowAltitude', 'shadowFill', 'shadowLine']);
   });
 
+  it('cross-hatch: stroke kind and angle only from above, the angle only for rules', () => {
+    expect(shown('cross-hatch', {}, { horizon: false })).toEqual(['crossDirections', 'crossSpacing', 'crossStrokes']);
+    expect(shown('cross-hatch', { crossStrokes: 'ruled' }, { horizon: false })).toEqual(
+      ['crossDirections', 'crossSpacing', 'crossStrokes', 'crossAngle']);
+    expect(shown('cross-hatch', { crossStrokes: 'ruled' }, { horizon: true })).toEqual(['crossDirections', 'crossSpacing']);
+  });
+
   it('treats a missing context or option bag as the defaults', () => {
     const angle = ALGORITHMS['hillshade-hatching'].options.find((o) => o.key === 'angle');
     expect(optionVisible(angle, {}, undefined)).toBe(false);

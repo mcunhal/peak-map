@@ -320,6 +320,34 @@ export const PARAM_INFO = {
       'For cast shadow: draws the edge of the shadow, where the sunlight stops, with the layer\'s second pen. With no fill it is the whole drawing: a line that wraps the ground where light turns to dark, whether the dark is a shadow thrown by a ridge or a slope turned from the sun.',
     related: ['shadowFill', 'shadowAltitude'],
   },
+  crossDirections: {
+    label: 'Directions',
+    units: '1 to 4',
+    what:
+      'For engraving cross-hatch: how many directions of hatching build up the shadow. The first is drawn in the faintest shadow, the next where it is darker, and so on: with three, they start at a quarter, a half and three quarters of full shadow. Each direction has its own pen, so a deeper layer can be a darker or finer one. Level ground and faces turned to the light stay white.',
+    related: ['crossSpacing', 'crossStrokes', 'sunAzimuth'],
+  },
+  crossSpacing: {
+    label: 'Hatch spacing',
+    units: 'mm between lines',
+    what:
+      'For engraving cross-hatch: the distance between neighbouring strokes of one direction. The tone comes from how many directions overlap, not from the spacing, so it is the same everywhere a direction is drawn.',
+    related: ['crossDirections', 'crossStrokes'],
+  },
+  crossStrokes: {
+    label: 'Strokes',
+    units: 'following the ground or straight',
+    what:
+      'For engraving cross-hatch: following the ground bends each direction with the terrain, the first along the contours, the second down the slope, the third and fourth across the slope at 45°. Straight rules are the etched-plate look, at the hatch angle and then 90°, 45° and 135° from it. The camera view always follows the ground: a straight rule on the map is not straight in perspective.',
+    related: ['crossAngle', 'crossDirections'],
+  },
+  crossAngle: {
+    label: 'Hatch angle',
+    units: 'degrees',
+    what:
+      'For engraving cross-hatch with straight rules: the angle of the first direction, measured on the sheet. The others are 90°, 45° and 135° from it.',
+    related: ['crossStrokes'],
+  },
   hachureMinStroke: {
     label: 'Shortest stroke',
     units: 'mm',
