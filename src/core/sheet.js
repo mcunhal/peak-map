@@ -82,7 +82,8 @@ export function planMapView(request) {
  * @param {object} field
  * @param {object} range  - `computeRange` of the field
  * @param {object} [options] - `cache`: the render cache, if results are kept
- * @returns {{layers: Array, report: Array}}
+ * @returns {{layers: Array, report: Array, camera: {eye: number, ground: number}}}
+ *   `camera` is the eye height used and the exaggeration base (`groundUnderCamera`)
  */
 export function composeMapView(request, plan, field, range, { cache } = {}) {
   const {
@@ -269,6 +270,12 @@ export function planCameraView(request) {
   const { page: pageSettings = {}, camera: cameraSettings = {} } = request;
 
   const camera = { ...HORIZON_DEFAULTS, ...cameraSettings };
+  // A camera set above sea level must be completed by `completeFlyCamera` first
+  // (the ground at its foot is read from tiles, which this pure step cannot do);
+  // otherwise its altitude would be read as a height above the ground.
+  if (camera.altitudeReference === 'sea' && !Number.isFinite(camera.eye)) {
+    throw new Error('A camera set above sea level needs its eye worked out from the ground first');
+  }
   if (!Number.isFinite(camera.lng) || !Number.isFinite(camera.lat)) {
     throw new Error('The horizon view needs a camera position');
   }
@@ -308,7 +315,8 @@ export function planCameraView(request) {
  * The camera view from a built field to finished layers (no short-stroke
  * settling or ordering yet: see `finishLayers`). Completes `plan.camera`.
  *
- * @returns {{layers: Array, report: Array}}
+ * @returns {{layers: Array, report: Array, camera: {eye: number, ground: number}}}
+ *   `camera` is the eye height used and the exaggeration base (`groundUnderCamera`)
  */
 export function composeCameraView(request, plan, field, range, { cache } = {}) {
   const {
@@ -332,7 +340,7 @@ export function composeCameraView(request, plan, field, range, { cache } = {}) {
   const lift = liftFromRange(liftMm, range);
   if (lift) Object.assign(camera, lift);
 
-  let { layers, points: places } = buildHorizonLayers({
+  let { layers, points: places, buffers } = buildHorizonLayers({
     points: markers.map((m) => ({ lat: m.lat, lon: m.lng })),
     field,
     region,
@@ -359,7 +367,7 @@ export function composeCameraView(request, plan, field, range, { cache } = {}) {
   };
   const marked = addMarkersToLayers(layers, markers, places, page.drawable, values);
   layers = addTextToLayers(marked.layers, filledText(request.text, values), page.drawable, { lookDown: camera.pitch });
-  return { layers, report: marked.report };
+  return { layers, report: marked.report, camera: { eye: buffers.eye, ground: buffers.ground } };
 }
 
 /**

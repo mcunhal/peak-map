@@ -19,6 +19,8 @@ import {
 } from '../core/sheet';
 import { composeFrame } from '../core/frameCompose';
 import { sampleDims, farDims, frameFieldKeys, buildFrameResponse } from '../frame/frameJob';
+import { groundAtPoints, GROUND_ZOOM } from '../dem/groundAtPoints';
+import { completeFlyCamera } from '../frame/flyCamera';
 import { assertExportable } from '../renderPolicy';
 import { createRenderCache, createRecentMemo, cacheKey, GEOMETRY_PRECISION } from '../core/renderCache';
 
@@ -28,6 +30,8 @@ let currentJob = 0;
  * true render never reset each other's `stillCurrent()`; 'abandon' names the kind.
  */
 let currentFrameJob = 0;
+/** The ground job the worker is on; its own slot, like the frame job's. */
+let currentGroundJob = 0;
 
 /**
  * The last four elevation fields built, and what each was built from.
@@ -109,6 +113,14 @@ self.onmessage = async (event) => {
     return;
   }
 
+  if (type === 'abandon' && kind === 'ground') {
+    if (currentGroundJob === id) {
+      currentGroundJob = 0;
+      self.postMessage({ id, type: 'abandoned' });
+    }
+    return;
+  }
+
   if (type === 'abandon') {
     // Handled only when the running job yields at an await, so one stuck in a long
     // synchronous algorithm loop finishes that loop first. Clearing currentJob
@@ -125,6 +137,19 @@ self.onmessage = async (event) => {
       self.postMessage({ id, type: 'done', result: runExport(optimize, style) });
     } catch (error) {
       self.postMessage({ id, type: 'error', message: error.message || String(error) });
+    }
+    return;
+  }
+
+  if (type === 'ground') {
+    // Heights at a few places, in metres, null where there is no data. Not a
+    // render and not a frame: it touches neither's slot.
+    currentGroundJob = id;
+    try {
+      const heights = await ground(request);
+      if (currentGroundJob === id) self.postMessage({ id, type: 'done', result: heights });
+    } catch (error) {
+      if (currentGroundJob === id) self.postMessage({ id, type: 'error', message: error.message || String(error) });
     }
     return;
   }
@@ -160,6 +185,16 @@ self.onmessage = async (event) => {
     }
   }
 };
+
+/**
+ * The ground job: the DEM's elevation at `points` ({lng, lat}), metres or null.
+ * See `dem/groundAtPoints.js`.
+ */
+async function ground({ sourceId = 'terrarium', points = [] }) {
+  const source = getDemSource(sourceId);
+  if (!source) throw new Error(unavailableReason(sourceId));
+  return groundAtPoints({ source, points, zoom: GROUND_ZOOM, loadTile: loadTilePixels });
+}
 
 /**
  * The Frame view's job: the near and far plan fields on whole DEM tiles, and the
@@ -306,22 +341,41 @@ async function render(request, progress, stillCurrent) {
  * the ground, which near the horizon would be unreadable. There is no
  * over-plot, because the ground runs off the bottom of the sheet by design.
  */
-async function renderHorizon(request, progress, stillCurrent) {
+async function renderHorizon(supplied, progress, stillCurrent) {
   const {
     sourceId = 'terrarium',
     optimize: optimizeSettings = {},
     machine = {},
     background = null,
-  } = request;
-  const algorithmOptions = request.sheetOptions || request.algorithmOptions || {};
+  } = supplied;
+  const algorithmOptions = supplied.sheetOptions || supplied.algorithmOptions || {};
+  const source = getDemSource(sourceId);
+  if (!source) throw new Error(unavailableReason(sourceId));
+
+  // A camera set above sea level is never under the ground: read the ground at
+  // its foot, raise the eye if it must be, and aim it (see `flyCamera.js`).
+  let request = supplied;
+  let lifted = false;
+  if (supplied.camera?.altitudeReference === 'sea') {
+    progress('Reading the ground under the camera', 0);
+    const { lng, lat } = supplied.camera;
+    const [groundFoot] = await groundAtPoints({
+      source,
+      points: [{ lng, lat }],
+      zoom: GROUND_ZOOM,
+      loadTile: loadTilePixels,
+    });
+    if (!stillCurrent()) return null;
+    const completed = completeFlyCamera(supplied.camera, groundFoot);
+    request = { ...supplied, camera: completed.camera };
+    lifted = completed.geometry.lifted;
+  }
 
   const plan = planCameraView(request);
   const { page, regionInputs, region, fieldWidth, fieldHeight } = plan;
   const { nearDistance, farDistance } = region.camera;
 
   let field, zoom = null, tileCount = 0, missingTiles = 0;
-  const source = getDemSource(sourceId);
-  if (!source) throw new Error(unavailableReason(sourceId));
   ({ field, zoom, tileCount, missingTiles } = await memoField(
     fieldKey(['horizon', sourceId, regionInputs, fieldWidth, fieldHeight]),
     progress,
@@ -371,6 +425,9 @@ async function renderHorizon(request, progress, stillCurrent) {
     metrics: raw.metrics,
     penPlan: raw.penPlan,
     optimized: false,
+    // The eye used (absolute), the ground it is exaggerated about, and whether
+    // it was raised off the ground; for 'target' cameras too, never lifted.
+    camera: { eye: composed.camera.eye, ground: composed.camera.ground, lifted },
     // For the map: the ground the view covers, to draw as a wedge.
     horizon: { outline: region.outline, nearDistance, farDistance },
   };

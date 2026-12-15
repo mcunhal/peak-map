@@ -73,7 +73,9 @@ export function frameHeight(z, d2, { ground, exaggeration, drop }) {
 /**
  * @param {object} p
  * @param {object} p.camera   - `cameraSettings()`'s shape (lng/lat is the foot)
- * @param {number} p.ground   - elevation at the target; the eye is `ground + altitude`
+ * @param {number} p.ground   - the exaggeration base (`rasteriseHorizon`'s `ground`)
+ * @param {number} [p.eye]    - the eye's elevation, absolute (a camera set above sea
+ *   level); without it the eye is `ground + camera.altitude`
  * @param {object} p.drawable - {x, y, width, height} in mm
  * @param {number} [p.pxPerMm]
  * @param {number} [p.curvature]    - 0..1
@@ -85,6 +87,7 @@ export function frameHeight(z, d2, { ground, exaggeration, drop }) {
 export function frameCamera({
   camera,
   ground,
+  eye: absoluteEye = null,
   drawable,
   pxPerMm = 4,
   curvature = 0,
@@ -111,7 +114,7 @@ export function frameCamera({
   const spanX = bw / pxPerMm; // mm
   const spanY = bh / pxPerMm;
   const drop = curvatureDrop(curvature);
-  const eyeZ = ground + camera.altitude;
+  const eyeZ = Number.isFinite(absoluteEye) ? absoluteEye : ground + camera.altitude;
   const foot = lngLatToLocal(camera.lng, camera.lat, origin);
   const eye = [foot[0], foot[1], eyeZ];
   const far = ((camera.maxDistance || 40000) + camera.altitude) * 1.5;

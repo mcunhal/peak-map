@@ -35,8 +35,8 @@
  * a few metres in position. Curvature of the Earth matters for *height* at that
  * range — 280m at 60km — and is applied by the renderer, not here.
  */
-const METRES_PER_DEGREE_LAT = 110574;
-const METRES_PER_DEGREE_LNG = 111320;
+export const METRES_PER_DEGREE_LAT = 110574;
+export const METRES_PER_DEGREE_LNG = 111320;
 const DEG = Math.PI / 180;
 
 /**

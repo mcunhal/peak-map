@@ -29,6 +29,11 @@ let exportQueue = [];
  * cancel each other. The worker keeps a matching separate current-job id.
  */
 let frameJob = null;
+/**
+ * The ground job in flight (elevation at a few places): {id}. Its own slot, like
+ * the frame job's, superseded by a newer call and never cancelling a render.
+ */
+let groundJob = null;
 let recentMs = [];
 let timer = null;
 
@@ -109,6 +114,7 @@ function ensureWorker() {
     }
 
     if (frameJob && frameJob.id === id && type !== 'progress') frameJob = null;
+    if (groundJob && groundJob.id === id && type !== 'progress') groundJob = null;
 
     if (type === 'abandoned') {
       settle(id, 'reject', cancelled('Abandoned for a newer render'));
@@ -126,6 +132,7 @@ function ensureWorker() {
     running = null;
     queued = null;
     frameJob = null;
+    groundJob = null;
     exportQueue = [];
     stopTimer();
     for (const [id, job] of pending) {
@@ -153,6 +160,7 @@ export function cancelPending(reason = 'Superseded by a newer render') {
   stopTimer();
   for (const [id, job] of pending) {
     if (frameJob && id === frameJob.id) continue;
+    if (groundJob && id === groundJob.id) continue;
     pending.delete(id);
     job.reject(cancelled(reason));
   }
@@ -205,6 +213,32 @@ export function requestFrame(request, onProgress) {
   });
   frameJob = { id };
   ensureWorker().postMessage({ id, type: 'frame', request });
+  return promise;
+}
+
+/**
+ * The ground's elevation at some places, in metres (null where there is no
+ * data), in the worker that holds the tile cache. One at a time: a newer call
+ * supersedes the older (which settles as cancelled). It never touches a render
+ * or a frame job, and `cancelPending` leaves it alone.
+ *
+ * @param {Array<{lng:number,lat:number}>} points
+ * @param {string} [sourceId]
+ * @returns {Promise<Array<number|null>>}
+ */
+export function requestGround(points, sourceId = 'terrarium') {
+  if (groundJob) {
+    const old = groundJob;
+    groundJob = null;
+    ensureWorker().postMessage({ type: 'abandon', kind: 'ground', id: old.id });
+    settle(old.id, 'reject', cancelled('Superseded by a newer ground request'));
+  }
+  const id = nextId++;
+  const promise = new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject, onProgress: null });
+  });
+  groundJob = { id };
+  ensureWorker().postMessage({ id, type: 'ground', request: { sourceId, points } });
   return promise;
 }
 

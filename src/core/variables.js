@@ -114,7 +114,8 @@ export function cameraViewValues({ camera, region, field, page, range }) {
     lon,
     elevation: heightAt(field, at.x, at.y),
     ...rangeValues(range),
-    altitude: camera.altitude,
+    // A camera set above sea level reports its eye; otherwise metres above the target.
+    altitude: Number.isFinite(camera.eye) ? camera.eye : camera.altitude,
     lens: camera.fov,
     distance: camera.distance,
     lookdown: camera.pitch,

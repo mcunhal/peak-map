@@ -169,3 +169,59 @@ describe('renderService frame jobs', () => {
     expect(await r).toBe('R');
   });
 });
+
+describe('renderService ground jobs', () => {
+  it('requestGround posts a ground message and resolves with the heights', async () => {
+    const g = svc.requestGround([{ lng: 1, lat: 2 }], 'terrarium');
+    expect(w().posted[0]).toMatchObject({ type: 'ground', request: { sourceId: 'terrarium', points: [{ lng: 1, lat: 2 }] } });
+    w().reply({ id: w().posted[0].id, type: 'done', result: [812.5] });
+    expect(await g).toEqual([812.5]);
+  });
+
+  it('a newer ground request supersedes an older and abandons it in the worker', async () => {
+    const a = settle(svc.requestGround([{ lng: 1, lat: 1 }]));
+    const b = svc.requestGround([{ lng: 2, lat: 2 }]);
+    expect(svc.isCancellation((await a).err)).toBe(true);
+    const oldId = w().posted[0].id;
+    expect(w().posted[1]).toMatchObject({ type: 'abandon', kind: 'ground', id: oldId });
+    expect(w().posted[2]).toMatchObject({ type: 'ground', request: { points: [{ lng: 2, lat: 2 }] } });
+    w().reply({ id: oldId, type: 'done', result: [1] });
+    w().reply({ id: w().posted[2].id, type: 'done', result: [2] });
+    expect(await b).toEqual([2]);
+  });
+
+  it('never cancels a render or a frame, and is not cancelled by them or by cancelPending', async () => {
+    const r = svc.requestRender({ n: 1 });
+    const f = svc.requestFrame({ k: 1 });
+    const g = svc.requestGround([{ lng: 1, lat: 1 }]);
+    expect(w().posted.some((m) => m.type === 'abandon')).toBe(false);
+    const r2 = settle(svc.requestRender({ n: 2 }));
+    svc.cancelPending();
+    expect(svc.isCancellation((await r2).err)).toBe(true);
+    const gid = w().posted.find((m) => m.type === 'ground').id;
+    const fid = w().posted.find((m) => m.type === 'frame').id;
+    w().reply({ id: gid, type: 'done', result: [5] });
+    w().reply({ id: fid, type: 'done', result: 'F' });
+    expect(await g).toEqual([5]);
+    expect(await f).toBe('F');
+    r.catch(() => {});
+  });
+
+  it('a ground error rejects only the ground request', async () => {
+    const g = settle(svc.requestGround([]));
+    const r = svc.requestRender({ n: 1 });
+    w().reply({ id: w().posted[0].id, type: 'error', message: 'no tiles' });
+    expect((await g).err.message).toBe('no tiles');
+    w().reply({ id: w().posted[1].id, type: 'done', result: 'R' });
+    expect(await r).toBe('R');
+  });
+
+  it('a render does not cancel a ground request', async () => {
+    const g = svc.requestGround([{ lng: 1, lat: 1 }]);
+    const r = svc.requestRender({ n: 1 });
+    w().reply({ id: w().posted[1].id, type: 'done', result: 'R' });
+    expect(await r).toBe('R');
+    w().reply({ id: w().posted[0].id, type: 'done', result: [9] });
+    expect(await g).toEqual([9]);
+  });
+});

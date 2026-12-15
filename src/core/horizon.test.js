@@ -131,6 +131,47 @@ describe('rasteriseHorizon', () => {
   });
 });
 
+describe('an absolute eye', () => {
+  const W = 120, H = 180;
+  const field = fieldOn(region, W, H, (depth, across) => 500 + 300 * Math.sin(depth / 900) * Math.cos(across / 700));
+  const same = (a, b) => {
+    for (const key of ['FX', 'FY', 'Z', 'D', 'ZC', 'skyline']) {
+      expect(a[key].length).toBe(b[key].length);
+      for (let i = 0; i < a[key].length; ++i) {
+        if (!Object.is(a[key][i], b[key][i])) throw new Error(`${key}[${i}] differs: ${a[key][i]} vs ${b[key][i]}`);
+      }
+    }
+    expect(a.eye).toBe(b.eye);
+    expect(a.ground).toBe(b.ground);
+  };
+
+  it('with eye = ground + altitude gives the same buffers as today', () => {
+    const today = rasteriseHorizon(field, region, { drawable, altitude: 300, pitch: 10 });
+    const given = rasteriseHorizon(field, region, { drawable, altitude: 300, pitch: 10, eye: today.ground + 300 });
+    same(today, given);
+  });
+
+  it('uses the eye it is given, and still reports the ground it is exaggerated about', () => {
+    const today = rasteriseHorizon(field, region, { drawable, altitude: 300, pitch: 10 });
+    const high = rasteriseHorizon(field, region, { drawable, altitude: 300, pitch: 10, eye: today.ground + 900 });
+    expect(high.eye).toBe(today.ground + 900);
+    expect(high.ground).toBe(today.ground);
+  });
+
+  it('keeps buffers apart by eye in the render cache', () => {
+    const cache = createRenderCache();
+    const camera = { altitude: 300, pitch: 10, exaggeration: 1 };
+    const draw = (extra) => buildHorizonLayers({ field, region, page, cache, camera: { ...camera, ...extra }, algorithmIds: ['ridgeline'], algorithmOptions: {} }).buffers;
+    const low = draw({ eye: 800 });
+    const high = draw({ eye: 1400 });
+    expect(high).not.toBe(low);
+    expect(high.eye).toBe(1400);
+    expect(low.eye).toBe(800);
+    // The same eye again is the same, cached buffers.
+    expect(draw({ eye: 800 })).toBe(low);
+  });
+});
+
 describe('looking down from high up', () => {
   const W = 120, H = 180;
   const steep = createHorizonRegion({ lng: -7.6, lat: 40.3, heading: 0, pitch: 75, altitude: 3000, aspect: 1.5, maxDistance: 40000 });

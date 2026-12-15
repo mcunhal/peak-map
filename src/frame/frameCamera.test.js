@@ -3,6 +3,7 @@ import { frameCamera, frameHeight, lngLatToLocal, localToLngLat, curvatureDrop }
 import { cameraForTarget, autoAltitude, createHorizonRegion, sheetFootprint } from '../dem/horizonRegion';
 import { rasteriseHorizon, REFRACTION, EARTH_RADIUS } from '../core/horizon';
 import { createHeightField } from '../core/heightField';
+import { completeFlyCamera } from './flyCamera';
 
 const drawable = { x: 15, y: 15, width: 267, height: 180 };
 const aspect = drawable.width / drawable.height;
@@ -212,4 +213,99 @@ describe('at look-down 90 it frames what the map frames', () => {
       expect(mid[1]).toBeCloseTo(drawable.y + drawable.height / 2, 1);
     });
   }
+});
+
+/**
+ * A camera set above sea level, completed as the worker does, on the same hills.
+ * `groundFoot` is the ground at the foot; `altitude` the eye ASL.
+ */
+function seaScene(pitch, { altitude, groundFoot, heading = 20, curvature = 1, exaggeration = 2, liftMm = 0 }) {
+  const { camera, geometry } = completeFlyCamera(
+    { lng: target.lng, lat: target.lat, heading, pitch, fov: 50, altitude, maxDistance: 40000 },
+    groundFoot,
+  );
+  const region = createHorizonRegion({ ...camera, aspect, exaggeration });
+  const W = 160;
+  const H = 240;
+  const data = new Float32Array(W * H);
+  for (let y = 0; y < H; ++y) {
+    for (let x = 0; x < W; ++x) {
+      data[y * W + x] = GROUND + 400 * Math.sin(x / 9) * Math.cos(y / 11) + 300 * Math.sin((x + y) / 23);
+    }
+  }
+  const field = createHeightField({ width: W, height: H, data, region });
+  const liftMmPerMetre = liftMm / 800;
+  const liftBase = 700;
+  const buffers = rasteriseHorizon(field, region, {
+    drawable,
+    pxPerMm: 2,
+    altitude: camera.altitude,
+    eye: camera.eye,
+    pitch: camera.pitch,
+    exaggeration,
+    curvature,
+    liftMmPerMetre: liftMm ? liftMmPerMetre : undefined,
+    liftBase: liftMm ? liftBase : undefined,
+  });
+  const fc = frameCamera({
+    camera,
+    ground: buffers.ground,
+    eye: buffers.eye,
+    drawable,
+    pxPerMm: 2,
+    curvature,
+    exaggeration,
+    lift: liftMm ? liftMmPerMetre : 0,
+    liftBase,
+  });
+  return { camera, geometry, region, W, H, buffers, fc };
+}
+
+describe('frameCamera agrees with rasteriseHorizon.project for a camera above sea level', () => {
+  let worst = 0;
+  let compared = 0;
+  const cases = [
+    { name: 'lifted eye, pitch 30', pitch: 30, altitude: 900, groundFoot: 1200, lifted: true },
+    { name: 'clear eye, pitch 30, lift on', pitch: 30, altitude: 3200, groundFoot: 1200, lifted: false, liftMm: 12 },
+    { name: 'lifted eye, pitch 0', pitch: 0, altitude: 1100, groundFoot: 1200, lifted: true },
+    { name: 'clear eye, pitch 0', pitch: 0, altitude: 1900, groundFoot: 1200, lifted: false },
+    { name: 'lifted eye, pitch 89.5', pitch: 89.5, altitude: 1000, groundFoot: 1200, lifted: true, liftedLow: true },
+    { name: 'clear eye, pitch 89.5, lift on', pitch: 89.5, altitude: 4500, groundFoot: 1200, lifted: false, liftMm: 12 },
+  ];
+  for (const c of cases) {
+    it(`${c.name}: terrain points`, () => {
+      const { geometry, region, W, H, buffers, fc } = seaScene(c.pitch, c);
+      expect(geometry.lifted).toBe(c.lifted);
+      expect(buffers.eye).toBe(geometry.eye);
+      expect(fc.eye[2]).toBe(geometry.eye);
+      const rand = mulberry(c.pitch + 3);
+      let n = 0;
+      for (let i = 0; i < 200; ++i) {
+        const fx = rand() * (W - 1);
+        const fy = rand() * (H - 1);
+        const z = 800 + rand() * 1200;
+        const p = buffers.project(fx, fy, z);
+        const ll = region.sampleToLngLat(W, H, fx, fy);
+        const [x, y] = lngLatToLocal(ll.lng, ll.lat, fc.origin);
+        const page = fc.toPage(x, y, z);
+        if (!p) {
+          expect(page).toBeNull();
+          continue;
+        }
+        expect(page).not.toBeNull();
+        const [mx, my] = buffers.toMm(p.u, p.v);
+        const err = Math.hypot(page[0] - mx, page[1] - my);
+        worst = Math.max(worst, err);
+        expect(err).toBeLessThan(0.5);
+        ++n;
+      }
+      compared += n;
+      // A camera 10 m up looking straight down sees little of the 800-1999 m hills.
+      expect(n).toBeGreaterThan(c.liftedLow ? 50 : 100);
+      console.log(`sea camera ${c.name}: ${n} points, max error so far (mm):`, worst);
+    });
+  }
+  it('reports the worst error', () => {
+    console.log('max sea-camera terrain point error (mm):', worst, 'over', compared, 'points');
+  });
 });

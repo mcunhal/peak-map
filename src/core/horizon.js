@@ -223,6 +223,9 @@ function groundUnderCamera(field, region) {
  * @param {object} region - from createHorizonRegion
  * @param {object} options
  * @param {object} options.drawable - {x, y, width, height} in mm
+ * @param {number} [options.eye] - the eye's elevation in metres, absolute. Without
+ *   it the eye stands `altitude` above `ground`. It is part of the buffers' cache
+ *   key in `buildHorizonLayers` (via the camera), so a different eye never reuses them.
  * @returns {object} buffers and the projection that made them
  */
 export function rasteriseHorizon(field, region, options) {
@@ -241,7 +244,9 @@ export function rasteriseHorizon(field, region, options) {
   const sin = Math.sin(pitch * DEG);
   const cos = Math.cos(pitch * DEG);
   const ground = groundUnderCamera(field, region);
-  const eye = ground + altitude;
+  // An absolute eye (a camera placed above sea level) replaces ground + altitude.
+  // `ground` still comes from `groundUnderCamera`: it is the exaggeration base.
+  const eye = Number.isFinite(options.eye) ? options.eye : ground + altitude;
   const curvature = Number.isFinite(options.curvature) ? Math.min(1, Math.max(0, options.curvature)) : HORIZON_DEFAULTS.curvature;
   const drop = (curvature * (1 - REFRACTION)) / (2 * EARTH_RADIUS);
   const nearClip = 1;
