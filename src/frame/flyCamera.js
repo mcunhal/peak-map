@@ -77,6 +77,13 @@ function aimPlane(camera, groundFoot, eye) {
 export const CLEARANCE = 10;
 
 /**
+ * The highest the camera goes, metres above sea level: geostationary orbit,
+ * high enough to frame the whole Earth. Up there the drawing is a flat world
+ * map, not a ball: the curvature is the parabola every view uses.
+ */
+export const MAX_ALTITUDE = 36000000;
+
+/**
  * @param {object} p
  * @param {object} p.camera     - `altitude` (eye, metres ASL), `lng`, `lat`,
  *   `heading`, `pitch`, `fov`, and `maxDistance` (optional cap on `targetAhead`)

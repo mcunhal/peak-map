@@ -100,18 +100,18 @@ export default {
 <style lang='stylus'>
 @import('../variables.styl');
 
-/* Below the "Customize..." bar; docked, the bar is the panel's and this sits at the map's own top-left. */
+/* Below the "Customize..." bar and the progress strip under it; docked, the bar is the panel's and this sits at the map's own top-left, under the mode bar. */
 .map-search {
   position: absolute;
   z-index: 5;
-  top: 50px;
+  top: 62px;
   left: 8px;
   width: 240px;
   max-width: calc(100% - 16px);
   font-size: 13px;
   &.docked {
-    top: 8px;
-    left: calc(app-width + 8px);
+    top: 44px;
+    left: app-width + 8px;
   }
   .box {
     display: flex;

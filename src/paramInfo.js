@@ -38,7 +38,7 @@ export const PARAM_INFO = {
     label: 'Camera altitude (above sea level)',
     units: 'metres above sea level',
     what:
-      'How high the eye is above sea level, not above the ground: raising it moves the camera straight up and nothing else changes but the view. The camera is never under the ground. It stays at least 10 m above the ground it stands over, so a lower number is raised to that height (the panel says so), and moving it over higher ground lifts it, and keeps it lifted. The height above the ground is shown beside it once the elevation there has loaded.',
+      'How high the eye is above sea level, not above the ground: raising it moves the camera straight up and nothing else changes but the view. The camera is never under the ground. It stays at least 10 m above the ground it stands over, so a lower number is raised to that height (the panel says so), and moving it over higher ground lifts it, and keeps it lifted. The height above the ground is shown beside it once the elevation there has loaded. The slider runs from sea level to 36,000 km (geostationary orbit, the whole Earth in view) on a log scale; shift-scroll over the map or in Frame climbs and lowers it too. Very high up the drawing is a flat world map, not a globe.',
     related: ['flyPosition', 'flyLookDown', 'cameraMode'],
   },
   flyHeading: {

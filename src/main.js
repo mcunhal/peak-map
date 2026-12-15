@@ -22,7 +22,8 @@ import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
 import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
 import { completeFlyCamera, placeFromMap } from './frame/flyCamera';
-import { followMapMove, centreAfterEdit, clearGround, tickEnd, panCamera } from './frame/flyMap';
+import { followMapMove, centreAfterEdit, clearGround, tickEnd, groundOffset, movePoint } from './frame/flyMap';
+import { applyFlyGesture } from './frame/flyGestures';
 import { placeTarget } from './lib/placeTarget';
 import { shouldTrueRender, needsFullRenderBeforeExport } from './renderPolicy';
 import { mapFromFrame, frameFromMap, fitZoom, trueRenderKey, exportReady, exportAction } from './frame/frameSync';
@@ -59,7 +60,7 @@ appState.restyle = restyle;
 appState.updateFootprint = updateFootprint;
 appState.updateMarkerDots = updateMarkerDots;
 appState.goToPlace = goToPlace;
-appState.mapCentre =() => (map ? map.getCenter() : null);
+appState.mapCentre = () => (map ? map.getCenter() : null);
 appState.pickPoint = pickPoint;
 appState.pickSheetPoint = pickSheetPoint;
 appState.cancelPick = cancelPick;
@@ -114,6 +115,8 @@ function init() {
   });
 
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+  // Captured on the map's own element, before MapLibre's zoom sees the wheel.
+  map.getContainer().addEventListener('wheel', climbFlyCameraOnWheel, { capture: true, passive: false });
   listenToEvents(true);
 
   map.on('load', () => {
@@ -529,20 +532,21 @@ function followMapToFlyCamera() {
 
 /**
  * A search result was picked: the map goes there (`placeTarget`), and a fly
- * camera comes along by the ground offset the map's centre moved by, which a
- * zoom alone would leave behind. The camera's watcher renders.
+ * camera comes along, standing where it stood from the map's centre, in metres
+ * east and north. Not `panCamera`: over a jump of a continent, one latitude's
+ * metres per degree puts the camera tens of km off. The camera's watcher renders.
  */
 function goToPlace(place) {
   const target = placeTarget(place);
   if (!map || !target) return;
   const before = mapNow();
   withSyncingFly(() => {
-    if (target.bounds) map.fitBounds(target.bounds, { padding: 40, maxZoom: 14, animate: false });
+    if (target.bounds) map.fitBounds(target.bounds, { padding: 40, maxZoom: 14, bearing: map.getBearing(), animate: false });
     else map.jumpTo({ center: target.center, zoom: target.zoom });
   });
   if (!flying() || appState.viewMode === 'frame') return;
-  const next = panCamera(appState.flyCamera, before, mapNow());
-  if (next === appState.flyCamera) return;
+  const cam = appState.flyCamera;
+  const next = { ...cam, ...movePoint(mapNow(), groundOffset(before, cam)) };
   flyOwnCamera = next;
   appState.flyRaised = false;
   appState.flyCamera = next;
@@ -591,6 +595,24 @@ function setFlyCamera(patch) {
   const cam = { ...appState.flyCamera, ...patch };
   appState.flyCamera = cam;
   liftFlyCamera(flyGroundAt(cam), true);
+}
+
+/**
+ * Shift-scroll over the map climbs or lowers a fly camera, as it does in Frame
+ * (`climb` in flyGestures.js): wheel up climbs. Without shift, or with no fly
+ * camera, the wheel is the map's zoom.
+ */
+function climbFlyCameraOnWheel(event) {
+  if (!event.shiftKey || !flying() || appState.viewMode === 'frame') return;
+  event.preventDefault();
+  event.stopPropagation();
+  const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1;
+  // Shift often turns the wheel sideways (deltaX); either is the amount.
+  const deltaY = (event.deltaY || event.deltaX) * unit;
+  if (!deltaY) return;
+  const groundAt = (lng, lat) => flyGroundAt({ lng, lat });
+  const { camera } = applyFlyGesture(appState.flyCamera, { type: 'climb', deltaY }, { groundAt });
+  if (camera.altitude !== appState.flyCamera.altitude) setFlyCamera({ altitude: camera.altitude });
 }
 
 /** Raises the camera over `ground` (metres) if it is below it; marks it raised. */

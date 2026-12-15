@@ -24,8 +24,14 @@
       <div class='row'>
         <div class='col'>Altitude (m)<param-info k='flyAltitude'></param-info></div>
         <div class='col c-2'>
-          <input type='number' class='wide-number' step='10' :value='flyField(flyCamera.altitude, 0)' @change='setFlyNumber("altitude", $event, -500, 100000)' aria-label='Camera altitude above sea level'>
+          <input type='number' class='wide-number' step='10' :value='flyField(flyCamera.altitude, 0)' @change='setFlyNumber("altitude", $event, -500, maxAltitude)' aria-label='Camera altitude above sea level'>
           <span class='unit'>above sea level</span>
+        </div>
+      </div>
+      <div class='row'>
+        <div class='col'></div>
+        <div class='col c-2'>
+          <input type='range' min='0' max='1000' step='1' :value='flyAltitudeSlider' @input='setFlyAltitudeSlider($event.target.value)' aria-label='Camera altitude slider'>
         </div>
       </div>
       <div class='row' v-if='flyHeightAboveGround !== null || flyRaised'>
@@ -211,11 +217,17 @@ import ParamInfo from '../ParamInfo.vue';
 import panelMixin from './panelMixin';
 import { liftWeight } from '../../dem/horizonRegion';
 import { viewLightAzimuth } from '../../lighting';
+import { MAX_ALTITUDE } from '../../frame/flyCamera';
 
 // Altitude is set on a log slider, 100 m to 100 km: the difference between
 // 200 and 400 m matters as much as between 20 and 40 km.
 const ALT_MIN = 100;
 const ALT_DECADES = 3;
+
+// The fly camera's altitude slider, log scale from sea level to MAX_ALTITUDE:
+// the slider reads log(altitude + FLY_ALT_OFFSET), so its left end is exactly 0.
+const FLY_ALT_OFFSET = 10;
+const FLY_ALT_SPAN = Math.log10((MAX_ALTITUDE + FLY_ALT_OFFSET) / FLY_ALT_OFFSET);
 
 /** The lens presets, in mm: 24 and 35 wide, 50 normal, 85 to 200 long. */
 const LENS_PRESETS = [24, 35, 50, 85, 135, 200];
@@ -234,6 +246,14 @@ export default {
     lensPreset() {
       const mm = this.flyCamera ? Number(this.flyCamera.focalMm) : NaN;
       return LENS_PRESETS.find((p) => Math.abs(p - mm) < 0.5) || '';
+    },
+    maxAltitude() {
+      return MAX_ALTITUDE;
+    },
+    /** Where the fly camera's altitude sits on its slider, 0 to 1000. */
+    flyAltitudeSlider() {
+      const a = Math.min(MAX_ALTITUDE, Math.max(0, Number(this.flyCamera && this.flyCamera.altitude) || 0));
+      return Math.round((Math.log10((a + FLY_ALT_OFFSET) / FLY_ALT_OFFSET) / FLY_ALT_SPAN) * 1000);
     },
     /** The eye above the ground under the camera, once that ground is known, else null. */
     flyHeightAboveGround() {
@@ -337,6 +357,13 @@ export default {
         return;
       }
       this.setFlyCamera({ [key]: Math.min(max, Math.max(min, n)) });
+    },
+    /** The altitude slider: sea level at 0, the whole Earth in view at 1000; under the ground is raised as typing is. */
+    setFlyAltitudeSlider(t) {
+      const a = FLY_ALT_OFFSET * Math.pow(10, (FLY_ALT_SPAN * Number(t)) / 1000) - FLY_ALT_OFFSET;
+      // Round to a sensible number of figures for the box above it.
+      const step = a < 1000 ? 10 : a < 10000 ? 50 : a < 100000 ? 500 : Math.pow(10, Math.floor(Math.log10(a)) - 2);
+      this.setFlyCamera({ altitude: Math.min(MAX_ALTITUDE, Math.round(a / step) * step) });
     },
     setFlyHeading(event) {
       const n = Number(event.target.value);

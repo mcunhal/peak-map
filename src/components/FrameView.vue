@@ -42,7 +42,7 @@ import { needsFrameJob } from '../frame/frameKey';
 import { applyGesture } from '../frame/frameGestures';
 import { frameCamera } from '../frame/frameCamera';
 import { applyFlyGesture } from '../frame/flyGestures';
-import { CLEARANCE, focalToFov } from '../frame/flyCamera';
+import { CLEARANCE, MAX_ALTITUDE, focalToFov } from '../frame/flyCamera';
 import { frameSetup, frameRequestParts, nearMetresPerSample, fitSheetRect, groundAtFrame, isFlying } from '../frame/frameState';
 import { sheetFootprint } from '../dem/horizonRegion';
 import { getDemSource } from '../dem/sources';
@@ -56,8 +56,8 @@ const DPR_MAX = 2;
 /** The lenses the buttons offer, mm; the slider is 12 to 400 mm on a log scale. */
 const LENS_PRESETS = [24, 35, 50, 85, 135, 200];
 const LENS_RANGE = [Math.log(12), Math.log(400)];
-/** The height slider: 10 m to 20 km above the ground, log scale. */
-const HEIGHT_RANGE = [Math.log(10), Math.log(20000)];
+/** The height slider: 10 m above the ground to the whole Earth in view, log scale. */
+const HEIGHT_RANGE = [Math.log(CLEARANCE), Math.log(MAX_ALTITUDE)];
 /** Metres of the camera's height above the ground, at or under which a settled move asks the worker for the ground. */
 const NEAR_GROUND = 300;
 /** Quiet time, ms, after the last fly gesture, before the worker is asked for the ground at the foot. */

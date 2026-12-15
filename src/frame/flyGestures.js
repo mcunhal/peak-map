@@ -30,7 +30,7 @@
  * changed), and whether the clamp raised the eye.
  */
 import { MAX_PITCH } from '../dem/horizonRegion';
-import { CLEARANCE, focalToFov, fovToFocal } from './flyCamera';
+import { CLEARANCE, MAX_ALTITUDE, focalToFov, fovToFocal } from './flyCamera';
 
 export const FLY_LIMITS = {
   headingPerPx: 0.3,
@@ -38,7 +38,8 @@ export const FLY_LIMITS = {
   flyPerNotch: 0.25,
   // Metres a wheel notch flies at least.
   minFlyStep: 50,
-  maxHeight: 50000,
+  // Up to the whole Earth in view.
+  maxHeight: MAX_ALTITUDE,
 };
 
 const DEG = Math.PI / 180;
