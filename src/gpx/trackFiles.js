@@ -19,6 +19,15 @@ const STYLE_KEYS = ['color', 'width', 'lineStyle'];
 let seed = 0;
 const nextId = (prefix) => `${prefix}${++seed}`;
 
+/** Carry the id counter on above the files restored from storage (`f3`, `f3s4`), so a new file never repeats one. */
+export function reserveTrackIds(files) {
+  for (const file of files || []) {
+    for (const id of [file.id, ...(file.sections || []).map((s) => s.id)]) {
+      for (const digits of String(id).match(/\d+/g) || []) seed = Math.max(seed, Number(digits));
+    }
+  }
+}
+
 /**
  * @param {string} fileName - as dropped, e.g. "estrela.gpx"
  * @param {Array<{name, points}>} parsedSections - straight from `parseGpx`

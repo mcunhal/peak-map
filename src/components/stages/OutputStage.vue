@@ -98,6 +98,10 @@
         <a href='#' @click.prevent='copyDebugInfo' class='col export'>{{debugCopied ? 'Copied!' : 'Copy debug info'}}</a>
         <span class='col c-2'>Your settings, view and what was drawn, as text to paste into a bug report.</span>
       </div>
+      <div class='row'>
+        <a href='#' @click.prevent='resetToDefaults' class='col export'>Reset to defaults</a>
+        <span class='col c-2'>Forget the settings saved in this browser and start again from the defaults.</span>
+      </div>
       <div class='row' v-if='vpypeRecipe'>
         <div class='col'>vpype</div>
         <div class='col c-2'><pre class='recipe'>{{vpypeRecipe}}</pre></div>
@@ -125,6 +129,7 @@
 import ParamInfo from '../ParamInfo.vue';
 import panelMixin, { download } from './panelMixin';
 import appState from '../../appState';
+import { clearSaved } from '../../persist';
 
 /** What comes out: the optimizer, this plot's figures, the pen plan and the exports. */
 export default {
@@ -140,6 +145,13 @@ export default {
     doExportPenPlan() {
       if (!this.penPlan) return;
       download(new Blob([this.penPlan.text], { type: 'text/plain' }), (this.mapName || 'peak-map') + '-pens.txt');
+    },
+
+    resetToDefaults() {
+      if (!window.confirm('Reset every setting to its default? Your settings and map position saved in this browser are lost.')) return;
+      clearSaved();
+      // Without the hash, or the reload would keep the place.
+      window.location.href = window.location.pathname + window.location.search;
     },
 
     async copyDebugInfo() {

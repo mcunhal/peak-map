@@ -108,6 +108,7 @@ import OutputStage from './components/stages/OutputStage.vue';
 import panelMixin from './components/stages/panelMixin';
 import { PARAM_INFO } from './paramInfo';
 import { loadProfiles } from './penProfiles';
+import { snapshotSettings, autosave } from './persist';
 import { drapeAfterSelection } from './lighting';
 import { GEOMETRY_INPUTS, DEEP_INPUTS, MIXED_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS } from './renderInputs';
 import { layerGeometryKey } from './core/layerKey';
@@ -144,8 +145,12 @@ export default {
       clearTimeout(this.renderTimer);
       this.renderTimer = null;
     };
+    // A panel restored open and wide is docked from the start; the wantsDock watcher only sees changes.
+    this.settingsDocked = this.wantsDock;
     appState.init();
     appState.penProfiles = loadProfiles();
+    // Settings are saved shortly after the last change; see persist.js.
+    this.$watch(() => snapshotSettings(appState), autosave(appState), { deep: true });
 
     // Re-render on any setting that changes the geometry. Doing this by list
     // rather than a deep watcher on everything keeps typing in a number field
