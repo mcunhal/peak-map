@@ -22,7 +22,8 @@ import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
 import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
 import { completeFlyCamera, placeFromMap } from './frame/flyCamera';
-import { followMapMove, centreAfterEdit, clearGround, tickEnd } from './frame/flyMap';
+import { followMapMove, centreAfterEdit, clearGround, tickEnd, panCamera } from './frame/flyMap';
+import { placeTarget } from './lib/placeTarget';
 import { shouldTrueRender, needsFullRenderBeforeExport } from './renderPolicy';
 import { mapFromFrame, frameFromMap, fitZoom, trueRenderKey, exportReady, exportAction } from './frame/frameSync';
 
@@ -57,7 +58,8 @@ appState.redrawPreview = redrawPreview;
 appState.restyle = restyle;
 appState.updateFootprint = updateFootprint;
 appState.updateMarkerDots = updateMarkerDots;
-appState.mapCentre = () => (map ? map.getCenter() : null);
+appState.goToPlace = goToPlace;
+appState.mapCentre =() => (map ? map.getCenter() : null);
 appState.pickPoint = pickPoint;
 appState.pickSheetPoint = pickSheetPoint;
 appState.cancelPick = cancelPick;
@@ -522,6 +524,29 @@ function followMapToFlyCamera() {
   appState.flyCamera = next;
   markStale();
   // New ground under the foot: the worker lifts the eye over it, and so does the camera we keep.
+  flyGroundAt(next);
+}
+
+/**
+ * A search result was picked: the map goes there (`placeTarget`), and a fly
+ * camera comes along by the ground offset the map's centre moved by, which a
+ * zoom alone would leave behind. The camera's watcher renders.
+ */
+function goToPlace(place) {
+  const target = placeTarget(place);
+  if (!map || !target) return;
+  const before = mapNow();
+  withSyncingFly(() => {
+    if (target.bounds) map.fitBounds(target.bounds, { padding: 40, maxZoom: 14, animate: false });
+    else map.jumpTo({ center: target.center, zoom: target.zoom });
+  });
+  if (!flying() || appState.viewMode === 'frame') return;
+  const next = panCamera(appState.flyCamera, before, mapNow());
+  if (next === appState.flyCamera) return;
+  flyOwnCamera = next;
+  appState.flyRaised = false;
+  appState.flyCamera = next;
+  markStale();
   flyGroundAt(next);
 }
 
