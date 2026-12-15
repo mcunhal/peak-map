@@ -212,8 +212,9 @@ export function buildRenderRequest(state, view, { draft = false } = {}) {
     title: state.mapName || 'peak map',
     // Today, where the user is, for the {date} variable.
     date: new Date().toLocaleDateString('en-CA'),
-    text: state.textItems.map((t) => ({ ...t })),
-    markers: placedMarkers(state),
+    // Each carries the paper to leave between its ink and the drawing round it.
+    text: state.textItems.map((t) => ({ ...t, gap: Number(state.letteringGap) })),
+    markers: placedMarkers(state).map((m) => ({ ...m, gap: Number(state.letteringGap) })),
   };
 }
 

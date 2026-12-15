@@ -412,7 +412,14 @@ export const PARAM_INFO = {
     units: 'a place, a symbol, size in mm, pen',
     what:
       'A symbol drawn at a coordinate: paste "latitude, longitude" (decimal, or degrees, minutes and seconds), add one at the map centre, or click the map. It stands upright on the sheet at the height of the ground there, with the drawing cleared beneath it. Where nearer ground hides the place it is left out unless "always show" is ticked, and the panel says so, as it does for a place that is not on the sheet. The flag and pin stand on the point; the rest are centred on it. The label may use the same variables as Text, with {lat}, {lon} and {ele} meaning this place. Symbols sharing a pen are one layer.',
-    related: ['textItems', 'lookDown'],
+    related: ['textItems', 'lookDown', 'letteringGap'],
+  },
+  letteringGap: {
+    label: 'Clear space round lettering and symbols',
+    units: 'mm of paper between the inks',
+    what:
+      'How much paper is left between the ink of text or a symbol and the ink of the drawing round it. The drawing is cut along the shapes of the letters and symbols, not round a box, so the lines run up to each letter, dip over the short ones and close in under the tails. The space is measured between the edges of the inks, so it allows for both pens\' widths: a 0.8 mm pen next to a 0.8 mm pen still leaves exactly this much. Raise it for lettering that stands apart from busy ground; 0 lets the lines touch the letters. Text items with "clear" unticked are not cleared at all.',
+    related: ['textItems', 'markers'],
   },
 
   // --- tracks --------------------------------------------------------------------------

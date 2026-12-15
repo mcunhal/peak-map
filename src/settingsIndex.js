@@ -52,6 +52,7 @@ export const SETTING_STAGE = {
   trackMode: 'overlays',
   textItems: 'overlays',
   markers: 'overlays',
+  letteringGap: 'overlays',
 
   paper: 'sheet',
   margin: 'sheet',

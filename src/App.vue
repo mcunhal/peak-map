@@ -171,11 +171,17 @@ export default {
     // The layers are both: a pen or a name only re-colours the last render, any
     // other change (technique, options, order, ...) needs the worker. A deep watch
     // cannot tell which it was, so compare the geometry key with the last one seen.
-    this.layerGeometry = layerGeometryKey(this.layers);
+    // With lettering on the sheet a pen's width is geometry as well (renderInputs.js).
+    const geometryKey = () => {
+      const lettering = appState.markers.length > 0
+        || appState.textItems.some((t) => t.clear !== false && String(t.text || '').trim());
+      return layerGeometryKey(this.layers, { penWidths: lettering });
+    };
+    this.layerGeometry = geometryKey();
     MIXED_INPUTS.forEach((key) => {
       this.unwatch.push(
         this.$watch(key, () => {
-          const geometry = layerGeometryKey(this.layers);
+          const geometry = geometryKey();
           if (geometry === this.layerGeometry) {
             if (this.shouldDraw && appState.restyle) appState.restyle();
           } else {

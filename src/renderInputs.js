@@ -27,6 +27,8 @@ export const GEOMETRY_INPUTS = [
   // Objects edited in place (pen, width and line style live inside them), so
   // they are watched deeply; see DEEP_INPUTS.
   'trackFiles', 'textItems', 'markers',
+  // The paper left round lettering and symbols, carried on each of them.
+  'letteringGap',
 ];
 
 /** The members of GEOMETRY_INPUTS that need a deep watch. */
@@ -40,6 +42,9 @@ export const DEEP_INPUTS = ['trackFiles', 'textItems', 'markers', 'flyCamera'];
  * render). A deep watch cannot tell the two apart, so App.vue watches it deeply
  * and compares `layerGeometryKey(layers)` with the last one seen: unchanged
  * means only pens or names moved, so it restyles; changed means it renders.
+ * With lettering or symbols on the sheet a pen's WIDTH is geometry too: the
+ * paper cleared round them allows for it (`clearAround`), so the key then
+ * carries the widths (`layerGeometryKey(layers, { penWidths: true })`).
  * `stylePens` reads the layers' pens, which is what a restyle applies.
  */
 export const MIXED_INPUTS = ['layers'];

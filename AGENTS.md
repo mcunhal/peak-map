@@ -834,6 +834,19 @@ To rasterise an SVG for inspection, headless Chrome works and needs no dependenc
   --screenshot=out.png wrapper.html
 ```
 
+## Clearing round lettering
+
+Text and symbols clear the drawing along their own strokes (`core/wrap.js`), not
+round a box: a line keeps `gap` (`letteringGap`, carried on each text item and
+marker in the request, 0.5 mm by default) of paper between its ink and theirs,
+so the distance from centre line to centre line is the gap plus half of both
+pens. A symbol's outlines are solid as well (a pin's head, a flag's pennant).
+A piece the cut makes that is shorter than the letters' cap height is dropped,
+or a word fills with dashes between its letters. Because the clearing reads the
+layers' pen widths, a pen width is geometry on a sheet with lettering:
+`App.vue` then keys the layers with `layerGeometryKey(layers, { penWidths: true })`,
+so a new width renders instead of restyling.
+
 ## Goldens
 
 Two sets of fixtures pin what a sheet is, both built from the requests in

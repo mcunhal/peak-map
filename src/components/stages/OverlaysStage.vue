@@ -71,6 +71,14 @@
         <a href='#' @click.prevent='addTextOnSheet()'>add on the sheet</a>
       </div>
     </div>
+    <div class='row' v-if='textItems.length || markers.length'>
+      <div class='col'>Clear space<param-info k='letteringGap'></param-info></div>
+      <div class='col c-2'>
+        <input type='range' min='0' max='3' step='0.05' v-model.number='letteringGap'>
+        <input type='number' step='0.05' min='0' max='10' v-model.number='letteringGap'>
+        <span class='unit'>mm</span>
+      </div>
+    </div>
     <div class='text-item' v-for='item in textItems' :key='item.id'>
       <textarea v-model='item.text' rows='2' placeholder='Text; a new line for each line'></textarea>
       <div class='text-controls'>

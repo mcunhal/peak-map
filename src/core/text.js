@@ -11,7 +11,7 @@
  * it. Everything here is pure, like the rest of `core/`.
  */
 import { FONTS, FONT_ACKNOWLEDGEMENT } from './fonts/hershey';
-import { subtractPolygon } from './clip';
+import { clearAround } from './wrap';
 import { viewSquash } from './compass';
 
 export { FONT_ACKNOWLEDGEMENT };
@@ -175,7 +175,7 @@ export function placeText(item, drawable, { pad = 1, lookDown } = {}) {
  * Items sharing a pen colour and width are one layer, because a layer is a pen
  * change on a plotter. Empty items are skipped.
  *
- * @param {Array} items - {text, font, size, anchor, at, dx, dy, rotation, perspective, color, width, clear}
+ * @param {Array} items - {text, font, size, anchor, at, dx, dy, rotation, perspective, color, width, clear, gap}
  * @param {object} drawable
  * @param {object} [options]
  * @param {number} [options.lookDown] - the view's look-down angle, degrees
@@ -183,6 +183,7 @@ export function placeText(item, drawable, { pad = 1, lookDown } = {}) {
 export function textLayers(items, drawable, { lookDown } = {}) {
   const byPen = new Map();
   const cutouts = [];
+  const clears = [];
   (items || []).forEach((item) => {
     if (!item || !String(item.text || '').trim()) return;
     // Clear paper around the letters in proportion to their size: a third of
@@ -192,9 +193,12 @@ export function textLayers(items, drawable, { lookDown } = {}) {
     const size = Number(item.size) || 4;
     const pad = Number.isFinite(item.pad) ? item.pad : Math.max(1, 0.36 * size);
     const { polylines, cutouts: rings } = placeText(item, drawable, { pad, lookDown });
-    if (item.clear !== false) cutouts.push(...rings);
     const color = item.color || '#161616';
     const width = Number(item.width) || 0.3;
+    if (item.clear !== false) {
+      cutouts.push(...rings);
+      clears.push({ strokes: polylines, width, gap: item.gap, size });
+    }
     const key = `${color}|${width}`;
     if (!byPen.has(key)) {
       byPen.set(key, { id: `text-${byPen.size + 1}`, label: 'text', penColor: color, penWidth: width, polylines: [] });
@@ -203,20 +207,17 @@ export function textLayers(items, drawable, { lookDown } = {}) {
   });
   const layers = [...byPen.values()];
   if (layers.length === 1) layers[0].id = 'text';
-  return { layers, cutouts };
+  return { layers, cutouts, clears };
 }
 
 /**
- * Put text on a finished set of layers: clear the paper under it, then add it.
- * Run before the optimizer, like the compass cut-out, so the plot path is
- * sorted once, around the text.
+ * Put text on a finished set of layers: clear the paper round its strokes
+ * (`clearAround`: the lines follow the letters, each item's `gap` mm of paper
+ * from their ink), then add it. Run before the optimizer, like the compass cut-out,
+ * so the plot path is sorted once, around the text.
  */
 export function addTextToLayers(layers, items, drawable, options = {}) {
-  const { layers: text, cutouts } = textLayers(items, drawable, options);
+  const { layers: text, clears } = textLayers(items, drawable, options);
   if (!text.length) return layers;
-  let cleared = layers;
-  for (const ring of cutouts) {
-    cleared = cleared.map((layer) => ({ ...layer, polylines: subtractPolygon(layer.polylines, ring) }));
-  }
-  return cleared.filter((layer) => layer.polylines.length > 0).concat(text);
+  return clearAround(layers, clears).concat(text);
 }

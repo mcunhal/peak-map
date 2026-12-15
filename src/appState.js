@@ -118,6 +118,8 @@ const appState = {
   // --- symbols at coordinates ----------------------------------------------
   // Each: {id, coords (as typed), symbol, size (mm), color, width, label, alwaysShow}
   markers: [],
+  // Paper left between the ink of lettering or symbols and the drawing round them, mm.
+  letteringGap: 0.5,
   // What became of each in the last plot: id -> drawn | hidden | off-sheet.
   markerReport: {},
   // Waiting for a click on the map: a marker's id, 'new', or null.

@@ -16,8 +16,19 @@ function canonical(value) {
   return value;
 }
 
-/** @returns {string} stable under key order; leaves out `pens` and `name` of each layer */
-export function layerGeometryKey(layers) {
-  const list = (layers || []).map(({ pens: _pens, name: _name, ...rest }) => canonical(rest));
+/**
+ * @param {Array} layers
+ * @param {object} [options]
+ * @param {boolean} [options.penWidths] - keep each pen's width in the key: on a
+ *   sheet with lettering, the paper cleared round it allows for the pens'
+ *   widths, so a new width needs a render
+ * @returns {string} stable under key order; leaves out `name`, and `pens` (or all of them but their widths)
+ */
+export function layerGeometryKey(layers, { penWidths = false } = {}) {
+  const list = (layers || []).map(({ pens, name: _name, ...rest }) => {
+    if (!penWidths) return canonical(rest);
+    const widths = Object.fromEntries(Object.entries(pens || {}).map(([slot, pen]) => [slot, Number(pen && pen.width)]));
+    return canonical({ ...rest, penWidths: widths });
+  });
   return JSON.stringify(list);
 }

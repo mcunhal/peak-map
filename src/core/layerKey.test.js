@@ -16,6 +16,17 @@ describe('layerGeometryKey', () => {
     delete l[1].name;
     expect(layerGeometryKey(l)).toBe(key);
   });
+  it('with penWidths, a width is geometry but a colour still is not', () => {
+    const withWidths = layerGeometryKey(base(), { penWidths: true });
+    const recoloured = base();
+    recoloured[0].pens.contours.color = '#fff';
+    recoloured[0].name = 'Other';
+    expect(layerGeometryKey(recoloured, { penWidths: true })).toBe(withWidths);
+    const wider = base();
+    wider[0].pens.contours.width = 0.8;
+    expect(layerGeometryKey(wider, { penWidths: true })).not.toBe(withWidths);
+    expect(layerGeometryKey(wider)).toBe(key);
+  });
   it('is stable under key order, nested too', () => {
     const l = base().map((x) => Object.fromEntries(Object.entries(x).reverse()));
     l[0].options = { a: 1, interval: 10 };

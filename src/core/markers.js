@@ -8,30 +8,13 @@
  */
 import { symbolStrokes } from './symbols';
 import { layoutText, placeText } from './text';
-import { subtractPolygon, clipToBounds, convexHull } from './clip';
+import { clipToBounds } from './clip';
 import { fillVariables } from './variables';
+import { clearAround } from './wrap';
 
-/** Clear paper round a symbol, mm. */
-const CLEARANCE = 1;
 /** Between a symbol and its label, mm. */
 const LABEL_GAP = 1.5;
 const DEFAULT_SIZE = 4;
-
-/** The symbol's outline, grown by `pad`: the hull of every point nudged eight ways. */
-function keepOut(strokes, pad) {
-  const points = [];
-  for (const line of strokes) {
-    for (let i = 0; i < line.length; i += 2) {
-      for (let k = 0; k < 8; ++k) {
-        // Reaching a little past `pad`, so the flats of the octagon are `pad` out.
-        const a = (k * Math.PI) / 4 + Math.PI / 8;
-        const r = pad / Math.cos(Math.PI / 8);
-        points.push(line[i] + r * Math.cos(a), line[i + 1] + r * Math.sin(a));
-      }
-    }
-  }
-  return convexHull(points);
-}
 
 function extent(strokes) {
   const out = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
@@ -65,12 +48,13 @@ function labelFor(marker, strokes, place, drawable, values) {
   // of that, so the capitals and figures sit level with the symbol.
   const level = (box.y0 + box.y1) / 2 + 0.175 * size;
   const point = { x: fits ? toTheRight : box.x0 - LABEL_GAP, y: level, width: 0, height: 0 };
-  return placeText({ text, size, anchor: fits ? 'left' : 'right' }, point, { pad: Math.max(0.8, 0.3 * size) });
+  return { ...placeText({ text, size, anchor: fits ? 'left' : 'right' }, point, { pad: Math.max(0.8, 0.3 * size) }), size };
 }
 
 /**
  * @param {Array} layers - the finished drawing, page millimetres
- * @param {Array} markers - {id, lat, lng, symbol, size, color, width, label, alwaysShow}
+ * @param {Array} markers - {id, lat, lng, symbol, size, color, width, label, alwaysShow, gap}; `gap`
+ *   is the paper left between its ink and the drawing's (`clearAround`), mm
  * @param {Array} places - one per marker: {x, y, visible, elevation} in page
  *   millimetres, or null when it is not on the drawn ground
  * @param {object} drawable
@@ -81,7 +65,7 @@ function labelFor(marker, strokes, place, drawable, values) {
 export function addMarkersToLayers(layers, markers, places, drawable, values = {}) {
   if (!markers || !markers.length) return { layers, report: [] };
   const report = [];
-  const cutouts = [];
+  const clears = [];
   const byPen = new Map();
 
   markers.forEach((marker, i) => {
@@ -96,12 +80,10 @@ export function addMarkersToLayers(layers, markers, places, drawable, values = {
 
     const strokes = symbolStrokes(marker.symbol, Number(marker.size) || DEFAULT_SIZE)
       .map((line) => line.map((v, k) => v + (k % 2 ? place.y : place.x)));
-    cutouts.push(keepOut(strokes, CLEARANCE));
     const label = labelFor(marker, strokes, place, drawable, values);
-    if (label) cutouts.push(...label.cutouts);
-
     const color = marker.color || '#161616';
     const width = Number(marker.width) || 0.3;
+    clears.push({ strokes: label ? [...strokes, ...label.polylines] : strokes, width, gap: marker.gap, solid: strokes, size: label ? label.size : 0 });
     const key = `${color}|${width}`;
     if (!byPen.has(key)) {
       byPen.set(key, { id: `symbols-${byPen.size + 1}`, label: 'symbols', penColor: color, penWidth: width, polylines: [] });
@@ -111,10 +93,7 @@ export function addMarkersToLayers(layers, markers, places, drawable, values = {
 
   if (!byPen.size) return { layers, report };
 
-  let cleared = layers;
-  for (const ring of cutouts) {
-    cleared = cleared.map((layer) => ({ ...layer, polylines: subtractPolygon(layer.polylines, ring) }));
-  }
+  const cleared = clearAround(layers, clears);
   const symbols = [...byPen.values()];
   if (symbols.length === 1) symbols[0].id = 'symbols';
   const margins = {
