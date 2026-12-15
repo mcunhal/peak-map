@@ -244,6 +244,47 @@ can call them without importing the map. Double-click or a click on the first
 corner closes it; Escape cancels. A "near" click is measured in screen pixels,
 so it works at any zoom.
 
+## Frame mode
+
+A switch above the preview: **Frame** (a live 3D draft) and **True preview**
+(the worker render). Spec: `docs/superpowers/specs/2026-12-13-erzberg-lessons-roadmap-design.md`,
+Phase 4; plan: `docs/superpowers/plans/2026-12-14-frame-mode.md`.
+
+**Naming.** `request.draft` already means a low-detail true render
+(`previewDraft`, the "draft" badge). The Frame view's worker job is `frame`
+(`type: 'frame'`, `requestFrame`, `composeFrame`); "Draft" is only the label on
+screen. Do not call the new job `draft` anywhere in code.
+
+| Module | Job |
+|---|---|
+| `frame/frameCamera.js` | The worker's camera as view and projection matrices, `toPage`, `frameHeight` (exaggeration and curvature), `liftNdc`, `lngLatToLocal` |
+| `frame/frameShader.js` | GLSL for terrain and lines, built from `HEIGHT_EXPR` and `LIFT_EXPR`; `uniformsFor`, stripes for ridge lines |
+| `frame/frameArea.js` | The ground the `frame` job loads: whole tiles at one zoom (near) plus a coarse far ring |
+| `frame/frameJob.js` | The pure part of the worker's `frame` job |
+| `core/frameCompose.js` | The planar layers on the frame field, lines in field samples; ridge lines as stripe specs |
+| `frame/frameMesh.js` | Mesh, far ring and draped lines as plain typed arrays |
+| `frame/frameState.js` | `cameraSettingsFor` (shared with `main.js`'s `cameraSettings`), `frameSetup`, `groundLikeWorker` |
+| `frame/frameKey.js` | `frameGeometryKey` and `needsFrameJob`: when a new `frame` job runs |
+| `frame/frameGestures.js` | `applyGesture`: drag turns and tilts, wheel and pinch frame, shift-drag altitude |
+| `frame/frameSync.js` | Map ↔ frame, `fitZoom`, `trueRenderKey` and the export decision |
+| `frame/scene.js` | The only `three` module, loaded with `import()` (its own chunk) |
+| `components/FrameView.vue` | The view, its gestures, and the overlay on the True preview |
+
+- **The Frame camera is the worker's camera.** `cameraSettingsFor` is the one
+  camera set-up for both. `frameCamera.test.js` checks the footprint corners at
+  look-down 90, 75, 45, 20 and 5 and 800 terrain points against
+  `rasteriseHorizon`'s own `project`, all to about 1e-11 mm. Keep those tests
+  strict; a loose tolerance there hides a wrong camera that no screenshot shows.
+- **A `frame` job runs only when** there is no area yet, the geometry key
+  changed (pens and names never count; the light counts only for techniques
+  that read it), or the sheet's footprint left the loaded area. Moving the
+  camera inside the area is one GPU frame.
+- **No true render while framing.** `shouldTrueRender` gates `updateMap`.
+  Leaving Frame writes centre, bearing, pitch and a fitted zoom into MapLibre
+  with the move handlers off, then makes exactly one render.
+- **Export** runs a True preview first unless the last full render's
+  `trueRenderKey` is the current one.
+
 ## Layout
 
 | Path | What lives there |
@@ -945,6 +986,31 @@ that will actually be drawn.
 checkerboard behind `.height-map` to show the overlay area. It sits between the
 sheet and the map, so paper transparency revealed checkers rather than terrain.
 Removed — but the lesson is to check the stylesheet before believing a screenshot.
+
+**Frame: the GLSL and `frameHeight` are one formula.** The terrain and line
+shaders apply exaggeration and curvature with `HEIGHT_EXPR`, spliced from
+`frameShader.js`; `frameShader.test.js` evaluates that exact string against
+`frameHeight`. Edit the formula there, never in the GLSL text by hand, or the
+draft drifts from the true render with every test still green.
+
+**Frame: longitude scales at the camera's foot.** The worker's region and
+`sheetFootprint` scale longitude by the cosine of the *foot's* latitude. A local
+frame scaled at the target's was off by up to 0.67 mm on paper at look-down 5.
+Convert with `lngLatToLocal(..., fc.origin)`, whose `scaleLat` carries this.
+
+**Frame: the eye stands where the worker's does.** `rasteriseHorizon` sets the
+eye from the median of the middle tenth of the target's row
+(`groundUnderCamera`). Taking the height at the target alone sat the whole Frame
+view 6 to 8 px below the true render. `groundLikeWorker` follows the worker's
+rule.
+
+**Frame: never transfer a memoised field.** The `frame` job posts its heights
+as transferables, which detaches them. They are copies; posting the
+`fieldMemo` field's own `data` would empty it for every later render.
+
+**Frame: three prepends its own lines to a `RawShaderMaterial`.** A source that
+starts with `#version 300 es` then fails to compile. `scene.js` strips that line
+and sets `glslVersion: THREE.GLSL3`.
 
 ## Test-writing traps
 

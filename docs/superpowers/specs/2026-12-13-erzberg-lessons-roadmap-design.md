@@ -374,6 +374,21 @@ the camera, so any move changes every sample. Frame mode is the answer to
 framing speed, so there is no low-detail "draft while moving" for the true
 render. Phase 4 also does the following work:
 
+**After Phase 4 (measured 2026-12-15, Pi 5, headless Chromium on SwiftShader).**
+
+| Action | Before | After |
+|---|---|---|
+| Move the camera while framing | about 6 s per step, a full camera render | one GPU frame. The CPU time per step is under 1 ms typically, 6.5 ms at most; SwiftShader does not report GPU time. No worker job runs |
+| Open Frame, first time over this ground | — | about 2.8 s for the `frame` job |
+| Open Frame again over the same ground | — | about 0.03 s |
+| Leave Frame | — | one true render, as long as any camera render of new ground (about 5 s) |
+| Camera view, back to a framing just drawn | 2.6 s | 0.54 s |
+| Camera view, a framing five moves back | a full redraw | 0.62 s |
+
+Leaving Frame lands on the framed width within 0.0001 % after one zoom step. The
+Frame draft overlays the true render to within a pixel or two at heading 40 and
+look-down 45.
+
 - **True preview of an unchanged framing is quick.** Leaving Frame mode, or
   toggling True preview, at a framing already rendered should take well under
   a second. This needs two things:

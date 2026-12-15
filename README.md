@@ -327,6 +327,26 @@ changing the density of the ridge lines does not change the drape.
 
 ---
 
+## Framing in 3D
+
+The switch above the preview has two modes.
+
+- **Frame** shows the terrain in 3D through exactly the camera the drawing will
+  use, with a quick draft of your layers on it, and moves live. Drag to turn and
+  tilt; scroll (or pinch) to take in more or less ground; shift-drag changes the
+  altitude when the camera is not on automatic. On a phone, drag with one finger
+  to turn and tilt, pinch to frame, and drag with two fingers to tilt.
+- **True preview** is the real drawing. Leaving Frame moves the map to what you
+  framed and draws it once.
+
+"Draft" means the Frame picture is an approximation. Contours, hachures and the
+other plan techniques are drawn on the ground; ridge lines show as evenly spaced
+stripes; pen widths show only as darker or lighter lines. Tick **Overlay draft**
+in True preview to lay the draft over the drawing and compare. Export always
+writes the true drawing, and runs a True preview first if the settings changed.
+
+---
+
 ## Exporting and plotting
 
 **Plot-ready SVG** gives you a sheet declared in millimetres with a numerically
