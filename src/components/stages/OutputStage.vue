@@ -88,7 +88,7 @@
 
       <div class='row'>
         <a href='#' @click.prevent='doExportToSVG' class='col export'>{{exporting ? 'Optimizing plot path...' : 'Plot-ready SVG'}}</a>
-        <span class='col c-2'>Layered, in millimetres, light pens first; the pen plan is in its description.</span>
+        <span class='col c-2'>Layered, in millimetres, light pens first; the pen plan is in its description.<span v-if='exportStale' class='hint export-hint'> Runs a True preview first.</span></span>
       </div>
       <div class='row'>
         <a href='#' @click.prevent='doExportToPNG' class='col export'>Preview image (.png)</a>
@@ -125,7 +125,6 @@
 import ParamInfo from '../ParamInfo.vue';
 import panelMixin, { download } from './panelMixin';
 import appState from '../../appState';
-import { needsFullRenderBeforeExport } from '../../renderPolicy';
 
 /** What comes out: the optimizer, this plot's figures, the pen plan and the exports. */
 export default {
@@ -167,13 +166,9 @@ export default {
     async doExportToSVG() {
       this.exporting = true;
       try {
-        // A debounced render not yet sent, or a draft on screen: render in full
-        // first. The service then holds the export until that render has landed.
-        // (The debounce timer belongs to App.vue, which owns the render watchers.)
-        if (needsFullRenderBeforeExport({ timerPending: appState.renderPending(), previewDraft: appState.previewDraft })) {
-          appState.cancelPendingRender();
-          appState.updateMap();
-        }
+        // Leaves Frame, or renders in full, unless the last true render is what
+        // is on screen. The service then holds the export until it has landed.
+        await appState.prepareExport();
         const svg = await appState.exportToSVG();
         if (!svg) {
           this.error = 'Nothing has been rendered yet.';

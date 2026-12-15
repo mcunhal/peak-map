@@ -3,6 +3,20 @@
     <div id='map' ref='map'></div>
     <canvas class='absolute height-map' ref='heightMap'></canvas>
     <frame-view v-if="viewMode === 'frame'"></frame-view>
+    <frame-view v-else-if='shouldDraw && overlayDraft' :overlay='true'></frame-view>
+    <div class='mode-bar' v-if='shouldDraw && !(settingsOpen && !settingsDocked)' :class='{docked: settingsDocked}'>
+      <div class='mode-switch' role='group' aria-label='View'>
+        <button type='button' data-mode='frame' :class='{active: viewMode === "frame"}'
+                title='Frame the sheet by hand on a 3D draft: drag to turn and tilt, scroll or pinch to zoom'
+                @click='openFrame()'>Frame</button>
+        <button type='button' data-mode='map' :class='{active: viewMode === "map"}'
+                title='The real drawing of the sheet'
+                @click='showTruePreview()'>True preview</button>
+      </div>
+      <label class='mode-overlay' v-if='viewMode === "map"' title='Show the Frame draft over the True preview, at half strength'>
+        <input type='checkbox' v-model='overlayDraft'> Overlay draft
+      </label>
+    </div>
     <div v-if='shouldDraw && previewDraft' class='draft-badge'>draft</div>
     <div id='progress' :style="{opacity: renderProgress ? 1 : 0}">
       {{renderProgress && renderProgress.message}}
@@ -241,7 +255,9 @@ export default {
     },
     shouldDraw() {
       this.error = null;
-      this.updateMap();
+      // Drawing off while framing: bring the map to the frame first (it draws nothing now).
+      if (!this.shouldDraw && this.viewMode === 'frame') appState.leaveFrame();
+      else this.updateMap();
     },
   },
 
@@ -252,8 +268,10 @@ export default {
       this.shouldDraw = !this.shouldDraw;
     },
 
+
     /** Coalesce a burst of slider movements into one render. */
     scheduleRender() {
+      appState.exportStale = true;
       clearTimeout(this.renderTimer);
       this.renderTimer = null;
       if (appState.dragging) {
@@ -383,6 +401,61 @@ h3 {
   border: 1px solid border-color;
   border-bottom: 0;
 }
+.mode-bar {
+  position: absolute;
+  z-index: 5;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.mode-bar.docked {
+  /* Centred in what the docked panel leaves. */
+  left: calc(50% + (app-width / 2));
+}
+.mode-switch {
+  display: flex;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  overflow: hidden;
+  button {
+    border: none;
+    margin: 0;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 13px;
+    background: white;
+    color: primary-text;
+    cursor: pointer;
+    &.active {
+      background: primary-action-color;
+      color: white;
+    }
+  }
+}
+.mode-overlay {
+  padding: 5px 8px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 4px;
+  cursor: pointer;
+  input {
+    vertical-align: middle;
+    margin: 0 4px 0 0;
+  }
+}
+@media (max-width: small-screen) {
+  /* The control bar takes the top 42px of a phone's width. */
+  .mode-bar,
+  .mode-bar.docked {
+    top: 50px;
+    left: 50%;
+  }
+}
+
 .draft-badge {
   position: absolute;
   z-index: 4;

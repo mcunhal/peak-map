@@ -61,11 +61,17 @@ const appState = {
   // is drawn by the camera. The map's tilt follows it, and the other way round.
   lookDown: 90,
   // 'map' (the MapLibre map and the true preview) or 'frame' (the 3D draft that
-  // frames the sheet). Panel state, not a render input. The switch is Task 12.
+  // frames the sheet). Panel state, not a render input. The Frame / True preview switch is in App.vue.
   viewMode: 'map',
   // Frame mode's own framing `{ target, heading, lookDown, frameWidth }`, set by
   // FrameView while it is open so the panel's camera readout follows it live.
   frame: null,
+  // Whether the last true render is not what is on screen now, so an export runs a True preview first.
+  exportStale: true,
+  // Map mode: the Frame draft over the true preview, at half opacity.
+  overlayDraft: false,
+  // The last Frame to map sync: the width the map landed on and the one asked for.
+  frameFit: null,
   // Metres above the ground the camera is aimed at. Sets how strong the
   // perspective is; the map zoom sets how much is framed. While cameraAuto is
   // on, the altitude follows the zoom to hold one lens, and this is unused.

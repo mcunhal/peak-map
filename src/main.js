@@ -21,7 +21,8 @@ import { writeSvg } from './core/svgWriter';
 import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
 import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
-import { shouldTrueRender } from './renderPolicy';
+import { shouldTrueRender, needsFullRenderBeforeExport } from './renderPolicy';
+import { mapFromFrame, frameFromMap, fitZoom, trueRenderKey, exportReady, exportAction } from './frame/frameSync';
 
 
 window.addEventListener('error', logError);
@@ -70,14 +71,23 @@ appState.frameWidthMetres = () => (map ? frameWidthMetres() : null);
 /** The map's framing as Frame mode's starting state, or null before the map exists. */
 appState.frameFromMap = () => {
   if (!map) return null;
-  const c = map.getCenter();
-  return {
-    target: { lng: c.lng, lat: c.lat },
-    heading: map.getBearing(),
-    lookDown: Number(appState.lookDown),
+  return frameFromMap({
+    center: map.getCenter(),
+    bearing: map.getBearing(),
+    lookDown: appState.lookDown,
     frameWidth: frameWidthMetres(),
-  };
+  });
 };
+/** Calls `fn` whenever the map stops moving; returns the function that stops it. */
+appState.onMapMoveEnd = (fn) => {
+  if (!map) return () => {};
+  map.on('moveend', fn);
+  return () => map.off('moveend', fn);
+};
+appState.openFrame = openFrame;
+appState.leaveFrame = leaveFrame;
+appState.showTruePreview = showTruePreview;
+appState.prepareExport = prepareExport;
 
 function init() {
   updateSizes();
@@ -154,6 +164,7 @@ function updateMapWhenIdle() {
 }
 
 function markStale() {
+  appState.exportStale = true;
   const canvas = getPreviewCanvas();
   if (canvas) canvas.style.opacity = 0.25;
 }
@@ -809,6 +820,116 @@ let lastResult = null;
 let lastRequest = null;
 let lastTarget = null;
 
+/** The render request for the map as it is now. `sheet` is `horizonSheet()` or `currentSheet()`. */
+function buildCurrentRequest(sheet, { draft = false } = {}) {
+  return buildRenderRequest(
+    appState,
+    {
+      camera: cameraSettings(),
+      bearing: map.getBearing(),
+      horizon: isHorizon(),
+      corners: sheet.corners,
+      overplot: sheet.overplot,
+    },
+    { draft }
+  );
+}
+
+/** The key of the true render the map would make now (not Frame's framing), or null if there is no map. */
+function currentTrueKey() {
+  if (!map) return null;
+  try {
+    return trueRenderKey(buildCurrentRequest(isHorizon() ? horizonSheet() : currentSheet()));
+  } catch {
+    return null;
+  }
+}
+
+// The key of the last full-detail render that landed: what an export would write.
+let lastTrueKey = null;
+appState.lastTrueKey = () => lastTrueKey;
+appState.currentTrueKey = currentTrueKey;
+
+/** Open Frame mode: it takes its framing from the map and runs the frame job only. */
+function openFrame() {
+  if (!map || !appState.shouldDraw || appState.viewMode === 'frame') return;
+  appState.exportStale = true;
+  appState.viewMode = 'frame';
+}
+
+/**
+ * Leave Frame mode: write what was framed into the map, then make one true
+ * render. Resolves when that render has landed.
+ *
+ * Order matters. `viewMode` goes to 'map' first (so `syncPitchToLookDown` and
+ * the render gate work again). The map's own move handlers are off for the
+ * jumps: each `moveend` would otherwise queue an `idle` render, and the pitch
+ * jump would read the pitch back into `lookDown`, rounded to 0.5 degrees, which
+ * is not what was framed. The debounce timer the framing's `lookDown` writes
+ * armed is cleared after the watchers have run. Then exactly one `updateMap()`.
+ */
+async function leaveFrame() {
+  if (appState.viewMode !== 'frame') return null;
+  const frame = appState.frame ? { ...appState.frame } : null;
+  if (!map || !frame) {
+    appState.viewMode = 'map';
+    return null;
+  }
+  appState.lookDown = frame.lookDown;
+  appState.viewMode = 'map';
+
+  const wasListening = isListening;
+  listenToEvents(false);
+  syncingPitch = true;
+  try {
+    map.jumpTo(mapFromFrame(frame));
+    const fit = fitZoom(
+      (zoom) => {
+        map.jumpTo({ zoom });
+        return frameWidthMetres();
+      },
+      map.getZoom(),
+      frame.frameWidth
+    );
+    appState.frameFit = { width: fit.width, wanted: frame.frameWidth, iterations: fit.iterations };
+  } finally {
+    syncingPitch = false;
+    listenToEvents(wasListening);
+  }
+  // Let the watchers the framing and the switch triggered run, then drop the
+  // debounced render they armed: the one below is the render.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  if (appState.cancelPendingRender) appState.cancelPendingRender();
+  return updateMap();
+}
+
+/** "True preview": leave Frame if open, else render only if what is drawn is not what is framed. */
+async function showTruePreview() {
+  if (appState.viewMode === 'frame') return leaveFrame();
+  if (!map || !appState.shouldDraw) return null;
+  if (appState.cancelPendingRender) appState.cancelPendingRender();
+  if (!exportReady(lastTrueKey, currentTrueKey()) || appState.previewDraft) return updateMap();
+  return null;
+}
+
+/**
+ * Make what an export would write the true render of what is on screen: leave
+ * Frame, or render, unless the last full render already is that.
+ */
+async function prepareExport() {
+  const action = exportAction({ viewMode: appState.viewMode, lastTrueKey, currentKey: currentTrueKey() });
+  if (action === 'leave-frame') return leaveFrame();
+  const pending = needsFullRenderBeforeExport({
+    timerPending: appState.renderPending ? appState.renderPending() : false,
+    previewDraft: appState.previewDraft,
+  });
+  if (action === 'render' || pending) {
+    if (appState.cancelPendingRender) appState.cancelPendingRender();
+    return updateMap();
+  }
+  return null;
+}
+
 function updateMap(options) {
   // Also a map event handler, which passes an event: only an explicit flag counts.
   const draft = !!(options && options.draft === true);
@@ -839,28 +960,21 @@ function updateMap(options) {
   appState.sheetPitch = Math.round(sheet.pitch);
   appState.sheetClamped = sheet.clamped;
 
-  lastRequest = buildRenderRequest(
-    appState,
-    {
-      camera: cameraSettings(),
-      bearing: map.getBearing(),
-      horizon: isHorizon(),
-      corners: sheet.corners,
-      overplot: sheet.overplot,
-    },
-    { draft }
-  );
+  const request = buildCurrentRequest(sheet, { draft });
+  lastRequest = request;
   const drafted = draft && lastRequest.detail !== Number(appState.detail);
   const requestedAt = performance.now();
-  requestRender(lastRequest, (progress) => {
+  return requestRender(request, (progress) => {
     appState.renderProgress = progress;
   })
     .then((landed) => {
       if (!landed) return;
       // Built with the pens the request carried; the user may have changed them
       // since, and expects the current ones.
-      const result = presentResult(landed, styleOf(appState), planOf(lastRequest));
+      const result = presentResult(landed, styleOf(appState), planOf(request));
       lastResult = result;
+      if (!drafted) lastTrueKey = trueRenderKey(request);
+      appState.exportStale = !exportReady(lastTrueKey, currentTrueKey());
       appState.renderLog.push({
         requestedAt,
         finishedAt: performance.now(),

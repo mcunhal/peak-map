@@ -1,10 +1,10 @@
 <template>
-  <div class='frame-view' :class='{docked: settingsDocked}' ref='pane'
+  <div class='frame-view' :class='{docked: settingsDocked, overlay}' ref='pane'
        @pointerdown='onPointerDown' @pointermove='onPointerMove' @pointerup='onPointerEnd' @pointercancel='onPointerEnd'
        @contextmenu.prevent>
     <canvas class='frame-canvas' ref='canvas' :style='canvasStyle'></canvas>
     <div class='frame-outline' :style='canvasStyle'></div>
-    <div class='frame-draft'
+    <div class='frame-draft' v-if='!overlay'
          title='A draft of the sheet: the terrain, the planar layers draped on it, and ridge lines as evenly spaced stripes. Pens show as colour and strength, not line width. The True preview is the real drawing.'>Draft</div>
     <div class='frame-status' v-if='status'>{{status}}</div>
   </div>
@@ -46,6 +46,11 @@ const WATCHED = [
 export default {
   name: 'FrameView',
 
+  // `overlay`: the same draft laid over the True preview at half strength. It
+  // follows the map's camera (never writes it), takes no gestures and starts no
+  // true render.
+  props: { overlay: { type: Boolean, default: false } },
+
   data() {
     return { status: 'Loading Frame view', rect: { x: 0, y: 0, width: 0, height: 0 }, settingsDocked: appState.settingsDocked };
   },
@@ -79,10 +84,15 @@ export default {
       this.status = 'The map is not ready';
       return;
     }
-    appState.frame = this.frame;
-    this.onWheel = (event) => this.wheel(event);
-    // Not passive: the page must not scroll or zoom under the gesture.
-    this.$refs.pane.addEventListener('wheel', this.onWheel, { passive: false });
+    if (!this.overlay) {
+      appState.frame = this.frame;
+      this.onWheel = (event) => this.wheel(event);
+      // Not passive: the page must not scroll or zoom under the gesture.
+      this.$refs.pane.addEventListener('wheel', this.onWheel, { passive: false });
+    } else {
+      // The map is the camera: follow it whenever it stops moving.
+      this.stopMap = appState.onMapMoveEnd(() => this.followMap());
+    }
     this.measure();
     this.onResize = () => this.measure();
     window.addEventListener('resize', this.onResize);
@@ -105,8 +115,9 @@ export default {
   beforeDestroy() {
     this.destroyed = true;
     window.removeEventListener('resize', this.onResize);
-    if (this.$refs.pane) this.$refs.pane.removeEventListener('wheel', this.onWheel);
-    if (appState.frame === this.frame) appState.frame = null;
+    if (this.$refs.pane && this.onWheel) this.$refs.pane.removeEventListener('wheel', this.onWheel);
+    if (this.stopMap) this.stopMap();
+    if (!this.overlay && appState.frame === this.frame) appState.frame = null;
     (this.stops || []).forEach((stop) => stop());
     if (this.raf) cancelAnimationFrame(this.raf);
     if (this.scene) this.scene.dispose();
@@ -114,6 +125,14 @@ export default {
   },
 
   methods: {
+    /** Overlay: the map moved, so the frame is the map's now. */
+    followMap() {
+      const frame = appState.frameFromMap && appState.frameFromMap();
+      if (!frame || !this.frame) return;
+      this.frame = frame;
+      this.changed();
+    },
+
     /** Fit the sheet's drawable rectangle into the pane, as the map view's preview does. */
     measure() {
       const pane = this.$refs.pane;
@@ -247,7 +266,7 @@ export default {
 
     /** Run a gesture through the reducer and write the result: appState for the camera, the frame's own for the rest. */
     gesture(g) {
-      if (!this.frame) return;
+      if (!this.frame || this.overlay) return;
       const before = { ...this.frame, lookDown: Number(appState.lookDown), altitude: Number(appState.cameraAltitude), cameraAuto: appState.cameraAuto };
       const after = applyGesture(before, g);
       if (after === before) return;
@@ -324,6 +343,19 @@ export default {
 }
 .frame-view.docked {
   left: app-width;
+}
+.frame-view.overlay {
+  /* Over the true preview: see-through, and deaf to the pointer. */
+  background: transparent;
+  pointer-events: none;
+  opacity: 0.5;
+  z-index: 4;
+}
+.frame-view.overlay .frame-canvas {
+  background: transparent;
+}
+.frame-view.overlay .frame-outline {
+  border-color: rgba(224, 36, 94, 0.8);
 }
 .frame-canvas {
   position: absolute;
