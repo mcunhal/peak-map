@@ -460,7 +460,20 @@ follow from the camera; they no longer drive it.
 
 - A small readout in Frame shows altitude, height above the ground under the
   camera, heading, look-down and lens.
-- The camera cannot go below the ground under it plus 10 m.
+
+**Never under the ground** (owner's call). The camera is always at least 10 m
+above the ground directly under it:
+- **Lowering it** stops at that height.
+- **Moving or flying over rising ground** at a fixed altitude lifts it to clear
+  the ground. The altitude stored is the lifted one, so going back does not
+  drop it again.
+- **Typing a lower altitude in the panel** keeps that height.
+
+The readout says when the camera was lifted. Frame takes the ground from its own
+fields; the far ring always covers the point under the camera. The worker
+enforces the same rule: it reads the ground under the camera from the tiles and
+reports when it lifted the eye. So a camera set before any terrain loaded is
+still never drawn from inside a hill.
 
 **Map and True preview (fly).**
 - The map shows the camera's position and the sheet's footprint.
@@ -479,15 +492,20 @@ at the target plus `altitude` (`groundUnderCamera`). The ground still sets the
 reference height for exaggeration. The goldens are unaffected, because `'map'`
 is the default.
 
-**Straight down.** At look-down 90 a fly camera frames
-`2 · (altitude − ground) · tan(fov/2)` across, centred under the camera. The map
-pipeline draws it, as today.
+**Straight down.** A fly camera stops at `MAX_PITCH` (89.5), so the camera
+pipeline always draws it. At 89.5 that pipeline already matches the map view
+(AGENTS.md "The two pipelines must agree at 90°"), so nothing is lost, and the
+map's corners, which come from MapLibre's camera and not this one, are never
+needed.
 
 **Correctness tests.**
 - A fly camera placed from a map framing reproduces that framing: same corners
   within 0.5 mm.
 - Raising the altitude moves the eye straight up, with the same position,
   heading and lens.
+- No input can put the eye lower than 10 m above the ground under it: lowering
+  the altitude, moving over a hill, flying into one, typing it in the panel, or
+  a request sent straight to the worker.
 - `frameCamera` still agrees with `rasteriseHorizon` within 0.5 mm with
   `altitudeReference: 'sea'`.
 
