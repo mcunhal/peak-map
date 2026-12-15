@@ -264,6 +264,27 @@ export const PARAM_INFO = {
       'For streamlines, the distance kept between neighbouring lines everywhere: a new line is started only where there is room, and stops when it comes closer than this to another. The result is even in density by design, so it shows direction, not height. For hachures it is the spacing between the slope lines that are then cut into strokes.',
     related: ['hachureMinStroke', 'hachureGap'],
   },
+  curvatureDirection: {
+    label: 'Strokes run',
+    units: 'across or along the form',
+    what:
+      'For curvature streamlines: which way the strokes follow how the ground bends. Across the form, they run the way the ground bends most, so they hoop round a ridge and across a valley like the lines of an engraving. Along the form, they run the way it bends least, so they comb out along the ridges and down the valleys. Either way the spacing between strokes is even.',
+    related: ['curvatureScale', 'curvatureThreshold', 'separation'],
+  },
+  curvatureScale: {
+    label: 'Form scale',
+    units: 'mm',
+    what:
+      'For curvature streamlines: how far the ground is blurred before its bending is measured, in millimetres of paper. Bending is a second difference, which picks up every grain in the data, so this is also the size of the forms the strokes follow: small follows every spur and gully, large only the main ridges.',
+    related: ['curvatureDirection', 'curvatureThreshold', 'terrainSmoothing'],
+  },
+  curvatureThreshold: {
+    label: 'Least bending',
+    units: '0 to 1',
+    what:
+      'For curvature streamlines: ground that bends less than this share of the sheet\'s strongest bending is left white, so even slopes and flat floors stay as paper. The strongest is measured on the sheet itself (the 98th percentile), so the same value suits any area and any zoom. 0 draws everywhere the ground bends at all.',
+    related: ['curvatureDirection', 'curvatureScale'],
+  },
   hachureMinStroke: {
     label: 'Shortest stroke',
     units: 'mm',

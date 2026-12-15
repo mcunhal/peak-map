@@ -68,7 +68,17 @@ function createProximityGrid(cellSize, width, height) {
  *
  * @returns {boolean} whether a direction exists here
  */
-function directionInto(gradient, x, y, mode, scratch, out) {
+function directionInto(gradient, x, y, mode, scratch, out, field = null, hx = 0, hy = 0) {
+  if (field) {
+    // A field of its own: an axis with no way along it, such as a curvature
+    // direction, turned to keep going the way the line was heading.
+    if (!field(x, y, out)) return false;
+    if (out.x * hx + out.y * hy < 0) {
+      out.x = -out.x;
+      out.y = -out.y;
+    }
+    return true;
+  }
   if (!sampleGradientInto(gradient, x, y, scratch)) return false;
 
   const magnitude = Math.hypot(scratch.dx, scratch.dy);
@@ -89,10 +99,10 @@ function directionInto(gradient, x, y, mode, scratch, out) {
 }
 
 /** Convenience wrapper for the seeding passes, where allocation does not matter. */
-function fieldDirection(gradient, x, y, mode) {
+function fieldDirection(gradient, x, y, mode, field = null) {
   const scratch = { dx: 0, dy: 0 };
   const out = { x: 0, y: 0, magnitude: 0 };
-  return directionInto(gradient, x, y, mode, scratch, out) ? out : null;
+  return directionInto(gradient, x, y, mode, scratch, out, field) ? out : null;
 }
 
 /**
@@ -150,10 +160,24 @@ function createOwnPath(cellSize, lag) {
 
 function integrate(gradient, seed, sign, options, isTooClose, ownPath = null, stopDistance = 0) {
   const { stepSize, maxSteps, mode, width, height, minMagnitude, recordSpacing } = options;
+  const field = options.direction || null;
   const points = [];
 
   let x = seed.x;
   let y = seed.y;
+  // With a direction field, `sign` picks which way along the axis at the seed
+  // the line sets off, and from then on each step keeps the heading. `ahead` is
+  // what each step is multiplied by: the sign along the gradient, or 1 along a
+  // field whose steps already carry the heading. `sign` itself still tells the
+  // two halves of the line apart in `ownPath`.
+  let ahead = sign;
+  let hx = 0;
+  let hy = 0;
+  if (field && field(x, y, SCRATCH_K1)) {
+    hx = sign * SCRATCH_K1.x;
+    hy = sign * SCRATCH_K1.y;
+    ahead = 1;
+  }
   // Integration steps finely for accuracy, but a plotted line does not need a
   // vertex every half sample. Recording at a coarser spacing is what keeps the
   // proximity index small, and the index is what the whole algorithm's cost
@@ -165,16 +189,16 @@ function integrate(gradient, seed, sign, options, isTooClose, ownPath = null, st
   for (let step = 0; step < maxSteps; ++step) {
     if (x < 0 || y < 0 || x > width - 1 || y > height - 1) break;
 
-    if (!directionInto(gradient, x, y, mode, SCRATCH_GRADIENT, SCRATCH_K1)) break;
+    if (!directionInto(gradient, x, y, mode, SCRATCH_GRADIENT, SCRATCH_K1, field, hx, hy)) break;
     if (SCRATCH_K1.magnitude < minMagnitude) break;
 
     // Midpoint.
-    const mx = x + sign * SCRATCH_K1.x * stepSize * 0.5;
-    const my = y + sign * SCRATCH_K1.y * stepSize * 0.5;
-    if (!directionInto(gradient, mx, my, mode, SCRATCH_GRADIENT, SCRATCH_K2)) break;
+    const mx = x + ahead * SCRATCH_K1.x * stepSize * 0.5;
+    const my = y + ahead * SCRATCH_K1.y * stepSize * 0.5;
+    if (!directionInto(gradient, mx, my, mode, SCRATCH_GRADIENT, SCRATCH_K2, field, SCRATCH_K1.x, SCRATCH_K1.y)) break;
 
-    const nx = x + sign * SCRATCH_K2.x * stepSize;
-    const ny = y + sign * SCRATCH_K2.y * stepSize;
+    const nx = x + ahead * SCRATCH_K2.x * stepSize;
+    const ny = y + ahead * SCRATCH_K2.y * stepSize;
     if (!Number.isFinite(nx) || !Number.isFinite(ny)) break;
     if (nx < 0 || ny < 0 || nx > width - 1 || ny > height - 1) break;
 
@@ -194,6 +218,8 @@ function integrate(gradient, seed, sign, options, isTooClose, ownPath = null, st
 
     x = nx;
     y = ny;
+    hx = SCRATCH_K2.x;
+    hy = SCRATCH_K2.y;
   }
 
   // Always finish on the last position, so the stroke reaches where it stopped.
@@ -223,6 +249,11 @@ function lengthOf(line) {
  * @param {number} [options.minLength]   - discard strokes shorter than this
  * @param {number} [options.minMagnitude] - treat gentler ground than this as flat
  * @param {number} [options.maxLines]    - hard cap, so a dense setting cannot hang
+ * @param {Function} [options.direction] - a direction field of its own, in place
+ *   of the gradient: `(x, y, out) => boolean` writes a unit `out.x`, `out.y` and a
+ *   strength `out.magnitude`. Its sign may flip from place to place (an axis, not
+ *   an arrow): each step keeps the way the line is going. `gradient` then only
+ *   gives the size of the field.
  * @returns {Array} polylines in field coordinates
  */
 export function evenlySpacedStreamlines(gradient, options = {}) {
@@ -291,8 +322,11 @@ export function evenlySpacedStreamlines(gradient, options = {}) {
   const candidates = [];
   for (let y = 1; y < height - 1; y += seedStep) {
     for (let x = 1; x < width - 1; x += seedStep) {
-      const d = fieldDirection(gradient, x, y, settings.mode);
-      if (d) candidates.push({ x, y, magnitude: d.magnitude });
+      const d = fieldDirection(gradient, x, y, settings.mode, settings.direction);
+      // A seed too weak to take a first step only costs time.
+      if (d && !(settings.direction && d.magnitude < settings.minMagnitude)) {
+        candidates.push({ x, y, magnitude: d.magnitude });
+      }
     }
   }
   candidates.sort((a, b) => b.magnitude - a.magnitude);
@@ -329,7 +363,7 @@ export function evenlySpacedStreamlines(gradient, options = {}) {
 
       const x = line[i];
       const y = line[i + 1];
-      const direction = fieldDirection(gradient, x, y, settings.mode);
+      const direction = fieldDirection(gradient, x, y, settings.mode, settings.direction);
       if (!direction) continue;
 
       // Normal to the stroke.

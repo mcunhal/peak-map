@@ -52,6 +52,8 @@ export const MILLIMETRE_OPTIONS = {
   dotLength: 0.2,
   // Banded hachures: the gap between strokes along a band.
   hachureSpacing: 1.1,
+  // Curvature streamlines: how far the ground is blurred before its bending is measured.
+  curvatureScale: 1.5,
   // Tanaka: how much arc the shade is averaged over, and the shortest stretch
   // allowed to change weight.
   tanakaWindow: 1.5,
@@ -94,6 +96,7 @@ export const ALGORITHM_OPTION_KEYS = {
   tanaka: [...CONTOUR_KEYS, ...LIGHT_KEYS, 'classes', 'useHillshade', 'tanakaWindow', 'tanakaMinRun'],
   streamlines: STREAMLINE_KEYS,
   'streamlines-contour': STREAMLINE_KEYS,
+  curvature: [...STREAMLINE_KEYS, 'curvatureScale', 'curvatureThreshold', 'curvatureDirection'],
   hachures: [...STREAMLINE_KEYS, 'minStroke', 'maxStroke', 'gap', 'minSlope', 'maxSlope'],
   'hachures-lehmann': [...LIGHT_KEYS, 'hachureSpacing', 'bandInterval', 'minSlopeDeg', 'minRing', 'maxLength', 'gapFraction', 'shadowAt'],
   drainage: ['riverCatchment', 'majorFactor', 'lakes', 'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing'],

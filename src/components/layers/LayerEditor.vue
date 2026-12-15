@@ -105,6 +105,8 @@ const CHOICE_LABELS = {
   contour: 'Along contours',
   fall: 'Down the slope',
   angle: 'Fixed angle',
+  across: 'Across the form',
+  along: 'Along the form',
 };
 
 /**

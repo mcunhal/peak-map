@@ -51,6 +51,14 @@ export const TECHNIQUE_GLYPHS = {
     '<path d="M26 27A24 24 0 0 0 2 3"/>' +
     '<path d="M33 27A31 31 0 0 0 7 1"/>',
 
+  // Hoops wrapping round a ridge that runs across the tile.
+  curvature:
+    '<path d="M4 24C4 12 12 6 18 6"/>' +
+    '<path d="M10 25C10 15 16 10 22 10"/>' +
+    '<path d="M16 26C16 18 21 14 27 14"/>' +
+    '<path d="M22 26C22 21 26 18 31 18"/>' +
+    '<path d="M28 26C28 24 31 22 36 22"/>',
+
   // Short strokes down the slope, longer where it is steeper.
   hachures:
     '<path d="M5 3v5M12 3v7M19 3v9M26 3v6M33 3v4"/>' +

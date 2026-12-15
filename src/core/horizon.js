@@ -55,7 +55,7 @@ export const EARTH_RADIUS = 6371000;
 // close up to. Twice that at 0, none at 1.
 const RELAXED_SPACING_MM = 1.5;
 // Algorithms placed on the ground whose lines thin out where they crowd.
-const CROWDING = new Set(['streamlines', 'streamlines-contour', 'hachures', 'hachures-lehmann']);
+const CROWDING = new Set(['streamlines', 'streamlines-contour', 'hachures', 'hachures-lehmann', 'curvature']);
 // The sizes the ground-computed path always converts, with the millimetres each
 // falls back to when the layer does not carry it. Any other key of the map
 // view's MILLIMETRE_OPTIONS is converted only when the layer carries it.

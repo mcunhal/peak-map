@@ -23,6 +23,7 @@ import { toneHatching, ruledHatching, stipple, dotsAsPolylines } from './tone';
 import { chaikin } from '../smooth';
 import { drainage } from './drainage';
 import { lehmannHachures, lehmannInterval } from './lehmann';
+import { curvatureStreamlines } from './curvature';
 
 /** A typical ground size of one sample, metres, from the per-row table or a number. */
 function metresPerSample(cellSize) {
@@ -263,6 +264,34 @@ export const ALGORITHMS = {
           }),
         },
       ];
+    },
+  },
+
+  curvature: {
+    id: 'curvature',
+    name: 'Curvature streamlines',
+    description:
+      'Evenly spaced strokes that follow how the ground bends rather than how it slopes: across the form they hoop round ridges like an engraver\'s burin, along it they comb out down the ridges and valleys.',
+    planar: true,
+    family: 'lines',
+    pens: [{ slot: 'curvature', label: 'Curvature streamlines' }],
+    options: [
+      { key: 'separation', stateKey: 'separation', default: 4, units: 'mm', kind: 'number' },
+      { key: 'curvatureDirection', stateKey: 'curvatureDirection', default: 'across', units: null, kind: 'choice', choices: ['across', 'along'] },
+      { key: 'curvatureScale', stateKey: 'curvatureScale', default: 1.5, units: 'mm', kind: 'number' },
+      { key: 'curvatureThreshold', stateKey: 'curvatureThreshold', default: 0.15, units: null, kind: 'number' },
+    ],
+    defaults: {
+      // Samples; composite.js converts these from millimetres.
+      separation: 5,
+      curvatureScale: 2,
+      curvatureThreshold: 0.15,
+      curvatureDirection: 'across',
+      stepSize: 0.5,
+      minLength: 4,
+    },
+    run(field, options) {
+      return [{ name: 'curvature', weight: 1, polylines: curvatureStreamlines(field, options) }];
     },
   },
 
