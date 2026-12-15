@@ -97,6 +97,14 @@ export function frameArea({ camera, footprint, maxDistance, sourceMaxZoom, budge
   const dLng = (east - west) * MARGIN;
   const dLat = (north - south) * MARGIN;
   const nearBbox = { west: west - dLng, east: east + dLng, south: south - dLat, north: north + dLat };
+  // A fly camera is held above the ground at its foot, which the near field must
+  // therefore have (the far ring is too coarse to stand a camera 10 m above).
+  if (camera.altitudeReference === 'sea') {
+    nearBbox.west = Math.min(nearBbox.west, camera.lng);
+    nearBbox.east = Math.max(nearBbox.east, camera.lng);
+    nearBbox.south = Math.min(nearBbox.south, camera.lat);
+    nearBbox.north = Math.max(nearBbox.north, camera.lat);
+  }
   const near = fit(nearBbox, zNear, budget);
 
   const halfLat = maxDistance / METRES_PER_DEGREE_LAT;

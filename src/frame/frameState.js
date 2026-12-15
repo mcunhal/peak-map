@@ -9,7 +9,7 @@
  * with Frame mode's own.
  */
 import { cameraForTarget, autoAltitude, MAX_PITCH } from '../dem/horizonRegion';
-import { focalToFov } from './flyCamera';
+import { focalToFov, completeFlyCamera } from './flyCamera';
 import { regionFromBbox } from '../dem/tileMath';
 import { createPage } from '../core/page';
 import { isNoData } from '../core/heightField';
@@ -120,6 +120,21 @@ export function groundAt(near, lng, lat) {
 }
 
 /**
+ * The ground at a place from a frame job's result: the near field where it has
+ * the place, else the far ring (coarser, but it spans the camera's whole reach).
+ * Null where neither does, or where the ground is nodata.
+ */
+export function groundAtFrame(result, lng, lat) {
+  if (!result) return null;
+  const near = result.near ? groundAt(result.near, lng, lat) : null;
+  if (near !== null) return near;
+  return result.far ? groundAt(result.far, lng, lat) : null;
+}
+
+/** Whether the state asks for the fly camera. */
+export const isFlying = (state) => state.cameraMode === 'fly' && !!state.flyCamera;
+
+/**
  * The ground the worker stands the camera on, worked out the worker's way, from
  * the near field: `groundUnderCamera` in `core/horizon.js` takes the median of
  * the middle tenth of the horizon field's row at the target. Taking the height at
@@ -165,9 +180,19 @@ export function groundLikeWorker(state, camera, near, layers) {
  * That range comes from the frame field, not the worker's horizon field, so
  * `liftBase` and the lift per metre can differ slightly too.
  */
-export function frameSetup(state, frame, nearField) {
-  const view = { ...state, lookDown: frame.lookDown };
-  const camera = cameraSettingsFor({ center: frame.target, bearing: frame.heading, frameWidth: frame.frameWidth }, view);
+export function frameSetup(state, frame, nearField, { groundFoot: knownFoot } = {}) {
+  const flying = isFlying(state);
+  const view = { ...state, lookDown: flying ? state.flyCamera.lookDown : frame.lookDown };
+  let camera = cameraSettingsFor({ center: frame.target, bearing: frame.heading, frameWidth: frame.frameWidth }, view);
+  // A fly camera is placed above sea level: complete it with the ground at its
+  // foot (the caller's, else the frame result's, near field then far ring), as
+  // the worker does with its own, so the eye is `max(altitude, ground + 10)`.
+  let fly = null;
+  if (flying) {
+    const groundFoot = Number.isFinite(knownFoot) ? knownFoot : groundAtFrame(nearField, camera.lng, camera.lat);
+    fly = { ...completeFlyCamera(camera, groundFoot), groundFoot };
+    camera = fly.camera;
+  }
   const { drawable } = createPage(pageSettings(state));
   const { near, range } = nearField;
 
@@ -188,10 +213,21 @@ export function frameSetup(state, frame, nearField) {
     minHeight: min,
   });
 
+  const aim = flying ? { lng: camera.targetLng ?? camera.lng, lat: camera.targetLat ?? camera.lat } : frame.target;
   const ground = groundLikeWorker(state, camera, near, enabled)
-    ?? groundAt(near, frame.target.lng, frame.target.lat)
+    ?? groundAt(near, aim.lng, aim.lat)
+    ?? (fly && Number.isFinite(fly.groundFoot) ? fly.groundFoot : null)
     ?? (Number.isFinite(min) ? min : 0);
+  // Ground across the sheet at the target. A level fly camera has no target: take
+  // the width at the far reach instead of dividing by nothing.
+  const frameWidth = flying
+    ? camera.frameWidth ?? 2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(camera.maxDistance || 1000, 1)
+    : frame.frameWidth;
   return {
+    eye: fly ? fly.geometry.eye : undefined,
+    lifted: fly ? fly.geometry.lifted : false,
+    height: fly ? fly.geometry.height : undefined,
+    groundFoot: fly ? fly.groundFoot : undefined,
     camera,
     drawable,
     pxPerMm: HORIZON_DEFAULTS.pxPerMm,
@@ -200,7 +236,7 @@ export function frameSetup(state, frame, nearField) {
     lift: lift ? lift.liftMmPerMetre : 0,
     liftBase: lift ? lift.liftBase : 0,
     ground,
-    mmPerMetreAtTarget: drawable.width / frame.frameWidth,
+    mmPerMetreAtTarget: drawable.width / frameWidth,
   };
 }
 
@@ -241,16 +277,20 @@ export function nearMetresPerSample(area, lat) {
  *
  * @returns {{camera, layers, sheetOptions, sourceId, lightAzimuth, geometryKey}}
  */
-export function frameRequestParts(state, frame) {
-  const lookDown = frame.lookDown;
-  const camera = cameraSettingsFor({ center: frame.target, bearing: frame.heading, frameWidth: frame.frameWidth }, { ...state, lookDown });
+export function frameRequestParts(state, frame, { groundFoot } = {}) {
+  const flying = isFlying(state);
+  const lookDown = flying ? Number(state.flyCamera.lookDown) : frame.lookDown;
+  const heading = flying ? Number(state.flyCamera.heading) : frame.heading;
+  let camera = cameraSettingsFor({ center: frame.target, bearing: frame.heading, frameWidth: frame.frameWidth }, { ...state, lookDown });
+  // With a fly camera the footprint (and so the area) needs the ground at the foot.
+  if (flying) camera = completeFlyCamera(camera, groundFoot).camera;
   const lightAzimuth =
     (sheetAzimuth({
       followsView: state.sunFollowsView,
       bearing: Number(state.sunAzimuth),
       lookDown,
-      mapBearing: frame.heading,
-    }) + frame.heading + 360) % 360;
+      mapBearing: heading,
+    }) + heading + 360) % 360;
   const worldState = { ...state, lookDown, sunFollowsView: false, sunAzimuth: lightAzimuth };
   const request = buildRenderRequest(worldState, { camera, bearing: 0, horizon: true, corners: null, overplot: 0 });
   const geometryKey = frameGeometryKey(request);

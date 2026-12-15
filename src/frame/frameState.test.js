@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { cameraForTarget, autoAltitude } from '../dem/horizonRegion';
 import appState from '../appState';
-import { cameraSettingsFor, frameSetup, frameRequestParts, groundAt, groundLikeWorker, fitSheetRect } from './frameState';
+import { cameraSettingsFor, frameSetup, frameRequestParts, groundAt, groundAtFrame, groundLikeWorker, fitSheetRect } from './frameState';
 import { meshStepFor } from './frameMesh';
 import { cameraLiftMm, liftFromRange } from '../core/sheet';
 import { liftWeight } from '../dem/horizonRegion';
@@ -190,5 +190,64 @@ describe('cameraSettingsFor in fly mode', () => {
     const want = referenceCameraSettings(view.center, 10, 20000, appState);
     expect(cameraSettingsFor(view, { ...appState, cameraMode: 'map', flyCamera: fly })).toEqual(want);
     expect(cameraSettingsFor(view, { ...appState, cameraMode: 'fly', flyCamera: null })).toEqual(want);
+  });
+});
+
+describe('groundAtFrame', () => {
+  const field = (bbox, h) => ({ bbox, width: 5, height: 5, heights: new Float32Array(25).fill(h) });
+  const result = {
+    near: field({ west: -7.7, east: -7.5, south: 40.2, north: 40.4 }, 1200),
+    far: field({ west: -8.7, east: -6.5, south: 39.2, north: 41.4 }, 900),
+  };
+  it('reads the near field where it has the place, else the far ring, else null', () => {
+    expect(groundAtFrame(result, -7.6, 40.3)).toBe(1200);
+    expect(groundAtFrame(result, -8.2, 40.3)).toBe(900);
+    expect(groundAtFrame(result, 3, 3)).toBeNull();
+    expect(groundAtFrame(null, -7.6, 40.3)).toBeNull();
+    expect(groundAtFrame({ near: result.near }, -8.2, 40.3)).toBeNull();
+  });
+});
+
+describe('frameSetup with a fly camera', () => {
+  const field = (h) => ({ bbox: { west: -7.7, east: -7.5, south: 40.2, north: 40.4 }, width: 5, height: 5, heights: new Float32Array(25).fill(h) });
+  const frame = { target: { lng: -7.6, lat: 40.3 }, heading: 0, lookDown: 90, frameWidth: 1 };
+  const flying = (altitude) => ({ ...appState, layers: [], cameraMode: 'fly', flyCamera: { lng: -7.6, lat: 40.3, altitude, heading: 75, lookDown: 30, focalMm: 50 } });
+  const result = { near: field(1200), range: { min: 1100, max: 1300 } };
+
+  it('stands the eye at max(altitude, ground at the foot + 10), the ground from the frame result', () => {
+    const low = frameSetup(flying(1000), frame, result);
+    expect(low.eye).toBe(1210);
+    expect(low.lifted).toBe(true);
+    expect(low.height).toBe(10);
+    const high = frameSetup(flying(3000), frame, result);
+    expect(high.eye).toBe(3000);
+    expect(high.lifted).toBe(false);
+    expect(high.camera.altitude).toBe(1800);
+    expect(high.camera).toMatchObject({ eye: 3000 });
+    expect(Number.isFinite(high.camera.targetAhead)).toBe(true);
+    expect(high.ground).toBeGreaterThan(1000);
+  });
+
+  it('takes the far ring when the near field lacks the foot, and the caller\'s ground over both', () => {
+    const farOnly = { near: { ...field(1200), bbox: { west: 0, east: 1, south: 0, north: 1 } }, far: field(1500), range: result.range };
+    expect(frameSetup(flying(1000), frame, farOnly).eye).toBe(1510);
+    expect(frameSetup(flying(1000), frame, result, { groundFoot: 1300 }).eye).toBe(1310);
+  });
+
+  it('leaves the altitude alone where nothing knows the ground', () => {
+    const none = { near: { ...field(1200), bbox: { west: 0, east: 1, south: 0, north: 1 } }, range: result.range };
+    expect(frameSetup(flying(500), frame, none).eye).toBe(500);
+  });
+
+  it('frameRequestParts completes the camera with the ground it is given', () => {
+    const parts = frameRequestParts(flying(1000), frame, { groundFoot: 1200 });
+    expect(parts.camera.eye).toBe(1210);
+    expect(parts.camera.altitude).toBe(10);
+  });
+
+  it('is unchanged in map mode', () => {
+    const map = frameSetup({ ...appState, layers: [] }, frame, result);
+    expect(map.eye).toBeUndefined();
+    expect(map.lifted).toBe(false);
   });
 });

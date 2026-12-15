@@ -139,3 +139,14 @@ describe('frameArea for a fly camera, which has no frameWidth', () => {
     expect(Math.abs(a.near.zoom - area(f).near.zoom)).toBeLessThanOrEqual(2);
   });
 });
+
+describe('frameArea for a camera set above sea level', () => {
+  it('has the camera foot in the near area, which a map camera need not', () => {
+    const f = fixture({ lookDown: 30 });
+    const mapArea = frameArea({ camera: f.camera, footprint: f.footprint, maxDistance: MAX_DISTANCE, sourceMaxZoom: 15 });
+    const sea = frameArea({ camera: { ...f.camera, altitudeReference: 'sea' }, footprint: f.footprint, maxDistance: MAX_DISTANCE, sourceMaxZoom: 15 });
+    const inside = (b) => f.camera.lng >= b.west && f.camera.lng <= b.east && f.camera.lat >= b.south && f.camera.lat <= b.north;
+    expect(inside(sea.near.bbox)).toBe(true);
+    expect(inside(mapArea.near.bbox)).toBe(false);
+  });
+});
