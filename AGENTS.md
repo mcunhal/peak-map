@@ -285,6 +285,48 @@ screen. Do not call the new job `draft` anywhere in code.
 - **Export** runs a True preview first unless the last full render's
   `trueRenderKey` is the current one.
 
+### The fly camera
+
+`cameraMode: 'map'` is the camera aimed at the map centre (`cameraForTarget`):
+its altitude is above the ground at the target, and the lens follows the
+framing. `cameraMode: 'fly'` is `appState.flyCamera`, which is
+`{lng, lat, altitude, heading, lookDown, focalMm}`:
+- `lng`, `lat` is the point under the camera;
+- `altitude` is metres above sea level;
+- `lookDown` runs from 0 to `MAX_PITCH`, so a flying camera is always drawn by
+  the camera pipeline.
+
+Spec "Phase 4b"; plan `docs/superpowers/plans/2026-12-15-fly-camera.md`.
+
+- **`altitudeReference: 'sea'`** in the camera settings is how the worker
+  knows. It reads the ground under the camera from the tiles
+  (`dem/groundAtPoints.js`, zoom 13). `completeFlyCamera` (`frame/flyCamera.js`)
+  then fills in the eye, the aim, the frame width and `maxDistance` before
+  `planCameraView`. `rasteriseHorizon` takes the absolute `eye`; without it,
+  nothing changed. Every camera result reports `camera: {eye, ground, lifted}`.
+- **Never under the ground.** The eye is at least `CLEARANCE` (10 m) above the
+  ground under the camera. Each place enforces it with its own ground:
+  - the worker, from the tiles;
+  - Frame (`applyFlyGesture`), from its fields, then the worker's `ground` job
+    near the limit;
+  - the map and the panel (`clearGround`), from the `ground` job.
+
+  A lifted altitude is stored, so moving back does not drop it.
+- **Placing from the map does not move the picture.** `placeFromMap` takes the
+  eye the true render used, and the plane that render aimed at
+  (`result.camera.ground`) as `aimGround`, `aimFrom`. While the camera stays
+  where it was placed, `flyGeometry` aims at that plane, so the aim, the field
+  and the exaggeration base all match. Any move drops it. Aiming at the ground
+  under the camera instead moved the picture about 2 px. The browser check is
+  zero differing pixels at 1400 and 390.
+- **The map in fly mode:**
+  - It shows a camera marker and the footprint.
+  - Panning the map moves the camera, and rotating it turns the camera.
+  - Zooming only zooms; it makes no render, because the camera object is
+    unchanged.
+  - The map's pitch stays 0.
+  - Leaving Frame centres the map on the aim point.
+
 ## Layout
 
 | Path | What lives there |
