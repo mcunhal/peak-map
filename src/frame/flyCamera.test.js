@@ -129,3 +129,32 @@ describe('placeFromMap', () => {
     expect(fly.focalMm).toBeCloseTo(35, 9);
   });
 });
+
+describe('the aim plane a placed camera keeps', () => {
+  const base = { lng: -7.6, lat: 40.2, altitude: 3000, heading: 30, pitch: 30, fov: 40, maxDistance: 60000 };
+
+  it('aims at the placed plane while the camera stays where it was placed', () => {
+    const placed = { ...base, aimGround: 1800, aimFrom: [base.lng, base.lat] };
+    const g = flyGeometry({ camera: placed, groundFoot: 900 });
+    expect(g.above).toBeCloseTo(1200, 9);
+    expect(g.targetAhead).toBeCloseTo(1200 / Math.tan(Math.PI / 6), 6);
+    expect(g.height).toBeCloseTo(2100, 9);
+    expect(completeFlyCamera(placed, 900).camera.altitude).toBeCloseTo(1200, 9);
+  });
+
+  it('drops the placed plane once the camera has moved', () => {
+    const moved = { ...base, lng: base.lng + 0.01, aimGround: 1800, aimFrom: [base.lng, base.lat] };
+    expect(flyGeometry({ camera: moved, groundFoot: 900 }).above).toBeCloseTo(2100, 9);
+  });
+
+  it('ignores a placed plane that is not below the eye', () => {
+    const high = { ...base, aimGround: 2995, aimFrom: [base.lng, base.lat] };
+    expect(flyGeometry({ camera: high, groundFoot: 900 }).above).toBeCloseTo(2100, 9);
+  });
+
+  it('placeFromMap keeps the aimed camera\'s ground as the plane', () => {
+    const fly = placeFromMap({ camera: { eye: 3000, ground: 1800 } }, { lng: -7.6, lat: 40.2, heading: 30, pitch: 30, fov: 40 });
+    expect(fly.aimGround).toBe(1800);
+    expect(fly.aimFrom).toEqual([-7.6, 40.2]);
+  });
+});

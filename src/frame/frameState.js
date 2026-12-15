@@ -88,6 +88,10 @@ function flyCameraSettings(fly, state) {
     curvature: Math.min(1, Math.max(0, Number(state.cameraCurvature) / 100)),
     skyline: !!state.showSkyline,
     depthBands: Number(state.depthBands),
+    // The aim plane a camera placed from the map keeps while it stays there.
+    ...(Number.isFinite(fly.aimGround) && Array.isArray(fly.aimFrom)
+      ? { aimGround: fly.aimGround, aimFrom: [fly.aimFrom[0], fly.aimFrom[1]] }
+      : {}),
   };
 }
 

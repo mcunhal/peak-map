@@ -36,6 +36,8 @@ export const FLY_LIMITS = {
   headingPerPx: 0.3,
   tiltPerPx: 0.3,
   flyPerNotch: 0.25,
+  // Metres a wheel notch flies at least.
+  minFlyStep: 50,
   maxHeight: 50000,
 };
 
@@ -90,7 +92,10 @@ export function applyFlyGesture(camera, gesture, { groundAt = () => null } = {})
       break;
     }
     case 'fly': {
-      const forward = (-num(gesture.deltaY) / 100) * FLY_LIMITS.flyPerNotch * height(camera);
+      // A share of the height above the ground, so it is quick high up, but never
+      // under `minFlyStep` a notch: low down it crawled (12 notches at 10 m: 30 m).
+      const step = Math.max(FLY_LIMITS.flyPerNotch * height(camera), FLY_LIMITS.minFlyStep);
+      const forward = (-num(gesture.deltaY) / 100) * step;
       const h = camera.heading * DEG;
       next = { ...camera, ...offset(camera, Math.sin(h) * forward, Math.cos(h) * forward) };
       break;

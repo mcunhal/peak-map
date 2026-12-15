@@ -47,11 +47,12 @@ describe('fly', () => {
     expect((r.lat - c.lat) * M_LAT).toBeCloseTo(250, 3);
     expect(r.altitude).toBe(1100);
   });
-  it('goes back with wheel down, and is slower nearer the ground', () => {
-    const high = applyFlyGesture(cam({ heading: 0, altitude: 1100 }), { type: 'fly', deltaY: 100 }, { groundAt: flat(100) }).camera;
-    const low = applyFlyGesture(cam({ heading: 0, altitude: 200 }), { type: 'fly', deltaY: 100 }, { groundAt: flat(100) }).camera;
-    expect((high.lat - 40.3) * M_LAT).toBeCloseTo(-250, 3);
-    expect((low.lat - 40.3) * M_LAT).toBeCloseTo(-25, 3);
+  it('goes back with wheel down, and is slower nearer the ground, down to 50 m a notch', () => {
+    const at = (altitude) => applyFlyGesture(cam({ heading: 0, altitude }), { type: 'fly', deltaY: 100 }, { groundAt: flat(100) }).camera;
+    expect((at(1100).lat - 40.3) * M_LAT).toBeCloseTo(-250, 3);
+    expect((at(500).lat - 40.3) * M_LAT).toBeCloseTo(-100, 3);
+    // 25 m by the share of the height, but never under the 50 m floor.
+    expect((at(200).lat - 40.3) * M_LAT).toBeCloseTo(-50, 3);
   });
 });
 

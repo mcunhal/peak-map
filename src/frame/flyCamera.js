@@ -39,7 +39,7 @@ export function fovToFocal(fov) {
  * @param {object} settings - the map camera's `cameraSettingsFor` output
  */
 export function placeFromMap(result, settings) {
-  return {
+  const placed = {
     lng: settings.lng,
     lat: settings.lat,
     altitude: result.camera.eye,
@@ -47,6 +47,30 @@ export function placeFromMap(result, settings) {
     lookDown: settings.pitch,
     focalMm: fovToFocal(settings.fov),
   };
+  // The aimed camera aimed at level ground at `result.camera.ground`. Keeping
+  // that plane (while the camera stays where it was placed: see `aimPlane`) gives
+  // the flying camera the same aim, the same field and the same exaggeration
+  // base, so placing it does not move the picture. Aiming at the ground under
+  // the camera instead moved it by about 2 px.
+  if (result.camera && Number.isFinite(result.camera.ground)) {
+    placed.aimGround = result.camera.ground;
+    placed.aimFrom = [settings.lng, settings.lat];
+  }
+  return placed;
+}
+
+/**
+ * The height of the level ground the camera aims at: the plane it was placed
+ * with (`aimGround`), while it is still where it was placed and that plane is
+ * below the eye; otherwise the ground under it. Moving the camera by any means
+ * changes its position and so drops the placed plane.
+ */
+function aimPlane(camera, groundFoot, eye) {
+  const from = camera.aimFrom;
+  const placed = Number.isFinite(camera.aimGround) && Array.isArray(from)
+    && Math.abs(from[0] - camera.lng) < 1e-9 && Math.abs(from[1] - camera.lat) < 1e-9
+    && camera.aimGround < eye - CLEARANCE;
+  return placed ? camera.aimGround : groundFoot;
 }
 
 /** The least height of the eye above the ground at the camera's foot, in metres. */
@@ -84,7 +108,10 @@ export function flyGeometry({ camera, groundFoot }) {
     return { eye, lifted, height, targetAhead: null, target: null, frameWidth: null };
   }
 
-  let targetAhead = height / Math.tan(pitch * DEG);
+  // Height over the plane aimed at, which is the ground under the camera unless
+  // the camera was placed from the map and has not moved (`aimPlane`).
+  const above = eye - aimPlane(camera, groundFoot, eye);
+  let targetAhead = above / Math.tan(pitch * DEG);
   if (Number.isFinite(camera.maxDistance)) targetAhead = Math.min(targetAhead, camera.maxDistance);
   const h = (camera.heading || 0) * DEG;
   const metresPerLng = METRES_PER_DEGREE_LNG * Math.cos(camera.lat * DEG);
@@ -92,8 +119,8 @@ export function flyGeometry({ camera, groundFoot }) {
     lng: camera.lng + (Math.sin(h) * targetAhead) / metresPerLng,
     lat: camera.lat + (Math.cos(h) * targetAhead) / METRES_PER_DEGREE_LAT,
   };
-  const frameWidth = 2 * Math.hypot(targetAhead, height) * Math.tan((camera.fov * DEG) / 2);
-  return { eye, lifted, height, targetAhead, target, frameWidth };
+  const frameWidth = 2 * Math.hypot(targetAhead, above) * Math.tan((camera.fov * DEG) / 2);
+  return { eye, lifted, height, above, targetAhead, target, frameWidth };
 }
 
 /**
@@ -113,7 +140,8 @@ export function completeFlyCamera(camera, groundFoot) {
   const aimed = geometry.targetAhead !== null;
   const completed = {
     ...camera,
-    altitude: geometry.height,
+    // The region measures its pivot from the plane it aims at.
+    altitude: geometry.above ?? geometry.height,
     eye: geometry.eye,
     targetAhead: aimed ? geometry.targetAhead : null,
     targetLng: aimed ? geometry.target.lng : undefined,
