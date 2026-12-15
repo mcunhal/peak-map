@@ -23,31 +23,45 @@ export const DEFAULT_PEN = { color: '#161616', width: 0.3 };
  */
 export function layersFromLegacy(algorithmIds, algorithmOptions = {}, pens = {}) {
   const ids = algorithmIds && algorithmIds.length ? algorithmIds : ['ridgeline'];
-  return ids.map((id) => ({
-    id,
-    technique: id,
-    options: algorithmOptions,
-    outId: (name) => name,
-    penRef: `algorithm:${id}`,
-    pen: (pens.algorithmPens && pens.algorithmPens[id]) || pens.terrain || DEFAULT_PEN,
-  }));
+  return ids.map((id) => {
+    const pen = (pens.algorithmPens && pens.algorithmPens[id]) || pens.terrain || DEFAULT_PEN;
+    // The old input has one pen per technique, so every slot draws with it.
+    return {
+      id,
+      technique: id,
+      options: algorithmOptions,
+      outId: (name) => name,
+      penRef: `algorithm:${id}`,
+      pen,
+      penFor: () => pen,
+      penRefFor: () => `algorithm:${id}`,
+    };
+  });
 }
 
 /**
  * A request layer as the record `buildTerrainLayers` runs on. Output ids and
  * labels are `<name>@<layer id>`, so two layers of one technique, which make
- * groups with the same names, never collide. The pen is the layer's own for its
- * slot; every technique has one slot for now, so the slot is the first.
+ * groups with the same names, never collide.
+ *
+ * `pen` and `penRef` are the first slot's, which is every group's unless the
+ * group names another: a technique with several pens (cross-hatch directions,
+ * rock and scree) returns groups with a `slot`, drawn by `penFor(slot)` under
+ * `penRefFor(slot)`, so a restyle finds each one's own pen.
  */
 export function layerRecord(layer, pens) {
-  const slot = getAlgorithm(layer.technique).pens[0].slot;
+  const first = getAlgorithm(layer.technique).pens[0].slot;
+  const penFor = (slot = first) => (layer.pens && layer.pens[slot]) || pens.terrain || DEFAULT_PEN;
+  const penRefFor = (slot = first) => `layer:${layer.id}/${slot}`;
   return {
     id: layer.id,
     technique: layer.technique,
     options: layer.options || {},
     mask: layer.mask || null,
     outId: (name) => `${name}@${layer.id}`,
-    penRef: `layer:${layer.id}/${slot}`,
-    pen: (layer.pens && layer.pens[slot]) || pens.terrain || DEFAULT_PEN,
+    penRef: penRefFor(),
+    pen: penFor(),
+    penFor,
+    penRefFor,
   };
 }

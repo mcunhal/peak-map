@@ -19,7 +19,12 @@ describe('technique metadata', () => {
   for (const [id, algorithm] of Object.entries(ALGORITHMS)) {
     it(`${id} has a family, a pen slot and a well-formed schema`, () => {
       expect(FAMILIES).toContain(algorithm.family);
-      expect(algorithm.pens).toEqual([{ slot: id, label: expect.any(String) }]);
+      // The first slot is the technique's id; further slots are `<id>-<name>`.
+      expect(algorithm.pens[0]).toEqual({ slot: id, label: expect.any(String) });
+      for (const pen of algorithm.pens.slice(1)) {
+        expect(pen).toEqual({ slot: expect.stringMatching(new RegExp(`^${id}-[a-z0-9]+$`)), label: expect.any(String) });
+      }
+      expect(new Set(algorithm.pens.map((p) => p.slot)).size).toBe(algorithm.pens.length);
       for (const option of algorithm.options) {
         expect(KINDS).toContain(option.kind);
         expect(option.stateKey).toBeTruthy();

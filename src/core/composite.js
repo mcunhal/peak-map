@@ -38,7 +38,7 @@ const BULKY = { bulky: true };
 const MASKED = { mask: true };
 
 /** Options the app supplies in millimetres, with the default each falls back to. */
-const MILLIMETRE_OPTIONS = {
+export const MILLIMETRE_OPTIONS = {
   heightScale: 26,
   separation: 4,
   spacing: 0.9,
@@ -327,6 +327,25 @@ export function buildTerrainLayers({
    */
   function layersFromGroups(layer, groups, polylinesOf) {
     const pen = layer.pen;
+
+    // A technique with several pens names each group's slot and gives it no
+    // weight: every group is its own pen, at its own width, drawn once.
+    if (groups.some((group) => group.slot)) {
+      return groups
+        .map((group) => {
+          const own = layer.penFor(group.slot);
+          return {
+            id: layer.outId(group.name),
+            label: layer.outId(group.name),
+            penColor: own.color,
+            penWidth: Number(own.width),
+            penRef: layer.penRefFor(group.slot),
+            polylines: polylinesOf(group),
+            ...(group.dots ? { dots: true } : {}),
+          };
+        })
+        .filter((out) => out.polylines.length > 0);
+    }
 
     if (groups.length === 1) {
       const polylines = polylinesOf(groups[0]);
