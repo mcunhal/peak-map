@@ -81,8 +81,13 @@ export default {
   .layer-name
     flex 1
     min-width 0
+    // A technique with several pens has several swatches: the name gives way.
+    overflow hidden
+    white-space nowrap
+    text-overflow ellipsis
   .swatches
     display flex
+    flex-shrink 0
     gap 3px
   .swatch
     width 14px

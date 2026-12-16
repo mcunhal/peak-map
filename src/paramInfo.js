@@ -373,7 +373,7 @@ export const PARAM_INFO = {
     label: 'Stroke length',
     units: 'mm',
     what:
-      'For rock and scree: the length of a rock stroke on a 40° slope; steeper rock gets longer strokes, up to about one and a half times this on a sheer face.',
+      'For rock and scree: the base length of a rock stroke. Steeper rock gets longer strokes: about 1.1 times this on a 40° cliff, rising to 1.8 times on a sheer face.',
     related: ['rockSpacing', 'cliffSlope'],
   },
   screeDensity: {

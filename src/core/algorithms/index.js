@@ -282,13 +282,13 @@ export const ALGORITHMS = {
     options: [
       { key: 'separation', stateKey: 'separation', default: 4, units: 'mm', kind: 'number' },
       { key: 'curvatureDirection', stateKey: 'curvatureDirection', default: 'across', units: null, kind: 'choice', choices: ['across', 'along'] },
-      { key: 'curvatureScale', stateKey: 'curvatureScale', default: 1.5, units: 'mm', kind: 'number' },
+      { key: 'curvatureScale', stateKey: 'curvatureScale', default: 3, units: 'mm', kind: 'number' },
       { key: 'curvatureThreshold', stateKey: 'curvatureThreshold', default: 0.15, units: null, kind: 'number' },
     ],
     defaults: {
       // Samples; composite.js converts these from millimetres.
       separation: 5,
-      curvatureScale: 2,
+      curvatureScale: 4,
       curvatureThreshold: 0.15,
       curvatureDirection: 'across',
       stepSize: 0.5,

@@ -53,7 +53,9 @@ export const MILLIMETRE_OPTIONS = {
   // Banded hachures: the gap between strokes along a band.
   hachureSpacing: 1.1,
   // Curvature streamlines: how far the ground is blurred before its bending is measured.
-  curvatureScale: 1.5,
+  // 3 mm, not less: measured on Serra da Estrela (A3), 1.5 mm gave strokes of
+  // 4 mm median, a texture; 3 mm gave 6 mm strokes that follow the form.
+  curvatureScale: 3,
   // Cast shadow: the gap between hatch lines in the shadow.
   shadowSpacing: 0.8,
   // Engraving cross-hatch: the gap between strokes of one direction.
