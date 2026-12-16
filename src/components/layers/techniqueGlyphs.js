@@ -59,6 +59,11 @@ export const TECHNIQUE_GLYPHS = {
     '<path d="M22 26C22 21 26 18 31 18"/>' +
     '<path d="M28 26C28 24 31 22 36 22"/>',
 
+  // A branching crest, heavy, and a valley floor, light, between its arms.
+  'ridges-valleys':
+    '<path stroke-width="2" d="M3 8C10 6 16 9 22 8S33 4 37 6M22 8C24 14 23 20 26 26"/>' +
+    '<path stroke-width="0.8" d="M4 22C10 18 14 18 18 21S22 26 21 27"/>',
+
   // Short strokes down the slope, longer where it is steeper.
   hachures:
     '<path d="M5 3v5M12 3v7M19 3v9M26 3v6M33 3v4"/>' +

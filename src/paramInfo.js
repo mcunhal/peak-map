@@ -383,6 +383,34 @@ export const PARAM_INFO = {
       'For rock and scree: the chance of a dot in a cell just below the cliff. It falls off toward the foot of the scree. 0 draws no scree.',
     related: ['screeSlope', 'rockSpacing', 'dotLength'],
   },
+  featureShow: {
+    label: 'Draw',
+    units: 'ridges, valleys or both',
+    what:
+      'For ridge and valley lines: which of the two to draw. Ridges are the crests, where the ground bends down on both sides and stands above the land round it; valleys are the floors, where it bends up and lies below. Each has its own pen.',
+    related: ['featureScale', 'featureThreshold'],
+  },
+  featureScale: {
+    label: 'Form scale',
+    units: 'mm',
+    what:
+      'For ridge and valley lines: how far the ground is blurred before its bending is measured, in millimetres of paper. Small finds every spur and gully; large only the main crests and valleys. The ground round a point, against which it must stand high (a ridge) or low (a valley), is four times as wide.',
+    related: ['featureThreshold', 'featureMinLength', 'terrainSmoothing'],
+  },
+  featureThreshold: {
+    label: 'Strength',
+    units: '0 to 1',
+    what:
+      'For ridge and valley lines: how sharp a crest or floor must be to start a line, as a share of the sharpest on the sheet (its 98th percentile), so the same value suits any area. A line carries on through ground down to half as sharp, so a crest that softens for a stretch is not broken there. Higher draws only the most marked ones.',
+    related: ['featureScale', 'featureMinLength'],
+  },
+  featureMinLength: {
+    label: 'Shortest line',
+    units: 'mm',
+    what:
+      'For ridge and valley lines: lines shorter than this are left out, which takes away the small crests on every bump and keeps the ones that run.',
+    related: ['featureThreshold'],
+  },
   hachureMinStroke: {
     label: 'Shortest stroke',
     units: 'mm',

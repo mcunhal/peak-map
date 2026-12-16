@@ -27,6 +27,7 @@ import { curvatureStreamlines } from './curvature';
 import { castShadow } from './shadow';
 import { crossHatching } from './crosshatch';
 import { rockAndScree } from './rockscree';
+import { ridgesAndValleys } from './ridges';
 
 /** A typical ground size of one sample, metres, from the per-row table or a number. */
 function metresPerSample(cellSize) {
@@ -295,6 +296,40 @@ export const ALGORITHMS = {
     },
     run(field, options) {
       return [{ name: 'curvature', weight: 1, polylines: curvatureStreamlines(field, options) }];
+    },
+  },
+
+  'ridges-valleys': {
+    id: 'ridges-valleys',
+    name: 'Ridge and valley lines',
+    description:
+      'The crests and the valley floors, each traced as one line: the skeleton of the land. Ridges and valleys each have a pen.',
+    planar: true,
+    family: 'lines',
+    pens: [
+      { slot: 'ridges-valleys', label: 'Ridges' },
+      { slot: 'ridges-valleys-valley', label: 'Valleys' },
+    ],
+    options: [
+      { key: 'featureShow', stateKey: 'featureShow', default: 'both', units: null, kind: 'choice', choices: ['both', 'ridges', 'valleys'] },
+      { key: 'featureScale', stateKey: 'featureScale', default: 1.5, units: 'mm', kind: 'number' },
+      { key: 'featureThreshold', stateKey: 'featureThreshold', default: 0.3, units: null, kind: 'number' },
+      { key: 'featureMinLength', stateKey: 'featureMinLength', default: 4, units: 'mm', kind: 'number' },
+    ],
+    defaults: {
+      featureShow: 'both',
+      // Samples; composite.js converts these from millimetres.
+      featureScale: 2,
+      featureThreshold: 0.3,
+      featureMinLength: 8,
+    },
+    run(field, options) {
+      const { ridges, valleys } = ridgesAndValleys(field, options);
+      return [
+        // Outlines of the land's form: the camera view must not thin them.
+        { name: 'ridges', slot: 'ridges-valleys', polylines: ridges, thin: false },
+        { name: 'valleys', slot: 'ridges-valleys-valley', polylines: valleys, thin: false },
+      ];
     },
   },
 

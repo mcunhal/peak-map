@@ -110,6 +110,9 @@ const CHOICE_LABELS = {
   none: 'None',
   form: 'Following the ground',
   ruled: 'Straight rules',
+  both: 'Ridges and valleys',
+  ridges: 'Ridges only',
+  valleys: 'Valleys only',
 };
 
 /**
