@@ -25,39 +25,70 @@
   "overplot": 0,
   "sourceId": "terrarium",
   "detail": 900,
-  "algorithms": [
-    "hillshade-hatching",
-    "contours-by-level"
-  ],
   "drape": false,
-  "algorithmOptions": {
-    "rowCount": 60,
-    "ridgeSpacing": null,
+  "sheetOptions": {
     "heightScale": 26,
     "oceanLevel": 0,
     "occlude": true,
-    "separation": 4,
-    "minStroke": 0.8,
-    "maxStroke": 3.5,
-    "gap": 1.2,
-    "interval": 100,
-    "count": 25,
-    "azimuth": 248.33333333333337,
-    "classes": 3,
-    "angle": 45,
-    "spacing": 0.6,
-    "toneLevels": 4,
-    "toneStyle": "hatch",
-    "hatchDirection": "contour",
-    "dotSpacing": 0.6,
-    "dotLength": 0.05,
-    "toneThreshold": 0.06,
     "smoothing": 0.5,
-    "riverCatchment": 0.1,
-    "lakes": true,
-    "hachureSpacing": 1.1,
-    "bandInterval": null
+    "azimuth": 248.33333333333337,
+    "spacing": 0.6,
+    "dotSpacing": 0.6,
+    "dotLength": 0.05
   },
+  "layers": [
+    {
+      "id": "L2",
+      "technique": "hillshade-hatching",
+      "options": {
+        "heightScale": 26,
+        "oceanLevel": 0,
+        "occlude": true,
+        "smoothing": 0.5,
+        "azimuth": 248.33333333333337,
+        "spacing": 0.6,
+        "dotSpacing": 0.6,
+        "dotLength": 0.05,
+        "angle": 45,
+        "toneLevels": 4,
+        "toneStyle": "hatch",
+        "hatchDirection": "contour",
+        "toneThreshold": 0.06,
+        "rowCount": 60,
+        "ridgeSpacing": null
+      },
+      "pens": {
+        "hillshade-hatching": {
+          "color": "#8c8c8c",
+          "width": 0.3
+        }
+      }
+    },
+    {
+      "id": "L3",
+      "technique": "contours-by-level",
+      "options": {
+        "heightScale": 26,
+        "oceanLevel": 0,
+        "occlude": true,
+        "smoothing": 0.5,
+        "azimuth": 248.33333333333337,
+        "spacing": 0.6,
+        "dotSpacing": 0.6,
+        "dotLength": 0.05,
+        "interval": 100,
+        "count": 25,
+        "rowCount": 60,
+        "ridgeSpacing": null
+      },
+      "pens": {
+        "contours-by-level": {
+          "color": "#8a5a2b",
+          "width": 0.4
+        }
+      }
+    }
+  ],
   "tracks": [],
   "trackMode": "dotted",
   "page": {
@@ -71,51 +102,9 @@
       "width": 0.25
     },
     "tracks": [],
-    "algorithmPens": {
-      "skyline": {
-        "color": "#161616",
-        "width": 0.5
-      },
-      "ridgeline": {
-        "color": "#161616",
-        "width": 0.25
-      },
-      "contours": {
-        "color": "#161616",
-        "width": 0.25
-      },
-      "contours-by-level": {
-        "color": "#8a5a2b",
-        "width": 0.4
-      },
-      "tanaka": {
-        "color": "#161616",
-        "width": 0.25
-      },
-      "streamlines": {
-        "color": "#161616",
-        "width": 0.25
-      },
-      "streamlines-contour": {
-        "color": "#161616",
-        "width": 0.25
-      },
-      "hachures": {
-        "color": "#161616",
-        "width": 0.25
-      },
-      "hachures-lehmann": {
-        "color": "#161616",
-        "width": 0.25
-      },
-      "drainage": {
-        "color": "#161616",
-        "width": 0.25
-      },
-      "hillshade-hatching": {
-        "color": "#8c8c8c",
-        "width": 0.3
-      }
+    "skyline": {
+      "color": "#161616",
+      "width": 0.5
     }
   },
   "optimize": {

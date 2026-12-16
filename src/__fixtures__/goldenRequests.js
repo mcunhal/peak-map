@@ -9,9 +9,6 @@ import defaultState from '../appState';
 import { PRESETS, applyPreset } from '../presets';
 import { buildRenderRequest } from '../renderRequest';
 import { cameraForTarget, autoAltitude, MAX_PITCH } from '../dem/horizonRegion';
-import { ALGORITHMS } from '../core/algorithms/index';
-import { ALGORITHM_OPTION_KEYS } from '../core/composite';
-import { SHEET_OPTION_KEYS, PEN_DEFAULT_KEYS } from '../core/layerOptions';
 
 const CENTRE = { lng: -7.6136, lat: 40.3217 }; // Serra da Estrela
 const FRAME_WIDTH = 30000;
@@ -96,53 +93,4 @@ export function requestFor(state) {
   const request = buildRenderRequest(state, viewFor(state), { draft: false });
   delete request.date; // today's date: the one thing that changes between runs
   return request;
-}
-
-/**
- * A request with layers, in the shape the request had before layers existed.
- *
- * `algorithms` is the layers' techniques in order, `algorithmOptions` the one
- * shared bag (the sheet's options with every layer's on top; the keys carry the
- * old names, they are the schemas' `key`s), `pens.algorithmPens` the pens keyed
- * by technique, plus `skyline`. Throws if two layers want different values for
- * one key, since the old bag could not say that.
- *
- * It restores the shape, not the old bag's extras: see `readKeys`.
- */
-export function legacyView(request) {
-  const { layers, sheetOptions, ...rest } = request;
-  const algorithmOptions = { ...sheetOptions };
-  const algorithmPens = {};
-  for (const layer of layers) {
-    for (const [key, value] of Object.entries(layer.options)) {
-      if (key in algorithmOptions && JSON.stringify(algorithmOptions[key]) !== JSON.stringify(value)) {
-        throw new Error(`legacyView: layers disagree on ${key}`);
-      }
-      algorithmOptions[key] = value;
-    }
-    const slot = ALGORITHMS[layer.technique].pens[0].slot;
-    algorithmPens[layer.technique] = layer.pens[slot];
-  }
-  const { skyline, ...pens } = request.pens;
-  algorithmPens.skyline = skyline;
-  return {
-    ...rest,
-    algorithms: layers.map((layer) => layer.technique),
-    algorithmOptions,
-    pens: { ...pens, algorithmPens },
-  };
-}
-
-/**
- * The option keys something reads when `techniques` are drawn: each technique's
- * cache keys and schema keys, the sheet's keys, the pen defaults, and the ridge
- * lines' count and distance (the camera view's shading reads those too).
- */
-export function readKeys(techniques) {
-  const keys = new Set([...SHEET_OPTION_KEYS, ...PEN_DEFAULT_KEYS, 'rowCount', 'ridgeSpacing']);
-  for (const id of techniques) {
-    for (const key of ALGORITHM_OPTION_KEYS[id] || []) keys.add(key);
-    for (const option of ALGORITHMS[id].options) keys.add(option.key);
-  }
-  return keys;
 }
