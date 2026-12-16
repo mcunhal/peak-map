@@ -108,6 +108,7 @@ export const ALGORITHMS = {
       // so lineDensity is the state value and the algorithm never reads it directly.
       { key: 'rowCount', stateKey: 'lineDensity', default: 120, units: null, kind: 'number', derived: true },
       { key: 'ridgeSpacing', stateKey: 'ridgeSpacing', default: '', units: 'mm', kind: 'blankable' },
+      { key: 'bridgeGap', stateKey: 'bridgeGap', default: 1, units: 'mm', kind: 'number' },
     ],
     // Ridge lines read the same smoothed surface as every other algorithm (see
     // composite.js), so they are not smoothed again along their rows by default.

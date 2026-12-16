@@ -190,6 +190,13 @@ export const PARAM_INFO = {
       'Ridge lines by distance instead of by count: as many lines as fit with this much paper between them, up to 800. Looking straight down that is the sheet\'s height over the distance. In tilted views it is measured down the middle of the sheet over level ground and kept the same all the way up, so a far range gets exactly the lines the paper has room for and Distant detail no longer spaces the ridge lines; hills then move lines from there. Set it to the closest spacing your pen and paper hold clean (the test sheet\'s line-spacing block). Blank uses Line count.',
     related: ['lineDensity', 'distantDetail', 'hatchSpacing'],
   },
+  bridgeGap: {
+    label: 'Close gaps under',
+    units: 'mm on the paper',
+    what:
+      'In tilted views a ridge line is cut wherever nearer ground hides it, and from high up many of those cuts are slivers: a small knoll seen edge on hides less of the line behind it than the pen is wide, and the line plots as dashes and dots. Pieces of the same line closer than this, and pointing at each other, are drawn as one line across the gap. 0 keeps every cut, the broken engraved look. About the pen width joins the slivers and leaves the real breaks behind ridges. Looking straight down it does nothing.',
+    related: ['ridgeSpacing', 'occlude', 'minStrokeLength'],
+  },
   heightScale: {
     label: 'Relief height',
     units: 'mm up the page for the full elevation range',

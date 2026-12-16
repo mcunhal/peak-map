@@ -65,6 +65,9 @@ const GENERIC_MM = { separation: 4, minStroke: 0.8, maxStroke: 3.5, gap: 1.2, sp
 export const REFRACTION = 0.13;
 const DEG = Math.PI / 180;
 
+// Millimetres: ridge-line pieces closer than this are one line (`bridgeGaps`).
+export const RIDGE_BRIDGE_GAP = 1;
+
 /** Defaults for the camera, in the units the app sends. */
 export const HORIZON_DEFAULTS = {
   altitude: 300,
@@ -579,6 +582,94 @@ export function contourTiers(Z, bw, bh, interval, minGap, { blur = 0, maxTier = 
     tiers[i] = Math.max(0, Math.min(maxTier, Math.ceil(t - 1e-6)));
   }
   return tiers;
+}
+
+/**
+ * Join the pieces of one line across gaps narrower than `gap`.
+ *
+ * A ridge line is cut wherever nearer ground hides it, and from high up most of
+ * those cuts are slivers: a knoll a few hundred metres across, seen edge on,
+ * hides less of the line behind it than the pen is wide, and the cut plus its
+ * halo leaves a dash and a dot where the eye reads one line. Two ends are joined
+ * when they are closer than `gap` and each points towards the other (within 90
+ * degrees of its last step), closest pairs first; a line is never closed on
+ * itself. Pieces of different lines are never joined: call this per level.
+ *
+ * @param {number[][]} lines - flat [x, y, x, y, ...] polylines, one isoline level
+ * @param {number} gap       - the widest gap to close, in the lines' own units
+ * @returns {number[][]} the joined lines; the input is not modified
+ */
+export function bridgeGaps(lines, gap) {
+  const n = lines.length;
+  if (!(gap > 0) || n < 2) return lines;
+  // End k of line i is 2i (its start) or 2i + 1 (its end): where it is, and the
+  // way it points, off the line.
+  const where = (e) => {
+    const line = lines[e >> 1];
+    const last = line.length - 2;
+    const [k, back] = e & 1 ? [last, Math.max(0, last - 2)] : [0, Math.min(last, 2)];
+    return { x: line[k], y: line[k + 1], dx: line[k] - line[back], dy: line[k + 1] - line[back + 1] };
+  };
+  const ends = Array.from({ length: 2 * n }, (_, e) => where(e));
+  const pairs = [];
+  for (let a = 0; a < 2 * n; ++a) {
+    const p = ends[a];
+    for (let b = a + 1; b < 2 * n; ++b) {
+      if (b >> 1 === a >> 1) continue;
+      const q = ends[b];
+      const cx = q.x - p.x;
+      const cy = q.y - p.y;
+      const d = Math.hypot(cx, cy);
+      if (d > gap) continue;
+      // Under a pixel apart, which way the ends point says nothing.
+      if (d > 1 && (p.dx * cx + p.dy * cy <= 0 || -(q.dx * cx + q.dy * cy) <= 0)) continue;
+      pairs.push([d, a, b]);
+    }
+  }
+  if (!pairs.length) return lines;
+  pairs.sort((s, t) => s[0] - t[0]);
+
+  // Which chain each line is in, so no join closes a loop.
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const partner = new Int32Array(2 * n).fill(-1);
+  for (const [, a, b] of pairs) {
+    if (partner[a] !== -1 || partner[b] !== -1) continue;
+    const ra = find(a >> 1);
+    const rb = find(b >> 1);
+    if (ra === rb) continue;
+    parent[ra] = rb;
+    partner[a] = b;
+    partner[b] = a;
+  }
+
+  // Walk each chain from a free end. A line is entered at one end and left by
+  // the other, reversed when it is entered at its end.
+  const used = new Uint8Array(n);
+  const out = [];
+  const reversed = (line) => {
+    const r = new Array(line.length);
+    for (let k = 0; k < line.length; k += 2) {
+      r[line.length - 2 - k] = line[k];
+      r[line.length - 1 - k] = line[k + 1];
+    }
+    return r;
+  };
+  for (let start = 0; start < 2 * n; ++start) {
+    if (used[start >> 1] || partner[start] !== -1) continue;
+    let chain = [];
+    let enter = start;
+    while (enter !== -1) {
+      const i = enter >> 1;
+      used[i] = 1;
+      const piece = enter & 1 ? reversed(lines[i]) : lines[i];
+      chain = chain.length ? chain.concat(piece) : piece.slice();
+      const leave = enter ^ 1;
+      enter = partner[leave];
+    }
+    out.push(chain);
+  }
+  return out;
 }
 
 /**
@@ -1097,7 +1188,15 @@ export function buildHorizonLayers({
     activeMask = maskOf(layer);
 
     if (id === 'ridgeline') {
-      pushBanded(layer, 'ridgeline', isolines(buffers.FY, depthRowsFor(bag)));
+      // Joined per depth, before smoothing, so a bridge is smoothed into its line.
+      const levels = depthRowsFor(bag);
+      const gap = (Number.isFinite(bag.bridgeGap) ? bag.bridgeGap : RIDGE_BRIDGE_GAP) * pxPerMm;
+      const lines = levels.length
+        ? contourLevels(createHeightField({ width: bw, height: bh, data: buffers.FY }), { levels })
+          .flatMap((group) => bridgeGaps(group.polylines, gap))
+          .map((line) => chaikin(line, 2))
+        : [];
+      pushBanded(layer, 'ridgeline', lines);
       return;
     }
 

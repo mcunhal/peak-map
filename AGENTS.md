@@ -426,6 +426,17 @@ noise. A 0.5 mm halo and the 0.25 mm pixel then leave dashes under 1 mm (219 of 
 Short strokes "join, then drop" at 1 mm leaves 287 pieces, none under 1 mm, with the same
 ink. It is off by default (`minStrokeLength: 0`) on purpose.
 
+**Ridge-line pieces closer than `bridgeGap` are joined** (ridge-line layer option,
+mm, default 1; 0 is the old behaviour exactly). `bridgeGaps` in horizon.js runs per
+depth level, before Chaikin, on the isolines: ends closer than the gap that point at
+each other (within 90 degrees; under a pixel, any) are joined, closest first, never
+closing a loop. It is not the sustained-jump test above: the cut still happens, so
+lines do not hug silhouettes; only the gap it leaves is drawn across when it is
+narrower than the pen. On the Cape Town view (29.5 km up, A4, z8) the strokes went
+1,259 -> 778 at 1 mm and 564 at 2 mm, with the same ink; what is left in the far
+band is 1-4 mm pieces between gaps wider than that, real hidden-line structure.
+The camera view only; the map view's ridge lines do not read it.
+
 **A link's tilt is the camera's angle.** On load, a hash with a pitch sets `lookDown`;
 only a level map takes the default look-down. It used to level the map, so a shared
 tilted view opened flat and could not be reproduced.

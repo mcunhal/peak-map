@@ -3,7 +3,7 @@ import { createHorizonRegion, viewExtent, cameraForTarget, liftWeight } from '..
 import { createHeightField, isNoData } from './heightField';
 import { polylineLength } from './optimize';
 import { createRenderCache } from './renderCache';
-import { horizonGradient, rasteriseHorizon, buildHorizonLayers, horizonReach, depthLineDepths, contourTiers, thinCrowded, depthLinesBySpacing, MAX_RIDGE_LINES } from './horizon';
+import { horizonGradient, rasteriseHorizon, buildHorizonLayers, horizonReach, bridgeGaps, depthLineDepths, contourTiers, thinCrowded, depthLinesBySpacing, MAX_RIDGE_LINES } from './horizon';
 
 const drawable = { x: 10, y: 10, width: 180, height: 120 };
 const page = { drawable };
@@ -420,6 +420,55 @@ describe('the sea hides what is beyond the horizon', () => {
 
   it('hides land the curve of the sea puts out of sight', () => {
     expect(ink(600000)).toBe(0);
+  });
+});
+
+describe('bridgeGaps', () => {
+  const run = (x0, x1, y = 0) => {
+    const line = [];
+    const step = x1 > x0 ? 1 : -1;
+    for (let x = x0; x !== x1 + step; x += step) line.push(x, y);
+    return line;
+  };
+
+  it('joins two pieces of a line across a gap narrower than the pen', () => {
+    const out = bridgeGaps([run(0, 10), run(12, 20)], 3);
+    expect(out).toEqual([[...run(0, 10), ...run(12, 20)]]);
+  });
+
+  it('leaves a gap wider than that alone', () => {
+    const lines = [run(0, 10), run(14, 20)];
+    expect(bridgeGaps(lines, 3)).toEqual(lines);
+  });
+
+  it('turns a piece round to join it end to end', () => {
+    const out = bridgeGaps([run(0, 10), run(20, 12)], 3);
+    expect(out).toEqual([[...run(0, 10), ...run(12, 20)]]);
+  });
+
+  it('chains several pieces into one line, closest gaps first', () => {
+    const out = bridgeGaps([run(24, 30), run(0, 10), run(12, 22)], 3);
+    expect(out).toHaveLength(1);
+    expect(out[0].length / 2).toBe(11 + 11 + 7);
+  });
+
+  it('does not join ends that point away from each other', () => {
+    // A hairpin: the second piece comes back above the first.
+    const lines = [run(0, 10), run(10, 0, 2)];
+    expect(bridgeGaps(lines, 3)).toEqual(lines);
+  });
+
+  it('never closes a line on itself', () => {
+    const ring = [0, 0, 10, 0, 10, 10, 0, 10, 0, 1];
+    expect(bridgeGaps([ring], 3)).toEqual([ring]);
+  });
+
+  it('changes nothing at 0, and does not modify its input', () => {
+    const lines = [run(0, 10), run(11, 20)];
+    const copy = lines.map((l) => l.slice());
+    expect(bridgeGaps(lines, 0)).toBe(lines);
+    bridgeGaps(lines, 3);
+    expect(lines).toEqual(copy);
   });
 });
 

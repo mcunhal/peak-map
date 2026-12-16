@@ -77,7 +77,8 @@
         "dotSpacing": 0.6,
         "dotLength": 0.05,
         "rowCount": 80,
-        "ridgeSpacing": null
+        "ridgeSpacing": null,
+        "bridgeGap": 1
       },
       "pens": {
         "ridgeline": {
