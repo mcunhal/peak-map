@@ -798,7 +798,7 @@ strokes: seeded, every stroke radiates from one point, a starburst.
 ## Running things
 
 ```bash
-npm test          # about 710 tests, offline, ~20s
+npm test          # about 1600 tests, offline; about 4 minutes on the Pi 5
 npm run dev
 npm run deploy    # builds and pushes to Cloudflare
 ```
