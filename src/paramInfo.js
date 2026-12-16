@@ -348,6 +348,41 @@ export const PARAM_INFO = {
       'For engraving cross-hatch with straight rules: the angle of the first direction, measured on the sheet. The others are 90°, 45° and 135° from it.',
     related: ['crossStrokes'],
   },
+  cliffSlope: {
+    label: 'Cliff from',
+    units: 'degrees of slope',
+    what:
+      'For rock and scree: ground at least this steep is drawn as rock, with short strokes straight down it, longer on steeper rock. The slope is measured on the real ground, so a cliff is a cliff on any sheet; a zoomed-out sheet averages a cliff into the ground round it and shows less rock.',
+    related: ['screeSlope', 'rockLength', 'rockSpacing'],
+  },
+  screeSlope: {
+    label: 'Scree from',
+    units: 'degrees of slope',
+    what:
+      'For rock and scree: ground from this steepness up to the cliff is scree, drawn as dots that grow more likely toward the cliff, so the debris thickens where it falls from. Set it as high as the cliff to draw rock alone.',
+    related: ['cliffSlope', 'screeDensity'],
+  },
+  rockSpacing: {
+    label: 'Spacing',
+    units: 'mm',
+    what:
+      'For rock and scree: the grid the rock strokes and scree dots are placed on, each nudged at random within its cell so the grid does not show. Smaller is denser, and slower to plot.',
+    related: ['rockLength', 'screeDensity'],
+  },
+  rockLength: {
+    label: 'Stroke length',
+    units: 'mm',
+    what:
+      'For rock and scree: the length of a rock stroke on a 40° slope; steeper rock gets longer strokes, up to about one and a half times this on a sheer face.',
+    related: ['rockSpacing', 'cliffSlope'],
+  },
+  screeDensity: {
+    label: 'Scree density',
+    units: '0 to 1',
+    what:
+      'For rock and scree: the chance of a dot in a cell just below the cliff. It falls off toward the foot of the scree. 0 draws no scree.',
+    related: ['screeSlope', 'rockSpacing', 'dotLength'],
+  },
   hachureMinStroke: {
     label: 'Shortest stroke',
     units: 'mm',

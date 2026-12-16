@@ -73,6 +73,11 @@ export const TECHNIQUE_GLYPHS = {
     '<path d="M6 6.5v8M12 5.5v8M18 5v8M24 4.5v8M30 5.5v8M36 6v8"/>' +
     '<path d="M6 17v7M12 16v7M18 16v7M24 15v7M30 16v7M36 17v7"/>',
 
+  // Strokes down a cliff, and scree dots thinning below it.
+  'rock-scree':
+    '<path d="M6 3l1 6M11 3l-1 7M16 4l1 6M21 3l0 7M26 4l-1 6M31 3l1 6M36 4l-1 6"/>' +
+    '<path stroke-width="2" d="M8 15h.1M15 14h.1M22 16h.1M29 14h.1M35 16h.1M11 19h.1M25 20h.1M33 21h.1M17 24h.1M5 25h.1"/>',
+
   // A river that branches, and a lake.
   drainage:
     '<path d="M37 3C31 8 25 10 22 15C20 20 14 22 5 25"/>' +

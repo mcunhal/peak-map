@@ -26,6 +26,7 @@ import { lehmannHachures, lehmannInterval } from './lehmann';
 import { curvatureStreamlines } from './curvature';
 import { castShadow } from './shadow';
 import { crossHatching } from './crosshatch';
+import { rockAndScree } from './rockscree';
 
 /** A typical ground size of one sample, metres, from the per-row table or a number. */
 function metresPerSample(cellSize) {
@@ -367,6 +368,47 @@ export const ALGORITHMS = {
       return [
         { name: 'hachures-light', weight: 1 / 3, polylines: light },
         { name: 'hachures-shadow', weight: 2 / 3, polylines: shadow },
+      ];
+    },
+  },
+
+  'rock-scree': {
+    id: 'rock-scree',
+    name: 'Rock and scree',
+    description:
+      'Alpine rock as the Swiss survey draws it: short strokes down the cliffs, longer on steeper rock, and dots of scree on the steep ground below them, thickening toward the cliff. Rock and scree each have a pen.',
+    planar: true,
+    family: 'rock',
+    pens: [
+      { slot: 'rock-scree', label: 'Rock' },
+      { slot: 'rock-scree-dots', label: 'Scree' },
+    ],
+    options: [
+      { key: 'cliffSlope', stateKey: 'cliffSlope', default: 40, units: '°', kind: 'number' },
+      { key: 'screeSlope', stateKey: 'screeSlope', default: 25, units: '°', kind: 'number' },
+      { key: 'rockSpacing', stateKey: 'rockSpacing', default: 0.8, units: 'mm', kind: 'number' },
+      { key: 'rockLength', stateKey: 'rockLength', default: 1.2, units: 'mm', kind: 'number' },
+      { key: 'screeDensity', stateKey: 'screeDensity', default: 0.5, units: null, kind: 'number' },
+      { key: 'dotLength', stateKey: 'dotLength', default: 0.05, units: 'mm', kind: 'number' },
+    ],
+    defaults: {
+      cliffSlope: 40,
+      screeSlope: 25,
+      // Samples; composite.js converts these from millimetres.
+      rockSpacing: 3,
+      rockLength: 4,
+      screeDensity: 0.5,
+      dotLength: 0.4,
+      rockSeed: 42,
+      // Ground metres per sample; null means the run is one field unit.
+      groundCellSize: null,
+    },
+    run(field, options) {
+      const { rock, scree } = rockAndScree(field, options);
+      return [
+        { name: 'rock', slot: 'rock-scree', polylines: rock },
+        // Deliberately short: the short-stroke filter must leave these alone.
+        { name: 'scree', slot: 'rock-scree-dots', dots: true, polylines: scree },
       ];
     },
   },

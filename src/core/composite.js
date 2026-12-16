@@ -58,6 +58,9 @@ export const MILLIMETRE_OPTIONS = {
   shadowSpacing: 0.8,
   // Engraving cross-hatch: the gap between strokes of one direction.
   crossSpacing: 1,
+  // Rock and scree: the grid strokes and dots are placed on, and a stroke's length.
+  rockSpacing: 0.8,
+  rockLength: 1.2,
   // Tanaka: how much arc the shade is averaged over, and the shortest stretch
   // allowed to change weight.
   tanakaWindow: 1.5,
@@ -105,6 +108,7 @@ export const ALGORITHM_OPTION_KEYS = {
   'hachures-lehmann': [...LIGHT_KEYS, 'hachureSpacing', 'bandInterval', 'minSlopeDeg', 'minRing', 'maxLength', 'gapFraction', 'shadowAt'],
   'cast-shadow': ['azimuth', 'zFactor', 'shadowAltitude', 'shadowFill', 'shadowSpacing', 'shadowAngle', 'shadowLine'],
   'cross-hatch': [...LIGHT_KEYS, 'crossDirections', 'crossSpacing', 'crossStrokes', 'crossAngle'],
+  'rock-scree': ['cliffSlope', 'screeSlope', 'rockSpacing', 'rockLength', 'screeDensity', 'dotLength', 'rockSeed'],
   drainage: ['riverCatchment', 'majorFactor', 'lakes', 'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing'],
   'hillshade-hatching': [
     ...LIGHT_KEYS, 'stepSize', 'toneStyle', 'hatchDirection', 'angle', 'spacing', 'maxSpacing',
