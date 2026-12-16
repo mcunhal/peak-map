@@ -83,6 +83,37 @@
     },
     {
       "id": "L3",
+      "technique": "rock-scree",
+      "options": {
+        "heightScale": 26,
+        "oceanLevel": 0,
+        "occlude": true,
+        "smoothing": 0.5,
+        "azimuth": 315,
+        "spacing": 0.6,
+        "dotSpacing": 0.6,
+        "dotLength": 0.05,
+        "cliffSlope": 40,
+        "screeSlope": 25,
+        "rockSpacing": 1.5,
+        "rockLength": 1.2,
+        "screeDensity": 0.3,
+        "rowCount": 60,
+        "ridgeSpacing": null
+      },
+      "pens": {
+        "rock-scree": {
+          "color": "#8c8c8c",
+          "width": 0.3
+        },
+        "rock-scree-dots": {
+          "color": "#8c8c8c",
+          "width": 0.3
+        }
+      }
+    },
+    {
+      "id": "L4",
       "technique": "drainage",
       "options": {
         "heightScale": 26,
@@ -106,7 +137,7 @@
       }
     },
     {
-      "id": "L4",
+      "id": "L5",
       "technique": "contours",
       "options": {
         "heightScale": 26,

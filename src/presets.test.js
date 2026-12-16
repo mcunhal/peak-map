@@ -47,7 +47,7 @@ describe('pen presets', () => {
   it('sets the layers, pens and settings', () => {
     const state = freshState();
     applyPreset(state, getPreset('swiss'));
-    expect(state.layers.map((l) => l.technique)).toEqual(['hillshade-hatching', 'drainage', 'contours']);
+    expect(state.layers.map((l) => l.technique)).toEqual(['hillshade-hatching', 'rock-scree', 'drainage', 'contours']);
     expect(state.layers.find((l) => l.technique === 'drainage').pens.drainage).toEqual({ color: '#1f5fa8', width: 0.4 });
     expect(state.lookDown).toBe(90);
     expect(state.presetId).toBe('swiss');
@@ -56,9 +56,9 @@ describe('pen presets', () => {
   it('replaces the layers with new ids, and keeps the counter going', () => {
     const state = freshState();
     applyPreset(state, getPreset('swiss'));
-    expect(state.layers.map((l) => l.id)).toEqual(['L2', 'L3', 'L4']);
+    expect(state.layers.map((l) => l.id)).toEqual(['L2', 'L3', 'L4', 'L5']);
     applyPreset(state, getPreset('swiss'));
-    expect(state.layers.map((l) => l.id)).toEqual(['L5', 'L6', 'L7']);
+    expect(state.layers.map((l) => l.id)).toEqual(['L6', 'L7', 'L8', 'L9']);
   });
 
   it('puts technique settings in the layer that reads them', () => {
