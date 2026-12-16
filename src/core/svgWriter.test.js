@@ -120,6 +120,29 @@ describe('writeSvg', () => {
   });
 });
 
+describe('plotter hints', () => {
+  const page = createPage({ paper: 'A4', margin: 10 });
+  const groupOf = (layer) => writeSvg({ page, layers: [{ id: 'l', penColor: '#000', penWidth: 0.3, polylines: [[0, 0, 1, 1]], ...layer }] })
+    .split('\n').find((line) => line.includes('<g '));
+
+  it('says nothing about a plain layer', () => {
+    expect(groupOf({})).not.toContain('data-');
+  });
+
+  it('marks dots, which must not be merged, retraced or dropped as short', () => {
+    expect(groupOf({ dots: true })).toContain('data-dots="true"');
+  });
+
+  it('marks a layer whose gaps are drawing', () => {
+    expect(groupOf({ noMerge: true })).toContain('data-no-merge="true"');
+  });
+
+  it('gives the smallest deliberate gap in millimetres, when known', () => {
+    expect(groupOf({ minGap: 0.8 })).toContain('data-min-gap="0.8"');
+    expect(groupOf({ minGap: 0 })).not.toContain('data-min-gap');
+  });
+});
+
 describe('attribution', () => {
   const page = createPage({ paper: 'A5', margin: 5 });
 

@@ -97,6 +97,15 @@ describe('buildLayers', () => {
     expect(layers[1].label).toBe('***');
   });
 
+  it('marks routes so a plotter does not sew their dashes back together', () => {
+    const layers = buildLayers(
+      { terrain: [[0, 0, 1, 1]], tracks: [{ name: 'a', polylines: [[0, 0, 1, 1]] }] },
+      { polylineToMm: (l) => l }
+    );
+    expect(layers.find((l) => l.id === 'terrain').noMerge).toBeUndefined();
+    expect(layers.find((l) => l.id !== 'terrain').noMerge).toBe(true);
+  });
+
   it('skips a track with nothing drawn', () => {
     const layers = buildLayers(
       scene({ tracks: [{ name: 'empty', polylines: [] }] }),

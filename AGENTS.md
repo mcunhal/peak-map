@@ -398,6 +398,22 @@ what a person actually names and colours. A section inherits its file's style
 until it overrides a key, then holds it until reset, so a file-level change never
 disturbs something set by hand. The palette advances per file.
 
+**Peak-map draws; the Cricut companion plots.** Decided 2026-12-16, spec
+`docs/superpowers/specs/2026-12-16-map-plotter-split-design.md`. A setting
+belongs here only if it changes the picture. Speed, retrace passes, pen priming,
+plot order, time estimates, the optimiser and the test sheets belong to the
+companion (`C:\Users\Miguel\CricutRE\cutter`), and the ones still here are due
+to move (phase 3 of the spec). Do not add new ones. Line weight is a
+`stroke-width`: how a pen reaches it (passes, the driver's scrub, a broader pen)
+is the plotter's choice, never one method chosen here.
+
+**Layer groups carry hints for the plotter.** `svgWriter` writes `data-dots`
+(from `layer.dots`: never merge, retrace or drop as short), `data-no-merge`
+(from `layer.noMerge`, set on every route layer in `buildLayers`: dashes and
+hidden-run dots are gaps a merge would sew up) and `data-min-gap` (from
+`layer.minGap`, mm; nothing sets it yet). A new layer with deliberate gaps or
+deliberately short strokes must set the matching flag.
+
 **The SVG has one layer per pen, not one per section.** A plotter does a pen
 change per layer, so a twenty-segment ride in one colour is one layer. Sections
 merge on colour and width alone — a dash is geometry by then, not a pen — and the

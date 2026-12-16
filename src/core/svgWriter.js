@@ -9,6 +9,11 @@
  *    `stroke`, so toolchains that ignore the Inkscape namespace still see pens.
  *  - Nothing is ever filled, and no dash array is emitted. Dashes are unreliable
  *    across plotter toolchains, so a dotted line is drawn as real short subpaths.
+ *
+ * A layer group may also carry hints for the plotter, which does the optimising:
+ * `data-dots` (short on purpose: never merge, retrace, widen or drop as short),
+ * `data-no-merge` (its gaps are drawing: do not join stroke ends) and
+ * `data-min-gap` (the smallest deliberate gap, mm, to keep a merge under).
  */
 
 const INKSCAPE_NS = 'http://www.inkscape.org/namespaces/inkscape';
@@ -71,6 +76,12 @@ function writeLayer(layer) {
     `stroke-linecap="round"`,
     `stroke-linejoin="round"`,
   ];
+  // Hints for the plotting side, which optimises and passes the lines (see the
+  // map/plotter split spec). The map says what must survive; the plotter decides
+  // how. Absent means nothing is promised either way.
+  if (layer.dots) attrs.push('data-dots="true"');
+  if (layer.noMerge) attrs.push('data-no-merge="true"');
+  if (Number(layer.minGap) > 0) attrs.push(`data-min-gap="${num(Number(layer.minGap))}"`);
 
   return `  <g ${attrs.join(' ')}>\n${paths.join('\n')}\n  </g>`;
 }
