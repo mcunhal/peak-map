@@ -113,6 +113,9 @@ export function buildLayers(scene, mapper, options = {}) {
       penColor: layer.penColor,
       penWidth: layer.penWidth,
       polylines: layer.polylines,
+      // A route's gaps are drawing: dashes, and dots where it passes out of
+      // sight. A plotter that joins stroke ends would sew them back up.
+      noMerge: true,
     });
   }
 
