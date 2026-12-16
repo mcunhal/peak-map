@@ -18,7 +18,7 @@ import { clipToBounds } from './clip';
 import { addMarkersToLayers } from './markers';
 import { fillVariables, mapViewValues, cameraViewValues } from './variables';
 import { getAlgorithm } from './algorithms/index';
-import { buildHorizonLayers, HORIZON_DEFAULTS } from './horizon';
+import { buildHorizonLayers, horizonReach, HORIZON_DEFAULTS } from './horizon';
 import { addTextToLayers, FONT_ACKNOWLEDGEMENT } from './text';
 import { orderForPlotting } from './penPlan';
 
@@ -285,6 +285,11 @@ export function planCameraView(request) {
   const { ids } = requestTechniques(request);
   const liftMm = cameraLiftMm(request, camera.pitch);
 
+  // Past the horizon nothing can be seen, so the field stops there: its rows and
+  // tiles go to the ground on the sheet.
+  const sheetOptions = request.layers ? (request.sheetOptions || {}) : (request.algorithmOptions || {});
+  const maxDistance = Math.min(camera.maxDistance, horizonReach(camera, sheetOptions.oceanLevel));
+
   const regionInputs = {
     lng: camera.lng,
     lat: camera.lat,
@@ -293,7 +298,7 @@ export function planCameraView(request) {
     pitch: camera.pitch,
     altitude: camera.altitude,
     aspect,
-    maxDistance: camera.maxDistance,
+    maxDistance,
     exaggeration: camera.exaggeration,
     liftFraction: liftMm / page.drawable.height,
     targetAhead: Number.isFinite(camera.targetAhead) ? camera.targetAhead : null,

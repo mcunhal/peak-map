@@ -95,6 +95,44 @@ export const HORIZON_DEFAULTS = {
   occlusionRamp: 3,
 };
 
+// The highest and lowest ground anywhere, in metres: bounds for `horizonReach`,
+// which is worked out before any elevation is loaded.
+const HIGHEST_GROUND = 8849;
+const DEEPEST_GROUND = -10935;
+
+/**
+ * The farthest ground the camera could possibly see over the Earth's curve, in
+ * metres ahead, or Infinity when the ground is flat (curvature 0).
+ *
+ * In the curve `rasteriseHorizon` draws (a parabola, `drop` per metre squared),
+ * an eye `a` above the lowest surface sees ground `b` above it no farther than
+ * sqrt(a / drop) + sqrt(b / drop). The lowest surface is the sea once it is cut
+ * (it hides what is beyond it: see `water` there), or the deepest seabed if not.
+ * Nothing is known yet about the ground here, so the ground under the camera,
+ * which exaggeration stretches about, and the highest peak are taken at their
+ * worst: this never clips anything visible, it only stops sampling, and paying
+ * tiles and rows for, ground the curve hides. A view at 3,000 km from 29 km up
+ * kept two thirds of its far range past this.
+ *
+ * @param {object} camera - `altitude` (above the ground under it), or an absolute
+ *   `eye`; `exaggeration`; `curvature`
+ * @param {number} [seaLevel] - the cut ocean level, if the sea is cut
+ */
+export function horizonReach({ altitude, eye, exaggeration = 1, curvature = HORIZON_DEFAULTS.curvature }, seaLevel) {
+  const drop = (Math.min(1, Math.max(0, curvature)) * (1 - REFRACTION)) / (2 * EARTH_RADIUS);
+  if (!(drop > 0)) return Infinity;
+  const lowest = Number.isFinite(seaLevel) ? Math.max(seaLevel, DEEPEST_GROUND) : DEEPEST_GROUND;
+  const x = Math.max(0, exaggeration);
+  // Heights are exaggerated about the ground under the camera, g: a height z is
+  // drawn at g + (z - g) x. The eye above the lowest surface is linear in g, so
+  // its worst is at one end of g's range.
+  const eyeAbove = (g) => (Number.isFinite(eye) ? eye : g + altitude) - (g + (lowest - g) * x);
+  const a = Math.max(eyeAbove(lowest), eyeAbove(HIGHEST_GROUND));
+  const b = (HIGHEST_GROUND - lowest) * x;
+  if (!(a > 0)) return Infinity;
+  return Math.sqrt(a / drop) + Math.sqrt(Math.max(0, b) / drop);
+}
+
 /**
  * Smooth a horizon field by a distance on the ground.
  *
@@ -283,6 +321,15 @@ export function rasteriseHorizon(field, region, options) {
     };
   };
 
+  // The sea, once cut, is a hole in the field, but it is still a surface: with
+  // the Earth's curve it is what hides land beyond the horizon. Without it, land
+  // 1,600 km off showed through the Atlantic beside a coast 200 km away and cut
+  // every ridge line along the shore. Water samples are projected at the sea's
+  // level and rasterised into the depth buffer only, so they hide what is behind
+  // them and draw nothing.
+  const water = options.water || null;
+  const waterLevel = Number.isFinite(options.waterLevel) ? options.waterLevel : 0;
+
   // Every sample, projected once.
   const n = W * H;
   const PU = new Float32Array(n);
@@ -291,7 +338,7 @@ export function rasteriseHorizon(field, region, options) {
   for (let y = 0; y < H; ++y) {
     for (let x = 0; x < W; ++x) {
       const i = y * W + x;
-      const z = field.data[i];
+      const z = water && water[i] ? waterLevel : field.data[i];
       if (isNoData(z)) continue;
       const p = project(x, y, z);
       if (!p) continue;
@@ -307,6 +354,8 @@ export function rasteriseHorizon(field, region, options) {
   const Z = new Float32Array(size).fill(NODATA);
   const D = new Float32Array(size).fill(NODATA);
   const ZC = new Float32Array(size).fill(Infinity);
+  // Pixels where the nearest thing is the sea.
+  const wet = water ? new Uint8Array(size) : null;
   // The top of the ground in each column, exactly rather than to the pixel: the
   // skyline is drawn from it, and a heavy pen shows a pixel staircase.
   const top = new Float32Array(bw).fill(Infinity);
@@ -337,15 +386,17 @@ export function rasteriseHorizon(field, region, options) {
     const maxV = Math.max(va, vb, vc);
     const ax = a % W;
     const ay = (a - ax) / W;
+    // A triangle with any corner in the sea is sea: it only hides, and is no skyline.
+    const sea = water !== null && (water[a] === 1 || water[b] === 1 || water[c] === 1);
     // Ground that ends at a hole in the data (the sea, once it is cut) ends
     // against nothing: that is a coast, not a silhouette against the sky.
     const edge = ax === 0 || ax >= W - 2 || (ay === 0 && !farIsLimit) || besideHole(a) || besideHole(b) || besideHole(c);
     if (maxU < 0 || minU > bw - 1 || maxV < 0 || minV > bh - 1) {
       // Above the sheet still counts for the skyline: it means there is no sky.
-      if (maxV < 0 && maxU >= 0 && minU <= bw - 1) topOf(ua, va, ub, vb, uc, vc, minU, maxU, edge);
+      if (!sea && maxV < 0 && maxU >= 0 && minU <= bw - 1) topOf(ua, va, ub, vb, uc, vc, minU, maxU, edge);
       return;
     }
-    topOf(ua, va, ub, vb, uc, vc, minU, maxU, edge);
+    if (!sea) topOf(ua, va, ub, vb, uc, vc, minU, maxU, edge);
 
     const area = (ub - ua) * (vc - va) - (uc - ua) * (vb - va);
     if (Math.abs(area) < 1e-12) return;
@@ -371,6 +422,15 @@ export function rasteriseHorizon(field, region, options) {
         const i = v * bw + u;
         if (!(depth < ZC[i])) continue;
         ZC[i] = depth;
+        if (sea) {
+          wet[i] = 1;
+          FX[i] = NODATA;
+          FY[i] = NODATA;
+          Z[i] = NODATA;
+          D[i] = NODATA;
+          continue;
+        }
+        if (wet) wet[i] = 0;
         FX[i] = w0 * xa + w1 * xb + w2 * xc;
         FY[i] = w0 * ya + w1 * yb + w2 * yc;
         Z[i] = w0 * ha + w1 * hb + w2 * hc;
@@ -451,7 +511,13 @@ export function rasteriseHorizon(field, region, options) {
   }
 
   const skyline = new Float32Array(bw).fill(NaN);
-  for (let u = 0; u < bw; ++u) if (top[u] < Infinity && !topIsEdge[u]) skyline[u] = top[u];
+  for (let u = 0; u < bw; ++u) {
+    if (!(top[u] < Infinity) || topIsEdge[u]) continue;
+    // Land whose top the sea hides (beyond the horizon) is not the skyline.
+    const v = Math.round(top[u]);
+    if (wet && v >= 0 && v < bh && wet[v * bw + u]) continue;
+    skyline[u] = top[u];
+  }
 
   return {
     width: bw,
@@ -749,7 +815,18 @@ export function buildHorizonLayers({
   const { skyline: _skyline, depthBands: _depthBands, distantDetail: _distantDetail, ...rasterView } = view;
   const rasterOptions = { ...rasterView, drawable };
   const rasterKey = regionKey === null ? null : cacheKey(['rasteriseHorizon', regionKey, rasterOptions]);
-  const buffers = memoOrCompute(cache, field, rasterKey, () => rasteriseHorizon(field, region, { ...view, drawable }), BULKY);
+  // The sea `cutSea` took out, so the rasteriser can still hide what is behind it.
+  // A function of `field` (through `cut`), so the buffers' key need not carry it.
+  const waterOf = () => {
+    if (cut === suppliedField) return null;
+    const water = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; ++i) {
+      if (isNoData(cut.data[i]) && !isNoData(suppliedField.data[i])) water[i] = 1;
+    }
+    return water;
+  };
+  const buffers = memoOrCompute(cache, field, rasterKey, () =>
+    rasteriseHorizon(field, region, { ...view, drawable, water: waterOf(), waterLevel: sheetOptions.oceanLevel }), BULKY);
   const { width: bw, height: bh, pxPerMm } = buffers;
   // Distances from the pivot (see horizonRegion.js): the buffers' D, and what
   // the ridge lines and depth bands are spaced in.

@@ -3,7 +3,7 @@ import { createHorizonRegion, viewExtent, cameraForTarget, liftWeight } from '..
 import { createHeightField, isNoData } from './heightField';
 import { polylineLength } from './optimize';
 import { createRenderCache } from './renderCache';
-import { horizonGradient, rasteriseHorizon, buildHorizonLayers, depthLineDepths, contourTiers, thinCrowded, depthLinesBySpacing, MAX_RIDGE_LINES } from './horizon';
+import { horizonGradient, rasteriseHorizon, buildHorizonLayers, horizonReach, depthLineDepths, contourTiers, thinCrowded, depthLinesBySpacing, MAX_RIDGE_LINES } from './horizon';
 
 const drawable = { x: 10, y: 10, width: 180, height: 120 };
 const page = { drawable };
@@ -390,6 +390,60 @@ describe('the sea in the camera view', () => {
     const withoutSea = ink(0);
     expect(withoutSea).toBeGreaterThan(0);
     expect(withoutSea).toBeLessThan(withSea * 0.75);
+  });
+});
+
+describe('the sea hides what is beyond the horizon', () => {
+  // From 5 km up, over a sea at 0, the horizon is about 270 km off, and land
+  // rising to 2,000 m (3,000 m exaggerated) shows over it out to about 480 km.
+  // Cut, the sea used to be a hole the far land showed through: a Cape Town view
+  // drew Namibia, 1,600 km off, beside the coast.
+  const camera = { altitude: 5000, pitch: 2, fov: 60, skyline: false, curvature: 1, exaggeration: 1.5 };
+  const far = createHorizonRegion({ lng: 18.5, lat: -34.9, heading: 0, fov: 60, pitch: 2, altitude: 5000, nearDistance: 2000, farDistance: 1000000 });
+  const W = 120, H = 300;
+  const ink = (landFrom) => {
+    const rising = (depth) => (depth > landFrom ? Math.min(2000, ((depth - landFrom) / 100000) * 2000) : 0);
+    const { layers } = buildHorizonLayers({
+      field: fieldOn(far, W, H, rising),
+      region: far,
+      page,
+      algorithmIds: ['ridgeline'],
+      algorithmOptions: { oceanLevel: 0, rowCount: 80 },
+      camera,
+    });
+    return layers.flatMap((l) => l.polylines).reduce((sum, line) => sum + polylineLength(line), 0);
+  };
+
+  it('draws land across the sea that is above its horizon', () => {
+    expect(ink(150000)).toBeGreaterThan(0);
+  });
+
+  it('hides land the curve of the sea puts out of sight', () => {
+    expect(ink(600000)).toBe(0);
+  });
+});
+
+describe('horizonReach', () => {
+  it('is unbounded on flat ground', () => {
+    expect(horizonReach({ altitude: 30000, curvature: 0 }, 0)).toBe(Infinity);
+  });
+
+  it('bounds a high view well short of a 3,000 km limit', () => {
+    const reach = horizonReach({ altitude: 29494, exaggeration: 1.5, curvature: 1 }, 0);
+    expect(reach).toBeGreaterThan(1.2e6);
+    expect(reach).toBeLessThan(1.3e6);
+  });
+
+  it('is never nearer than the real horizon, whatever the ground under the camera', () => {
+    const drop = (1 - 0.13) / (2 * 6371000);
+    for (const g of [0, 1500, 4000, 8849]) {
+      for (const x of [0.5, 1, 1.5, 5]) {
+        const eyeAbove = g + 1000 - (g + (0 - g) * x);
+        const peakAbove = (8849 - 0) * x;
+        const real = Math.sqrt(eyeAbove / drop) + Math.sqrt(peakAbove / drop);
+        expect(horizonReach({ altitude: 1000, exaggeration: x, curvature: 1 }, 0)).toBeGreaterThanOrEqual(real - 1e-6);
+      }
+    }
   });
 });
 

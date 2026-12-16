@@ -36,3 +36,22 @@ describe('a camera set above sea level through the sheet', () => {
     expect(out.camera.eye).toBe(1300);
   });
 });
+
+describe('the camera view stops at the horizon', () => {
+  // From 29.5 km up the curve hides everything past about 1,230 km, even the
+  // highest ground exaggerated 1.5 times; sampling to 3,000 km spent four times
+  // the tiles on ground no one could see.
+  const high = { lng: 18.58, lat: -34.98, heading: 7, pitch: 13, fov: 45, altitude: 29494, exaggeration: 1.5, curvature: 1, maxDistance: 3000000 };
+  const withSea = (camera, oceanLevel) => ({ ...request(camera), algorithmOptions: { oceanLevel } });
+
+  it('samples no farther than the ground could be seen', () => {
+    const plan = planCameraView(withSea(high, 0));
+    expect(plan.regionInputs.maxDistance).toBeLessThan(1.3e6);
+    expect(plan.region.camera.farDistance).toBeLessThan(1.3e6);
+  });
+
+  it('keeps the max distance when the ground is flat or the limit is nearer', () => {
+    expect(planCameraView(withSea({ ...high, curvature: 0 }, 0)).regionInputs.maxDistance).toBe(3000000);
+    expect(planCameraView(withSea({ ...high, maxDistance: 200000 }, 0)).regionInputs.maxDistance).toBe(200000);
+  });
+});

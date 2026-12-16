@@ -448,6 +448,24 @@ away like a real camera's: from 12 km up the horizon is about 420 km, so Max dis
 above that draws nothing more (15,146 mm of contour ink at 2000 km; 24,501 with
 curvature 0). Max distance goes to 3000 km on a log slider.
 
+**TRAP: the cut sea is still a surface.** `cutSea` leaves the water as nodata, and
+a hole hides nothing, so with curvature on, land beyond the horizon showed through
+the sea: a Cape Town view at 3,000 km from 29.5 km up drew the Namibian highlands,
+1,600 km off, beside a coast 200 km away, and every ridge line along that shore
+broke on the depth jump (231 of 1,131 cut ends; `scripts/probeBreaks.test.js`).
+`buildHorizonLayers` passes the cut-out water to `rasteriseHorizon` (`water`,
+`waterLevel`), which rasterises it at the sea's level into `ZC` only: it hides,
+draws nothing (FX/FY/Z/D stay nodata), and is no skyline. Land the sea hides
+cannot be the skyline either (`wet`).
+
+**The camera view stops at the horizon.** `planCameraView` caps Max distance at
+`horizonReach`: the farthest ground the curve could let through, with the ground
+under the camera and the highest peak taken at their worst (8,849 m), so nothing
+visible is clipped. It is only a saving, but a large one: that view's far edge
+went from 3,000 to 1,232 km, 120 tiles at z7 became 30, and the same 128-tile
+budget now buys z8. Finer tiles draw more strokes there (1,093 at z7, 1,260 at z8,
+less ink): the extra breaks are real occlusions under a pen width, see above.
+
 **Ridge lines by count or by distance.** `ridgeSpacing` (mm, blank = use `lineDensity`).
 Map view: `ridgeRowCount()` in main.js turns it into a row count, the drawable height
 over the distance (rows are even on paper there). Camera view: `depthLinesBySpacing`
