@@ -51,6 +51,19 @@ export const TECHNIQUE_GLYPHS = {
     '<path d="M26 27A24 24 0 0 0 2 3"/>' +
     '<path d="M33 27A31 31 0 0 0 7 1"/>',
 
+  // Hoops wrapping round a ridge that runs across the tile.
+  curvature:
+    '<path d="M4 24C4 12 12 6 18 6"/>' +
+    '<path d="M10 25C10 15 16 10 22 10"/>' +
+    '<path d="M16 26C16 18 21 14 27 14"/>' +
+    '<path d="M22 26C22 21 26 18 31 18"/>' +
+    '<path d="M28 26C28 24 31 22 36 22"/>',
+
+  // A branching crest, heavy, and a valley floor, light, between its arms.
+  'ridges-valleys':
+    '<path stroke-width="2" d="M3 8C10 6 16 9 22 8S33 4 37 6M22 8C24 14 23 20 26 26"/>' +
+    '<path stroke-width="0.8" d="M4 22C10 18 14 18 18 21S22 26 21 27"/>',
+
   // Short strokes down the slope, longer where it is steeper.
   hachures:
     '<path d="M5 3v5M12 3v7M19 3v9M26 3v6M33 3v4"/>' +
@@ -65,6 +78,11 @@ export const TECHNIQUE_GLYPHS = {
     '<path d="M6 6.5v8M12 5.5v8M18 5v8M24 4.5v8M30 5.5v8M36 6v8"/>' +
     '<path d="M6 17v7M12 16v7M18 16v7M24 15v7M30 16v7M36 17v7"/>',
 
+  // Strokes down a cliff, and scree dots thinning below it.
+  'rock-scree':
+    '<path d="M6 3l1 6M11 3l-1 7M16 4l1 6M21 3l0 7M26 4l-1 6M31 3l1 6M36 4l-1 6"/>' +
+    '<path stroke-width="2" d="M8 15h.1M15 14h.1M22 16h.1M29 14h.1M35 16h.1M11 19h.1M25 20h.1M33 21h.1M17 24h.1M5 25h.1"/>',
+
   // A river that branches, and a lake.
   drainage:
     '<path d="M37 3C31 8 25 10 22 15C20 20 14 22 5 25"/>' +
@@ -72,6 +90,17 @@ export const TECHNIQUE_GLYPHS = {
     '<path d="M22 15C26 18 30 20 36 20"/>' +
     '<path d="M13 21C12 18 8 17 3 17"/>' +
     '<ellipse cx="10" cy="5.5" rx="5" ry="2.7"/>',
+
+  // A peak, the shadow it throws outlined to its right, hatched inside.
+  'cast-shadow':
+    '<path d="M2 26L14 4L22 18"/>' +
+    '<path d="M14 4L38 22L22 18"/>' +
+    '<path stroke-width="0.8" d="M18 10L20 13M21 9L25 15M24 11L29 17M27 13L33 19M30 15L35 20"/>',
+
+  // One direction of hatching across the tile, a second over its darker half.
+  'cross-hatch':
+    '<path d="M3 13L13 3M3 21L21 3M5 27L29 3M13 27L37 3M21 27L37 11M29 27L37 19"/>' +
+    '<path stroke-width="0.8" d="M19 5L37 23M17 11L33 27M17 19L25 27M23 3L37 17"/>',
 
   // Diagonal hatching, thinning to the left where the ground is lighter.
   'hillshade-hatching':

@@ -23,6 +23,11 @@ import { toneHatching, ruledHatching, stipple, dotsAsPolylines } from './tone';
 import { chaikin } from '../smooth';
 import { drainage } from './drainage';
 import { lehmannHachures, lehmannInterval } from './lehmann';
+import { curvatureStreamlines } from './curvature';
+import { castShadow } from './shadow';
+import { crossHatching } from './crosshatch';
+import { rockAndScree } from './rockscree';
+import { ridgesAndValleys } from './ridges';
 
 /** A typical ground size of one sample, metres, from the per-row table or a number. */
 function metresPerSample(cellSize) {
@@ -266,6 +271,68 @@ export const ALGORITHMS = {
     },
   },
 
+  curvature: {
+    id: 'curvature',
+    name: 'Curvature streamlines',
+    description:
+      'Evenly spaced strokes that follow how the ground bends rather than how it slopes: across the form they hoop round ridges like an engraver\'s burin, along it they comb out down the ridges and valleys.',
+    planar: true,
+    family: 'lines',
+    pens: [{ slot: 'curvature', label: 'Curvature streamlines' }],
+    options: [
+      { key: 'separation', stateKey: 'separation', default: 4, units: 'mm', kind: 'number' },
+      { key: 'curvatureDirection', stateKey: 'curvatureDirection', default: 'across', units: null, kind: 'choice', choices: ['across', 'along'] },
+      { key: 'curvatureScale', stateKey: 'curvatureScale', default: 3, units: 'mm', kind: 'number' },
+      { key: 'curvatureThreshold', stateKey: 'curvatureThreshold', default: 0.15, units: null, kind: 'number' },
+    ],
+    defaults: {
+      // Samples; composite.js converts these from millimetres.
+      separation: 5,
+      curvatureScale: 4,
+      curvatureThreshold: 0.15,
+      curvatureDirection: 'across',
+      stepSize: 0.5,
+      minLength: 4,
+    },
+    run(field, options) {
+      return [{ name: 'curvature', weight: 1, polylines: curvatureStreamlines(field, options) }];
+    },
+  },
+
+  'ridges-valleys': {
+    id: 'ridges-valleys',
+    name: 'Ridge and valley lines',
+    description:
+      'The crests and the valley floors, each traced as one line: the skeleton of the land. Ridges and valleys each have a pen.',
+    planar: true,
+    family: 'lines',
+    pens: [
+      { slot: 'ridges-valleys', label: 'Ridges' },
+      { slot: 'ridges-valleys-valley', label: 'Valleys' },
+    ],
+    options: [
+      { key: 'featureShow', stateKey: 'featureShow', default: 'both', units: null, kind: 'choice', choices: ['both', 'ridges', 'valleys'] },
+      { key: 'featureScale', stateKey: 'featureScale', default: 1.5, units: 'mm', kind: 'number' },
+      { key: 'featureThreshold', stateKey: 'featureThreshold', default: 0.3, units: null, kind: 'number' },
+      { key: 'featureMinLength', stateKey: 'featureMinLength', default: 4, units: 'mm', kind: 'number' },
+    ],
+    defaults: {
+      featureShow: 'both',
+      // Samples; composite.js converts these from millimetres.
+      featureScale: 2,
+      featureThreshold: 0.3,
+      featureMinLength: 8,
+    },
+    run(field, options) {
+      const { ridges, valleys } = ridgesAndValleys(field, options);
+      return [
+        // Outlines of the land's form: the camera view must not thin them.
+        { name: 'ridges', slot: 'ridges-valleys', polylines: ridges, thin: false },
+        { name: 'valleys', slot: 'ridges-valleys-valley', polylines: valleys, thin: false },
+      ];
+    },
+  },
+
   hachures: {
     id: 'hachures',
     name: 'Hachures',
@@ -340,6 +407,47 @@ export const ALGORITHMS = {
     },
   },
 
+  'rock-scree': {
+    id: 'rock-scree',
+    name: 'Rock and scree',
+    description:
+      'Alpine rock as the Swiss survey draws it: short strokes down the cliffs, longer on steeper rock, and dots of scree on the steep ground below them, thickening toward the cliff. Rock and scree each have a pen.',
+    planar: true,
+    family: 'rock',
+    pens: [
+      { slot: 'rock-scree', label: 'Rock' },
+      { slot: 'rock-scree-dots', label: 'Scree' },
+    ],
+    options: [
+      { key: 'cliffSlope', stateKey: 'cliffSlope', default: 40, units: '°', kind: 'number' },
+      { key: 'screeSlope', stateKey: 'screeSlope', default: 25, units: '°', kind: 'number' },
+      { key: 'rockSpacing', stateKey: 'rockSpacing', default: 0.8, units: 'mm', kind: 'number' },
+      { key: 'rockLength', stateKey: 'rockLength', default: 1.2, units: 'mm', kind: 'number' },
+      { key: 'screeDensity', stateKey: 'screeDensity', default: 0.5, units: null, kind: 'number' },
+      { key: 'dotLength', stateKey: 'dotLength', default: 0.05, units: 'mm', kind: 'number' },
+    ],
+    defaults: {
+      cliffSlope: 40,
+      screeSlope: 25,
+      // Samples; composite.js converts these from millimetres.
+      rockSpacing: 3,
+      rockLength: 4,
+      screeDensity: 0.5,
+      dotLength: 0.4,
+      rockSeed: 42,
+      // Ground metres per sample; null means the run is one field unit.
+      groundCellSize: null,
+    },
+    run(field, options) {
+      const { rock, scree } = rockAndScree(field, options);
+      return [
+        { name: 'rock', slot: 'rock-scree', polylines: rock },
+        // Deliberately short: the short-stroke filter must leave these alone.
+        { name: 'scree', slot: 'rock-scree-dots', dots: true, polylines: scree },
+      ];
+    },
+  },
+
   drainage: {
     id: 'drainage',
     name: 'Rivers and lakes',
@@ -368,6 +476,88 @@ export const ALGORITHMS = {
         { name: 'rivers-major', weight: 2 / 3, polylines: major },
         { name: 'lakes', weight: 1 / 3, polylines: lakes },
       ];
+    },
+  },
+
+  'cast-shadow': {
+    id: 'cast-shadow',
+    name: 'Cast shadow',
+    description:
+      'Where the sun does not reach: hatching inside the shadow and a line along its edge. Unlike the shading, a ridge throws its shadow across the valley beside it.',
+    planar: true,
+    family: 'shading',
+    pens: [
+      { slot: 'cast-shadow', label: 'Shadow hatching' },
+      { slot: 'cast-shadow-line', label: 'Shadow line' },
+    ],
+    options: [
+      { key: 'shadowAltitude', stateKey: 'shadowAltitude', default: 30, units: '°', kind: 'number' },
+      { key: 'shadowFill', stateKey: 'shadowFill', default: 'contour', units: null, kind: 'choice', choices: ['contour', 'angle', 'none'] },
+      { key: 'shadowSpacing', stateKey: 'shadowSpacing', default: 0.8, units: 'mm', kind: 'number', showIf: (o) => (o.shadowFill ?? 'contour') !== 'none' },
+      { key: 'shadowAngle', stateKey: 'shadowAngle', default: 45, units: '°', kind: 'number', showIf: (o, c) => o.shadowFill === 'angle' && !c.horizon },
+      { key: 'shadowLine', stateKey: 'shadowLine', default: true, units: null, kind: 'bool' },
+    ],
+    defaults: {
+      shadowAltitude: 30,
+      shadowFill: 'contour',
+      // Samples; composite.js converts it from millimetres.
+      shadowSpacing: 3,
+      shadowAngle: 45,
+      shadowLine: true,
+      azimuth: 315,
+      zFactor: HILLSHADE_Z_FACTOR,
+      // Ground metres per sample; null means the run is one field unit.
+      groundCellSize: null,
+    },
+    run(field, options) {
+      const { hatch, line } = castShadow(field, options);
+      return [
+        { name: 'shadow-hatch', slot: 'cast-shadow', polylines: hatch },
+        // An outline: the camera view must not thin it where it crowds.
+        { name: 'shadow-line', slot: 'cast-shadow-line', polylines: line, thin: false },
+      ];
+    },
+  },
+
+  'cross-hatch': {
+    id: 'cross-hatch',
+    name: 'Engraving cross-hatch',
+    description:
+      'Shadow built up in layers, as on a copperplate: the faintest shadow takes one direction of hatching, deeper shadow a second across it, and so on up to four, each with its own pen.',
+    planar: true,
+    family: 'shading',
+    pens: [
+      { slot: 'cross-hatch', label: 'Direction 1' },
+      { slot: 'cross-hatch-2', label: 'Direction 2' },
+      { slot: 'cross-hatch-3', label: 'Direction 3' },
+      { slot: 'cross-hatch-4', label: 'Direction 4' },
+    ],
+    options: [
+      { key: 'crossDirections', stateKey: 'crossDirections', default: 3, units: null, kind: 'number' },
+      { key: 'crossSpacing', stateKey: 'crossSpacing', default: 1, units: 'mm', kind: 'number' },
+      { key: 'crossStrokes', stateKey: 'crossStrokes', default: 'form', units: null, kind: 'choice', choices: ['form', 'ruled'], showIf: (o, c) => !c.horizon },
+      { key: 'crossAngle', stateKey: 'crossAngle', default: 45, units: '°', kind: 'number', showIf: (o, c) => o.crossStrokes === 'ruled' && !c.horizon },
+    ],
+    defaults: {
+      crossDirections: 3,
+      // Samples; composite.js converts it from millimetres.
+      crossSpacing: 3,
+      crossStrokes: 'form',
+      crossAngle: 45,
+      azimuth: 315,
+      altitude: SUN_ALTITUDE,
+      zFactor: HILLSHADE_Z_FACTOR,
+      toneGamma: 0.8,
+      // Ground metres per sample; null means the run is one field unit.
+      groundCellSize: null,
+    },
+    run(field, options) {
+      const directions = crossHatching(field, litDarkness(field, options), options);
+      return directions.map((polylines, k) => ({
+        name: `cross-hatch-${k + 1}`,
+        slot: k === 0 ? 'cross-hatch' : `cross-hatch-${k + 1}`,
+        polylines,
+      }));
     },
   },
 

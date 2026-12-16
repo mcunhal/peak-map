@@ -105,6 +105,14 @@ const CHOICE_LABELS = {
   contour: 'Along contours',
   fall: 'Down the slope',
   angle: 'Fixed angle',
+  across: 'Across the form',
+  along: 'Along the form',
+  none: 'None',
+  form: 'Following the ground',
+  ruled: 'Straight rules',
+  both: 'Ridges and valleys',
+  ridges: 'Ridges only',
+  valleys: 'Valleys only',
 };
 
 /**

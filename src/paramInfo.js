@@ -264,6 +264,153 @@ export const PARAM_INFO = {
       'For streamlines, the distance kept between neighbouring lines everywhere: a new line is started only where there is room, and stops when it comes closer than this to another. The result is even in density by design, so it shows direction, not height. For hachures it is the spacing between the slope lines that are then cut into strokes.',
     related: ['hachureMinStroke', 'hachureGap'],
   },
+  curvatureDirection: {
+    label: 'Strokes run',
+    units: 'across or along the form',
+    what:
+      'For curvature streamlines: which way the strokes follow how the ground bends. Across the form, they run the way the ground bends most, so they hoop round a ridge and across a valley like the lines of an engraving. Along the form, they run the way it bends least, so they comb out along the ridges and down the valleys. Either way the spacing between strokes is even.',
+    related: ['curvatureScale', 'curvatureThreshold', 'separation'],
+  },
+  curvatureScale: {
+    label: 'Form scale',
+    units: 'mm',
+    what:
+      'For curvature streamlines: how far the ground is blurred before its bending is measured, in millimetres of paper. Bending is a second difference, which picks up every grain in the data, so this is also the size of the forms the strokes follow: small follows every spur and gully, large only the main ridges.',
+    related: ['curvatureDirection', 'curvatureThreshold', 'terrainSmoothing'],
+  },
+  curvatureThreshold: {
+    label: 'Least bending',
+    units: '0 to 1',
+    what:
+      'For curvature streamlines: ground that bends less than this share of the sheet\'s strongest bending is left white, so even slopes and flat floors stay as paper. The strongest is measured on the sheet itself (the 98th percentile), so the same value suits any area and any zoom. 0 draws everywhere the ground bends at all.',
+    related: ['curvatureDirection', 'curvatureScale'],
+  },
+  shadowAltitude: {
+    label: 'Sun height',
+    units: 'degrees above the horizon',
+    what:
+      'For cast shadow: how high the sun stands. The direction is the sheet\'s light; this is only for the shadows, because a shadow thrown across a valley needs a low sun, and the shading\'s 45° throws almost none. Lower gives longer shadows that reach across valleys; higher keeps only the faces turned away from the sun. Heights are exaggerated as the shading\'s are, so the shadows agree with it. At 0 or below nothing is lit and nothing is drawn.',
+    related: ['shadowFill', 'shadowLine', 'sunAzimuth'],
+  },
+  shadowFill: {
+    label: 'Fill',
+    units: 'along contours, fixed angle or none',
+    what:
+      'For cast shadow: how the shadow is hatched. Along the contours follows the ground, as engraved shading does; a fixed angle draws straight rules, the plainer look of a shadow on a technical drawing (only in the map view: the camera view always follows the contours); none leaves only the line along the edge of the shadow.',
+    related: ['shadowSpacing', 'shadowAngle', 'shadowLine'],
+  },
+  shadowSpacing: {
+    label: 'Hatch spacing',
+    units: 'mm between lines',
+    what:
+      'For cast shadow: the distance between the hatch lines inside a shadow. The spacing is the same everywhere in the shadow: a shadow is either there or not, so it has no tone to follow.',
+    related: ['shadowFill', 'separation'],
+  },
+  shadowAngle: {
+    label: 'Hatch angle',
+    units: 'degrees',
+    what:
+      'For cast shadow with a fixed-angle fill: the angle of the rules, measured on the sheet. Only in the map view.',
+    related: ['shadowFill', 'shadowSpacing'],
+  },
+  shadowLine: {
+    label: 'Shadow line',
+    units: 'on or off',
+    what:
+      'For cast shadow: draws the edge of the shadow, where the sunlight stops, with the layer\'s second pen. With no fill it is the whole drawing: a line that wraps the ground where light turns to dark, whether the dark is a shadow thrown by a ridge or a slope turned from the sun.',
+    related: ['shadowFill', 'shadowAltitude'],
+  },
+  crossDirections: {
+    label: 'Directions',
+    units: '1 to 4',
+    what:
+      'For engraving cross-hatch: how many directions of hatching build up the shadow. The first is drawn in the faintest shadow, the next where it is darker, and so on: with three, they start at a quarter, a half and three quarters of full shadow. Each direction has its own pen, so a deeper layer can be a darker or finer one. Level ground and faces turned to the light stay white.',
+    related: ['crossSpacing', 'crossStrokes', 'sunAzimuth'],
+  },
+  crossSpacing: {
+    label: 'Hatch spacing',
+    units: 'mm between lines',
+    what:
+      'For engraving cross-hatch: the distance between neighbouring strokes of one direction. The tone comes from how many directions overlap, not from the spacing, so it is the same everywhere a direction is drawn.',
+    related: ['crossDirections', 'crossStrokes'],
+  },
+  crossStrokes: {
+    label: 'Strokes',
+    units: 'following the ground or straight',
+    what:
+      'For engraving cross-hatch: following the ground bends each direction with the terrain, the first along the contours, the second down the slope, the third and fourth across the slope at 45°. Straight rules are the etched-plate look, at the hatch angle and then 90°, 45° and 135° from it. The camera view always follows the ground: a straight rule on the map is not straight in perspective.',
+    related: ['crossAngle', 'crossDirections'],
+  },
+  crossAngle: {
+    label: 'Hatch angle',
+    units: 'degrees',
+    what:
+      'For engraving cross-hatch with straight rules: the angle of the first direction, measured on the sheet. The others are 90°, 45° and 135° from it.',
+    related: ['crossStrokes'],
+  },
+  cliffSlope: {
+    label: 'Cliff from',
+    units: 'degrees of slope',
+    what:
+      'For rock and scree: ground at least this steep is drawn as rock, with short strokes straight down it, longer on steeper rock. The slope is measured on the real ground, so a cliff is a cliff on any sheet; a zoomed-out sheet averages a cliff into the ground round it and shows less rock.',
+    related: ['screeSlope', 'rockLength', 'rockSpacing'],
+  },
+  screeSlope: {
+    label: 'Scree from',
+    units: 'degrees of slope',
+    what:
+      'For rock and scree: ground from this steepness up to the cliff is scree, drawn as dots that grow more likely toward the cliff, so the debris thickens where it falls from. Set it as high as the cliff to draw rock alone.',
+    related: ['cliffSlope', 'screeDensity'],
+  },
+  rockSpacing: {
+    label: 'Spacing',
+    units: 'mm',
+    what:
+      'For rock and scree: the grid the rock strokes and scree dots are placed on, each nudged at random within its cell so the grid does not show. Smaller is denser, and slower to plot.',
+    related: ['rockLength', 'screeDensity'],
+  },
+  rockLength: {
+    label: 'Stroke length',
+    units: 'mm',
+    what:
+      'For rock and scree: the base length of a rock stroke. Steeper rock gets longer strokes: about 1.1 times this on a 40° cliff, rising to 1.8 times on a sheer face.',
+    related: ['rockSpacing', 'cliffSlope'],
+  },
+  screeDensity: {
+    label: 'Scree density',
+    units: '0 to 1',
+    what:
+      'For rock and scree: the chance of a dot in a cell just below the cliff. It falls off toward the foot of the scree. 0 draws no scree.',
+    related: ['screeSlope', 'rockSpacing', 'dotLength'],
+  },
+  featureShow: {
+    label: 'Draw',
+    units: 'ridges, valleys or both',
+    what:
+      'For ridge and valley lines: which of the two to draw. Ridges are the crests, where the ground bends down on both sides and stands above the land round it; valleys are the floors, where it bends up and lies below. Each has its own pen.',
+    related: ['featureScale', 'featureThreshold'],
+  },
+  featureScale: {
+    label: 'Form scale',
+    units: 'mm',
+    what:
+      'For ridge and valley lines: how far the ground is blurred before its bending is measured, in millimetres of paper. Small finds every spur and gully; large only the main crests and valleys. The ground round a point, against which it must stand high (a ridge) or low (a valley), is four times as wide.',
+    related: ['featureThreshold', 'featureMinLength', 'terrainSmoothing'],
+  },
+  featureThreshold: {
+    label: 'Strength',
+    units: '0 to 1',
+    what:
+      'For ridge and valley lines: how sharp a crest or floor must be to start a line, as a share of the sharpest on the sheet (its 98th percentile), so the same value suits any area. A line carries on through ground down to half as sharp, so a crest that softens for a stretch is not broken there. Higher draws only the most marked ones.',
+    related: ['featureScale', 'featureMinLength'],
+  },
+  featureMinLength: {
+    label: 'Shortest line',
+    units: 'mm',
+    what:
+      'For ridge and valley lines: lines shorter than this are left out, which takes away the small crests on every bump and keeps the ones that run.',
+    related: ['featureThreshold'],
+  },
   hachureMinStroke: {
     label: 'Shortest stroke',
     units: 'mm',

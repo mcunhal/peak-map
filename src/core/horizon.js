@@ -45,6 +45,7 @@ import { heightAt } from './variables';
 import { buildLayers } from './layers';
 import { LINE_STYLES } from './dash';
 import { DEFAULT_PEN, layersFromLegacy, layerRecord } from './layerRecords';
+import { MILLIMETRE_OPTIONS } from './composite';
 
 // Field-sized results (cuts, smoothed fields, raster buffers) are kept few per owner.
 const BULKY = { bulky: true };
@@ -54,7 +55,11 @@ export const EARTH_RADIUS = 6371000;
 // close up to. Twice that at 0, none at 1.
 const RELAXED_SPACING_MM = 1.5;
 // Algorithms placed on the ground whose lines thin out where they crowd.
-const CROWDING = new Set(['streamlines', 'streamlines-contour', 'hachures', 'hachures-lehmann']);
+const CROWDING = new Set(['streamlines', 'streamlines-contour', 'hachures', 'hachures-lehmann', 'curvature', 'cast-shadow', 'cross-hatch', 'rock-scree']);
+// The sizes the ground-computed path always converts, with the millimetres each
+// falls back to when the layer does not carry it. Any other key of the map
+// view's MILLIMETRE_OPTIONS is converted only when the layer carries it.
+const GENERIC_MM = { separation: 4, minStroke: 0.8, maxStroke: 3.5, gap: 1.2, spacing: 0.9, hachureSpacing: 1.1 };
 // Standard terrestrial refraction: light bends with the Earth and lifts distant
 // ground by about a seventh of the curvature drop.
 export const REFRACTION = 0.13;
@@ -966,14 +971,17 @@ export function buildHorizonLayers({
   // copied on the way out so nothing downstream can modify them.
   let drawn = null;
   const pushBanded = (_layer, base, lines, extra = {}) => {
-    drawn.push({ base, bands: toBands(lines), dots: Boolean(extra.dots) });
+    drawn.push({ base, bands: toBands(lines), dots: Boolean(extra.dots), ...(extra.slot ? { slot: extra.slot } : {}) });
   };
   const pushWeighted = (base, lines, weight) => {
     drawn.push({ base, bands: toBands(lines), weight });
   };
   const emitParts = (layer, list) => {
-    const pen = layer.pen;
     for (const part of list) {
+      // A part from a technique with several pens names its slot; the rest
+      // draw with the layer's first.
+      const pen = part.slot ? layer.penFor(part.slot) : layer.pen;
+      const penRef = part.slot ? layer.penRefFor(part.slot) : layer.penRef;
       part.bands.forEach((polylines, b) => {
         if (!polylines.length) return;
         const name = layer.outId(bandName(part.base, b));
@@ -981,7 +989,7 @@ export function buildHorizonLayers({
         if (part.weight !== undefined) {
           layers.push({ id: name, label: name, penColor: pen.color, ...weighted(layer, part.weight), polylines: copy });
         } else {
-          layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), penRef: layer.penRef, polylines: copy, ...(part.dots ? { dots: true } : {}) });
+          layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), penRef, polylines: copy, ...(part.dots ? { dots: true } : {}) });
         }
       });
     }
@@ -1115,11 +1123,18 @@ export function buildHorizonLayers({
 
     // Anything else is computed on the ground and kept where it is seen.
     const sized = {};
-    for (const [key, fallback] of Object.entries({ separation: 4, minStroke: 0.8, maxStroke: 3.5, gap: 1.2, spacing: 0.9, hachureSpacing: 1.1 })) {
+    for (const [key, fallback] of Object.entries(GENERIC_MM)) {
       sized[key] = (Number.isFinite(bag[key]) ? bag[key] : fallback) * samplesPerMm;
     }
+    // Any other size the map view converts is converted here too, when the
+    // layer carries it, so a technique's millimetres mean the same in both views.
+    for (const key of Object.keys(MILLIMETRE_OPTIONS)) {
+      if (!(key in GENERIC_MM) && Number.isFinite(bag[key])) sized[key] = bag[key] * samplesPerMm;
+    }
     if (sized.separation) sized.stepSize = Math.max(0.25, sized.separation / 8);
-    const groups = renderTerrain(lit, id, { ...options, ...sized, groundCellSize: groundCells() });
+    // `cameraView` tells a technique that a plan-view stroke (a fixed hatch
+    // angle) would be straight in this field's rows of depth, not on the ground.
+    const groups = renderTerrain(lit, id, { ...options, ...sized, groundCellSize: groundCells(), cameraView: true });
     // One layer per group, as the map view makes them: a weighted algorithm's
     // heavier group keeps its extra passes or wider pen. Poured into one layer
     // they all drew alike, and the weight and light controls did nothing.
@@ -1127,8 +1142,14 @@ export function buildHorizonLayers({
       let visible = [];
       for (const line of group.polylines) visible.push(...seenRuns(line, field, buffers, region));
       // Streamlines and hatching are placed on the ground, so they crowd on the
-      // paper as the ground recedes; thin them to what the gap allows.
-      if (CROWDING.has(id)) visible = thinCrowded(visible, relaxedGap);
+      // paper as the ground recedes; thin them to what the gap allows. Never
+      // dots, and never a group that outlines something (`thin: false`).
+      if (CROWDING.has(id) && !group.dots && group.thin !== false) visible = thinCrowded(visible, relaxedGap);
+      if (group.slot) {
+        // A technique with several pens: each group is its own pen, unweighted.
+        pushBanded(layer, group.name, visible, { dots: group.dots, slot: group.slot });
+        continue;
+      }
       if (groups.length === 1) {
         pushBanded(layer, id, visible, group.dots ? { dots: true } : {});
         continue;

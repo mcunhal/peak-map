@@ -54,6 +54,8 @@ export const INTERNAL_OPTION_KEYS = [
   'majorFactor', 'minLakeShare', 'flatTolerance', 'minRiverLength',
   // hillshade hatching
   'maxSpacing',
+  // rock and scree
+  'rockSeed',
 ];
 
 /**

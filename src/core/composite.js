@@ -38,7 +38,7 @@ const BULKY = { bulky: true };
 const MASKED = { mask: true };
 
 /** Options the app supplies in millimetres, with the default each falls back to. */
-const MILLIMETRE_OPTIONS = {
+export const MILLIMETRE_OPTIONS = {
   heightScale: 26,
   separation: 4,
   spacing: 0.9,
@@ -52,6 +52,20 @@ const MILLIMETRE_OPTIONS = {
   dotLength: 0.2,
   // Banded hachures: the gap between strokes along a band.
   hachureSpacing: 1.1,
+  // Curvature streamlines: how far the ground is blurred before its bending is measured.
+  // 3 mm, not less: measured on Serra da Estrela (A3), 1.5 mm gave strokes of
+  // 4 mm median, a texture; 3 mm gave 6 mm strokes that follow the form.
+  curvatureScale: 3,
+  // Cast shadow: the gap between hatch lines in the shadow.
+  shadowSpacing: 0.8,
+  // Engraving cross-hatch: the gap between strokes of one direction.
+  crossSpacing: 1,
+  // Rock and scree: the grid strokes and dots are placed on, and a stroke's length.
+  rockSpacing: 0.8,
+  rockLength: 1.2,
+  // Ridge and valley lines: the size of the forms found, and the shortest line kept.
+  featureScale: 1.5,
+  featureMinLength: 4,
   // Tanaka: how much arc the shade is averaged over, and the shortest stretch
   // allowed to change weight.
   tanakaWindow: 1.5,
@@ -94,8 +108,13 @@ export const ALGORITHM_OPTION_KEYS = {
   tanaka: [...CONTOUR_KEYS, ...LIGHT_KEYS, 'classes', 'useHillshade', 'tanakaWindow', 'tanakaMinRun'],
   streamlines: STREAMLINE_KEYS,
   'streamlines-contour': STREAMLINE_KEYS,
+  curvature: [...STREAMLINE_KEYS, 'curvatureScale', 'curvatureThreshold', 'curvatureDirection'],
   hachures: [...STREAMLINE_KEYS, 'minStroke', 'maxStroke', 'gap', 'minSlope', 'maxSlope'],
   'hachures-lehmann': [...LIGHT_KEYS, 'hachureSpacing', 'bandInterval', 'minSlopeDeg', 'minRing', 'maxLength', 'gapFraction', 'shadowAt'],
+  'cast-shadow': ['azimuth', 'zFactor', 'shadowAltitude', 'shadowFill', 'shadowSpacing', 'shadowAngle', 'shadowLine'],
+  'cross-hatch': [...LIGHT_KEYS, 'crossDirections', 'crossSpacing', 'crossStrokes', 'crossAngle'],
+  'rock-scree': ['cliffSlope', 'screeSlope', 'rockSpacing', 'rockLength', 'screeDensity', 'dotLength', 'rockSeed'],
+  'ridges-valleys': ['featureShow', 'featureScale', 'featureThreshold', 'featureMinLength'],
   drainage: ['riverCatchment', 'majorFactor', 'lakes', 'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing'],
   'hillshade-hatching': [
     ...LIGHT_KEYS, 'stepSize', 'toneStyle', 'hatchDirection', 'angle', 'spacing', 'maxSpacing',
@@ -327,6 +346,25 @@ export function buildTerrainLayers({
    */
   function layersFromGroups(layer, groups, polylinesOf) {
     const pen = layer.pen;
+
+    // A technique with several pens names each group's slot and gives it no
+    // weight: every group is its own pen, at its own width, drawn once.
+    if (groups.some((group) => group.slot)) {
+      return groups
+        .map((group) => {
+          const own = layer.penFor(group.slot);
+          return {
+            id: layer.outId(group.name),
+            label: layer.outId(group.name),
+            penColor: own.color,
+            penWidth: Number(own.width),
+            penRef: layer.penRefFor(group.slot),
+            polylines: polylinesOf(group),
+            ...(group.dots ? { dots: true } : {}),
+          };
+        })
+        .filter((out) => out.polylines.length > 0);
+    }
 
     if (groups.length === 1) {
       const polylines = polylinesOf(groups[0]);

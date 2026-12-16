@@ -84,7 +84,8 @@ describe('addLayerOnTop', () => {
 describe('techniqueFamilies', () => {
   it('groups every technique once, in family order, and hides empty families', () => {
     const families = techniqueFamilies();
-    expect(families.map((f) => f.id)).toEqual(['lines', 'shading', 'water']);
+    expect(families.map((f) => f.id)).toEqual(['lines', 'shading', 'water', 'rock']);
+    expect(families[3].techniques.map((t) => t.id)).toEqual(['rock-scree']);
     const all = families.flatMap((f) => f.techniques.map((t) => t.id));
     expect(new Set(all).size).toBe(all.length);
     expect(all).toContain('ridgeline');

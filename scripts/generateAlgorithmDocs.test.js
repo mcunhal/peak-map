@@ -306,6 +306,72 @@ it.skipIf(!enabled)(
       panel(`lakes = ${v}${v ? ' (default)' : ''}`, renderTerrain(withPond, 'drainage', { ...ground, riverCatchment: 0.5, lakes: v }))
     ));
 
+    // --- Curvature streamlines ------------------------------------------------
+    // The ripple in this field bends the ground more sharply than the peaks
+    // do, so these strokes follow it as well as the two hills.
+    write('curvature-direction', ['across', 'along'].map((v) =>
+      panel(`curvatureDirection = '${v}'${v === 'across' ? ' (default)' : ''}`, run('curvature', { curvatureDirection: v }))
+    ));
+    write('curvature-scale', [1, 2, 4, 8].map((v) =>
+      panel(`curvatureScale = ${v}${v === 4 ? ' (default)' : ''}`, run('curvature', { curvatureScale: v }))
+    ));
+    write('curvature-threshold', [0, 0.15, 0.4, 0.7].map((v) =>
+      panel(`curvatureThreshold = ${v}${v === 0.15 ? ' (default)' : ''}`, run('curvature', { curvatureThreshold: v }))
+    ));
+
+    // --- Ridge and valley lines ------------------------------------------------
+    // Both pens are drawn here at the same weight. A scale of 4 samples keeps
+    // the ripple (a crest every dozen samples) from being traced.
+    write('ridges-valleys-show', ['both', 'ridges', 'valleys'].map((v) =>
+      panel(`featureShow = '${v}'${v === 'both' ? ' (default)' : ''}`, run('ridges-valleys', { featureShow: v }))
+    ));
+    write('ridges-valleys-scale', [1, 2, 4, 8].map((v) =>
+      panel(`featureScale = ${v}${v === 2 ? ' (default)' : ''}`, run('ridges-valleys', { featureScale: v }))
+    ));
+    write('ridges-valleys-threshold', [0.05, 0.3, 0.6, 0.9].map((v) =>
+      panel(`featureThreshold = ${v}${v === 0.3 ? ' (default)' : ''}`, run('ridges-valleys', { featureScale: 4, featureThreshold: v }))
+    ));
+
+    // --- Rock and scree --------------------------------------------------------
+    // The registry's 40° and 25° suit alpine ground. This field tops out at
+    // about 18° on its steepest flanks at 30 m a sample, so the sweeps use slopes
+    // it can show. Spacing is 4 samples (default 3) to keep the files small.
+    write('rock-scree-cliffSlope', [6, 8, 10, 12].map((v) =>
+      panel(`cliffSlope = ${v}°`, run('rock-scree', { ...ground, cliffSlope: v, screeSlope: 3, rockSpacing: 4 }))
+    ));
+    write('rock-scree-screeSlope', [0, 3, 5, 7].map((v) =>
+      panel(`screeSlope = ${v}°`, run('rock-scree', { ...ground, cliffSlope: 8, screeSlope: v, rockSpacing: 4 }))
+    ));
+    write('rock-scree-screeDensity', [0.1, 0.3, 0.5, 0.9].map((v) =>
+      panel(`screeDensity = ${v}${v === 0.5 ? ' (default)' : ''}`, run('rock-scree', { ...ground, cliffSlope: 8, screeSlope: 2, screeDensity: v, rockSpacing: 4 }))
+    ));
+
+    // --- Cast shadow -------------------------------------------------------------
+    write('cast-shadow-altitude', [5, 10, 20, 30].map((v) =>
+      panel(`shadowAltitude = ${v}°${v === 30 ? ' (default)' : ''}`, run('cast-shadow', { ...ground, shadowAltitude: v }))
+    ));
+    write('cast-shadow-fill', ['contour', 'angle', 'none'].map((v) =>
+      panel(`shadowFill = '${v}'${v === 'contour' ? ' (default)' : ''}`, run('cast-shadow', { ...ground, shadowAltitude: 15, shadowFill: v }))
+    ));
+    write('cast-shadow-spacing', [2, 3, 5, 8].map((v) =>
+      panel(`shadowSpacing = ${v}${v === 3 ? ' (default)' : ''}`, run('cast-shadow', { ...ground, shadowAltitude: 15, shadowSpacing: v }))
+    ));
+
+    // --- Engraving cross-hatch -----------------------------------------------------
+    // Every direction is drawn in the same ink here; the app gives each its pen.
+    write('cross-hatch-directions', [1, 2, 3, 4].map((v) =>
+      panel(`crossDirections = ${v}${v === 3 ? ' (default)' : ''}`, run('cross-hatch', { ...ground, crossDirections: v }))
+    ));
+    write('cross-hatch-spacing', [2, 3, 5, 8].map((v) =>
+      panel(`crossSpacing = ${v}${v === 3 ? ' (default)' : ''}`, run('cross-hatch', { ...ground, crossSpacing: v }))
+    ));
+    write('cross-hatch-strokes', [
+      ['form', {}],
+      ['ruled', { crossStrokes: 'ruled' }],
+    ].map(([v, o]) =>
+      panel(`crossStrokes = '${v}'${v === 'form' ? ' (default)' : ''}`, run('cross-hatch', { ...ground, ...o }))
+    ));
+
     // --- Shared: ocean level, illustrated once in the index ----------------
     const cut = cutBelow(field, 80);
     write('shared-ocean-level', [

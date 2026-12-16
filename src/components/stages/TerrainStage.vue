@@ -218,6 +218,7 @@ import panelMixin from './panelMixin';
 import { liftWeight } from '../../dem/horizonRegion';
 import { viewLightAzimuth } from '../../lighting';
 import { MAX_ALTITUDE } from '../../frame/flyCamera';
+import { readsLight } from '../../frame/frameKey';
 
 // Altitude is set on a log slider, 100 m to 100 km: the difference between
 // 200 and 400 m matters as much as between 20 and 40 km.
@@ -323,7 +324,8 @@ export default {
       return this.drawsRows || this.drape;
     },
     isLit() {
-      return this.techniques.some(a => a === 'tanaka' || a === 'hillshade-hatching' || a === 'hachures-lehmann');
+      // Any technique lit by the sun: the registry says so with an azimuth default.
+      return this.techniques.some(readsLight);
     },
     /** Where the light following the view comes from, in words. */
     lightDescription() {
