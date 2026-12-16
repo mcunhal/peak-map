@@ -90,7 +90,7 @@ are left as they are.
 |---|---|---|
 | **Engraving 3D** | 0.3 grey shading, 0.4 black ridge lines, 1.0 black skyline | 20° down, low enough for sky above the hills |
 | **Topographic 3D** | 0.3 grey shading, 0.4 brown contours with heavier index contours | 50° down |
-| **Swiss (flat)** | 0.3 grey shading, 0.4 blue rivers and lakes, 0.4 brown contours | straight down |
+| **Swiss (flat)** | 0.3 grey shading with rock and scree, 0.4 blue rivers and lakes, 0.4 brown contours | straight down |
 | **Stipple accent** | 0.4 grey dots, 0.4 blue rivers, 0.4 black contours | straight down; slow, every dot is a pen lift |
 
 The tilted presets use the 45° lens of **Match the zoom**. Every preset joins or drops strokes shorter than 1 mm, which would

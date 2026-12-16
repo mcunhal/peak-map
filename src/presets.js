@@ -81,10 +81,18 @@ export const PRESETS = [
     id: 'swiss',
     name: 'Swiss (flat)',
     description:
-      'A map from straight above, in the manner of the Swiss survey: grey tone hatching for the relief, blue rivers and lakes, brown contours. Three pens: 0.3 grey, 0.4 blue, 0.4 brown.',
-    estimate: '~35 min on A3',
+      'A map from straight above, in the manner of the Swiss survey: grey tone hatching for the relief, rock strokes on the cliffs and scree below them, blue rivers and lakes, brown contours. Three pens: 0.3 grey, 0.4 blue, 0.4 brown.',
+    estimate: '~35 min on A3; several times that over high mountains, where the rock and the shading both grow',
     layers: [
       { technique: 'hillshade-hatching', pens: { 'hillshade-hatching': { color: GREY, width: 0.3 } } },
+      // The survey's rock, in the shading's pen: no fourth pen for it. Sparser
+      // than the technique's defaults, which on an A3 of Zermatt plot 19,500
+      // strokes and 12,000 dots (159 min); these give 5,500 and 2,000 (49 min).
+      {
+        technique: 'rock-scree',
+        options: { rockSpacing: 1.5, screeDensity: 0.3 },
+        pens: { 'rock-scree': { color: GREY, width: 0.3 }, 'rock-scree-dots': { color: GREY, width: 0.3 } },
+      },
       { technique: 'drainage', pens: { drainage: { color: BLUE, width: 0.4 } } },
       { technique: 'contours', pens: { contours: { color: BROWN, width: 0.4 } } },
     ],

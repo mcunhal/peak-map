@@ -862,16 +862,19 @@ Two sets of fixtures pin what a sheet is, both built from the requests in
 `src/__fixtures__/goldenRequests.js` (the default settings and each preset, against
 one fixed view over Serra da Estrela):
 
-- `src/__fixtures__/requests/*.json`: the worker request each one built BEFORE the
-  layer stack existed. `renderRequest.snapshot.test.js` maps today's layered
-  request back to that shape (`legacyView`) and compares, allowing exactly two
-  named differences (idle techniques' option keys and pens). These files are never
-  regenerated, and there is no update switch: a diff means a setting stopped
-  reaching the worker.
+- `src/__fixtures__/requests/*.json`: the worker request each one builds, in
+  today's layered shape: every layer's options and every pen slot
+  (`renderRequest.snapshot.test.js`). A diff means a setting stopped reaching the
+  worker, or a deliberate change. Until 2026-12-16 these held the request as it
+  was before the layer stack, compared through a converter back to that shape;
+  it had one pen per technique and could not see a second pen, so it was retired
+  once the layer stack was the only input.
 - `src/__fixtures__/preset-svg/*.json`: the SVG each one renders
-  (`presetSvg.test.js`). `UPDATE_GOLDENS=1 ./node_modules/.bin/vitest run
-  src/presetSvg.test.js` rewrites these; a missing file fails rather than being
-  created.
+  (`presetSvg.test.js`).
+
+`UPDATE_GOLDENS=1 ./node_modules/.bin/vitest run src/renderRequest.snapshot.test.js
+src/presetSvg.test.js` rewrites both sets; a missing file fails rather than being
+created.
 
 The
 rule: **a golden changes only in a commit whose message says why.** They exist to
