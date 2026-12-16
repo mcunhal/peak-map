@@ -3,7 +3,7 @@
 Every algorithm here is the same shape: it takes a `HeightField` — elevation
 sampled on a grid — and returns one or more groups of polylines, each meant
 for a single pen. This page is a parameter-by-parameter reference for all
-ten, with every parameter swept across its range so you can see what it
+fifteen, with every parameter swept across its range so you can see what it
 does before you spend a plot on it.
 
 The illustrations were generated straight from the production code
@@ -20,10 +20,15 @@ same code path the app runs, not a mockup of it.
 | [Illuminated contours (Tanaka)](tanaka.md) | Contours weighted by the light, so flat isolines read as relief. |
 | [Streamlines](streamlines.md) | Evenly spaced strokes running downhill. Reads as drainage and spurs. |
 | [Streamlines along the hillside](streamlines-contour.md) | The same even spacing, following the contour direction instead. |
+| [Curvature streamlines](curvature.md) | Evenly spaced strokes that follow how the ground bends, not how it slopes: across the form they hoop round ridges, along it they comb down ridges and valleys. |
+| [Ridge and valley lines](ridges-valleys.md) | The crests and the valley floors, each traced as one line. A pen each. |
 | [Hachures](hachures.md) | Short downslope strokes, longer and denser where steeper, blank where level. |
 | [Hachures, banded (Lehmann)](hachures-lehmann.md) | Engraved-map hachures: rows of strokes between auxiliary contours, short on steep ground, long on gentle. |
-| [Hillshade hatching](hillshade-hatching.md) | Parallel rules whose density follows a computed hillshade. Renders tone. |
+| [Rock and scree](rock-scree.md) | Swiss-survey rock: strokes down the cliffs, longer on steeper rock, and scree dots below them. A pen each. |
 | [Rivers and lakes](drainage.md) | The drainage network found by letting water run downhill, with level water outlined as lakes. |
+| [Cast shadow](cast-shadow.md) | Hatching where the sun does not reach, and a line along the shadow's edge. A ridge throws its shadow across the valley beside it. |
+| [Engraving cross-hatch](cross-hatch.md) | Shadow built up in up to four directions of hatching, one pen each, as on a copperplate. |
+| [Hillshade hatching](hillshade-hatching.md) | Parallel rules whose density follows a computed hillshade. Renders tone. |
 
 ## Shared concepts
 
@@ -42,6 +47,16 @@ its output into several groups, each carrying a `weight` in `0..1`. The app
 turns that into either extra plotting passes or a wider pen per layer; see
 "Heavier lines" in the [main README](../../README.md#heavier-lines). In the
 illustrations on this page, weight is simply drawn as stroke thickness.
+
+**Pens.** A technique may have several pens, one per group: rock and scree, the
+ridges and the valleys, the shadow hatching and the shadow line, or the
+directions of a cross-hatch. Each group names its pen slot and is drawn once, at
+its own pen's width. This differs from **Weight**, where one pen is drawn
+heavier, by extra passes or a wider pen. A group with a slot carries no weight.
+In the layer stack each slot has its own pen (`layerRecord` in
+[`src/core/layerRecords.js`](../../src/core/layerRecords.js)), and
+`layersFromGroups` in [`src/core/composite.js`](../../src/core/composite.js)
+turns each group into a layer of that pen's colour and width.
 
 **`planar`.** Contours, streamlines and hatching are drawn top-down and
 nothing in them is behind anything else, so they carry no occlusion of their
@@ -107,10 +122,10 @@ It is a probe in the shape of `scripts/emitWeight.test.js` and
 `scripts/probeHatchDrape.test.js` — a vitest file gated behind an environment
 variable rather than a real test, so it shares the project's module
 resolution instead of needing its own loader, and `npm test` never runs it.
-Regenerate all thirty illustrations with:
+Regenerate all forty-five illustrations with:
 
 ```bash
-GENERATE=1 npx vitest run scripts/generateAlgorithmDocs.test.js
+GENERATE=1 ./node_modules/.bin/vitest run scripts/generateAlgorithmDocs.test.js
 ```
 
 Each sweep isolates one parameter at a time, holding the algorithm's other

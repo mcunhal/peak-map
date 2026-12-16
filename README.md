@@ -8,7 +8,7 @@ paper and ready for a pen plotter.
 
 A fork of [anvaka/peak-map](https://github.com/anvaka/peak-map), whose hidden-line
 ridgeline renderer is still at the heart of it. Everything else has been rebuilt
-around plotting: real millimetres, ten algorithms, GPX routes on their own pens,
+around plotting: real millimetres, fifteen algorithms, GPX routes on their own pens,
 and a plot-path optimizer.
 
 No API key is needed. Elevation comes from
@@ -23,9 +23,9 @@ Frame a region on the map, choose an algorithm, pick a paper size, and export
 **layered SVG in millimetres** — one layer per pen, ready for Inkscape, AxiDraw,
 vpype, or anything else that reads SVG.
 
-- **Ten ways to draw terrain**, from Joy Division ridge lines to contours,
-  streamlines, engraved-map hachures, tone shading, and rivers and lakes found
-  from the elevation itself.
+- **Fifteen ways to draw terrain**, from Joy Division ridge lines to contours,
+  streamlines, engraved-map hachures, cross-hatched shadow, rock and scree,
+  tone shading, and rivers and lakes found from the elevation itself.
 - **Four ready-made looks** to start from: Engraving 3D, Topographic 3D, Swiss
   and Stipple accent.
 - **Stack layers on one sheet**, each its own technique with its own settings,
@@ -132,10 +132,15 @@ as the real perspective takes over, from full at 90° to none at 30°.
 | [Illuminated contours (Tanaka)](docs/algorithms/tanaka.md) | Contours weighted by the light, so flat isolines read as relief. |
 | [Streamlines](docs/algorithms/streamlines.md) | Evenly spaced strokes running downhill. Reads as drainage and spurs. |
 | [Streamlines along the hillside](docs/algorithms/streamlines-contour.md) | The same spacing, following the contour direction instead. |
+| [Curvature streamlines](docs/algorithms/curvature.md) | Evenly spaced strokes that follow how the ground bends: across the form they hoop round ridges, along it they comb down ridges and valleys. |
+| [Ridge and valley lines](docs/algorithms/ridges-valleys.md) | The crests and valley floors, each traced as one line. Ridges and valleys each have a pen. |
 | [Hachures](docs/algorithms/hachures.md) | Short downslope strokes, longer and denser where steeper, blank where level. |
 | [Hachures, banded (Lehmann)](docs/algorithms/hachures-lehmann.md) | Engraved-map hachures: rows of strokes between auxiliary contours, short on steep ground, long on gentle. |
-| [Hillshade hatching](docs/algorithms/hillshade-hatching.md) | Ink only where the ground is in shadow: rules or dots whose density follows the tone. |
+| [Rock and scree](docs/algorithms/rock-scree.md) | Swiss-survey rock: short strokes down the cliffs, longer on steeper rock, and scree dots below. Rock and scree each have a pen. |
 | [Rivers and lakes](docs/algorithms/drainage.md) | The drainage network, found by letting water run downhill, with level water outlined as lakes. |
+| [Cast shadow](docs/algorithms/cast-shadow.md) | Hatching where the sun does not reach, and a line along the edge of the shadow. A ridge throws its shadow across the valley. |
+| [Engraving cross-hatch](docs/algorithms/cross-hatch.md) | Shadow built up in up to four directions of hatching, deeper shadow with more layers, each with its own pen. |
+| [Hillshade hatching](docs/algorithms/hillshade-hatching.md) | Ink only where the ground is in shadow: rules or dots whose density follows the tone. |
 
 Every parameter of every algorithm, illustrated: **[docs/algorithms](docs/algorithms/README.md)**.
 

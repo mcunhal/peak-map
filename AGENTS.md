@@ -130,11 +130,20 @@ off it, so a deleted layer's id must not come back as a different layer.
   `@` (`contours-near@L3`). Two layers of one technique make groups with the same
   names, so without the suffix they would collide.
 - **Pen refs.** `penRef` is `layer:<id>/<slot>`; the slot is the technique's
-  pen slot (all have one for now, so the first). This is what `resolvePen` and
+  pen slot (the first, unless the group names another; see below). This is what `resolvePen` and
   the restyle path read. The old `algorithm:<id>` refs are still produced by
   `layersFromLegacy` (a list of technique ids, one shared option bag), which core
   tests use to prove the output is byte-identical to before layers existed. The app
   itself never takes that path.
+- **A technique may have several pens.** Its first slot is its id, further
+  slots are `<id>-<name>` (`cross-hatch-2`, `rock-scree-dots`). A group that
+  names a `slot` is drawn with that slot's pen at its own width, in one pass,
+  under `penRef` `layer:<id>/<slot>`: `layerRecord().penFor(slot)` and
+  `penRefFor(slot)`, read by `layersFromGroups` (composite) and `emitParts`
+  (camera view). Such a group has **no `weight`**. Weight is the other way to
+  vary a line: one pen drawn heavier by passes or a wider pen. Do not give a
+  slotted group a weight, or "Heavier lines by" draws it three times.
+  `multiPen.test.js` holds both views and the restyle.
 - **`skylinePen`** is the camera view's skyline and belongs to the sheet, not to
   a layer, so it is in `appState` and in `request.pens.skyline`.
 
@@ -344,7 +353,7 @@ Spec "Phase 4b"; plan `docs/superpowers/plans/2026-12-15-fly-camera.md`.
 | Path | What lives there |
 |---|---|
 | `src/core/` | Pure pipeline. Height fields, page, occlusion, layers, optimizer, SVG writer, compass. `dash.js` holds the line-style presets and draws them as geometry. `composite.js` chooses and combines the algorithms, flat or draped. `clip.js` cuts polylines against the page edge and against keep-out shapes. |
-| `src/core/algorithms/` | The ten terrain-to-line algorithms, behind one registry interface. `drainage.js` holds pit filling and rivers and lakes, `lehmann.js` the banded hachures. `tone.js` holds tone hatching (Jobard–Lefer, variable density), ruled hatching and stipple, for the shading algorithm. |
+| `src/core/algorithms/` | The fifteen terrain-to-line algorithms, behind one registry interface. `drainage.js` holds pit filling and rivers and lakes, `lehmann.js` the banded hachures. `tone.js` holds tone hatching (Jobard–Lefer, variable density), ruled hatching and stipple, for the shading algorithm. Ported from erzberg (MIT, each file says which section): `curvature.js`, `shadow.js` (the sun sweep, `litField`), `crosshatch.js`, `rockscree.js`, `ridges.js`; `hessian.js` holds the Hessian, its eigenvectors and `blurLinear` for both curvature and ridges. |
 | `src/core/horizon.js` | The horizon view: screen-buffer renderer and its layers. `smooth.js` holds the nodata-aware Gaussian and Chaikin smoothing. |
 | `src/dem/` | Tile math, elevation source registry, height-field construction. |
 | `src/gpx/` | GPX parsing, and `trackFiles.js`: routes grouped by source file, with per-section style overrides. |
@@ -975,6 +984,34 @@ in the sheet's top-left corner, four times too dense, at the wrong depth band.
 It looked like an algorithm that does not suit perspective. The giveaway is a
 bounding box identical across algorithms. `seenRuns` returns pixels;
 `horizonGeneric.test.js` holds it.
+
+**Camera view: the ground-computed path converts sizes from the map view's
+table.** Besides its own six (`GENERIC_MM`), it converts every key of
+`MILLIMETRE_OPTIONS` (composite.js) that the layer carries, so a new millimetre
+option is converted in both views by adding it there once. It also passes
+`cameraView: true`: a technique whose plan-view stroke would be straight in the
+field (a fixed hatch angle) uses its form-following stroke instead, since a field
+row here is a depth, not a line on the ground. Hide such an option in the
+camera view with `showIf(o, c) => !c.horizon`. `CROWDING` thins a technique's
+strokes where they crowd on paper; dots are never thinned, nor is a group
+marked `thin: false` (outlines: the shadow line, ridges and valleys).
+
+**Second differences need a blur that keeps planes plane.** The shared
+`blurGrid` renormalises its weights where the window runs off the data. That is
+right for a surface, but on a plain slope it bends the blurred ground along the
+sheet's edge and round every hole (the sea, once cut), and a Hessian reads that
+bend as strongly as a real crest. Ridge lines drew a crest along the edge of a
+ramp, and curvature strokes hooped along the border. `hessianField` and the
+ridges' TPI use `blurLinear` (`algorithms/hessian.js`), which reflects each run
+of data through its end sample, f(a − k) = 2 f(a) − f(a + k), so any plane
+passes through unchanged. Do not switch them to `blurGrid`; do not switch
+`blurGrid` to this either, or every golden moves.
+
+**Ridge lines are height ridges, not curvature maxima.** Thinning by the
+curvature strength put a "valley" at the foot of every slope, where the ground
+bends up hardest but still falls across the line. `ridges.js` keeps a cell where
+the blurred height is highest (lowest) across the line, and uses the strength
+only for the thresholds.
 
 **Camera view: margins on pivot distances.** `near`/`far` in the camera view
 are distances from the pivot, which looking nearly straight down is thousands
