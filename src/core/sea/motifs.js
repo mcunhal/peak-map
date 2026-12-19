@@ -7,6 +7,7 @@
  * it, and the seed makes each one a little different.
  */
 import { subtractPolygon } from '../clip';
+import { clearAroundStrokes } from '../wrap';
 
 export const MOTIF_KINDS = ['sailboat', 'rowboat', 'steamship', 'shark', 'whirlpool', 'whale'];
 
@@ -270,7 +271,50 @@ export function placeMotifs(lines, requests, { seed = 1, margin = 0.8, spacing =
   return placed;
 }
 
-/** Cut the lines away under each placed motif. */
+/** The gap left between a motif and the waves, mm, edge of ink to edge of ink. */
+export const MOTIF_GAP = 0.5;
+
+/**
+ * Clear the waves round the motifs, following their strokes as lettering does:
+ * a line is cut only where it comes within the gap of a stroke, so the sea runs
+ * up to every boat, dips under the sail and closes in round the hull, instead of
+ * stopping at a box. The insides of its `solids` (see solidsOf) are cleared too,
+ * so a boat or a fin is not a window onto the waves. Bits of wave left trapped
+ * between strokes, shorter than `minPiece`, go too.
+ *
+ * @param {number[][]} lines - waves or beads, mm
+ * @param {number[][]} strokes - every placed motif's strokes, mm
+ * @param {object} [options]
+ * @param {number[][]} [options.solids] - closed rings whose inside is cleared, mm
+ * @param {number} [options.gap] - mm between ink
+ * @param {number} [options.penWidth] - mm, of both pens
+ */
+export function clearMotifs(lines, strokes, { solids = [], gap = MOTIF_GAP, penWidth = 0.3, minPiece = 1.5 } = {}) {
+  if (!strokes.length || !lines.length) return lines;
+  let out = clearAroundStrokes(lines, strokes, gap + penWidth, { minPiece });
+  for (const ring of solids) out = subtractPolygon(out, ring);
+  return out;
+}
+
+/**
+ * The shapes of one motif that hide the water behind them, from its strokes
+ * relative to its anchor (the waterline at y = 0): every closed stroke (a hull,
+ * a sail, a porthole), and every stroke that rises out of the water and comes
+ * back to it (a fin, a whale's back), closed along the waterline.
+ */
+export function solidsOf(strokes, size) {
+  const onWater = (y) => y >= -0.05 * size;
+  const out = [];
+  for (const stroke of strokes) {
+    const n = stroke.length;
+    if (n < 6) continue;
+    const closed = Math.hypot(stroke[0] - stroke[n - 2], stroke[1] - stroke[n - 1]) < 1e-6;
+    if (closed || (onWater(stroke[1]) && onWater(stroke[n - 1]))) out.push(stroke);
+  }
+  return out;
+}
+
+/** Cut the lines away under each placed motif's whole box. */
 export function cutMotifs(lines, placed) {
   let out = lines;
   for (const motif of placed) out = subtractPolygon(out, motif.footprint);

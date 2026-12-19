@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { shapeWaves, markOffsets } from './waves';
-import { motifStrokes, placeMotifs, cutMotifs, MOTIF_KINDS } from './motifs';
+import { motifStrokes, placeMotifs, cutMotifs, clearMotifs, solidsOf, MOTIF_KINDS, MOTIF_GAP } from './motifs';
 
 const straight = (y, x0 = 0, x1 = 100) => {
   const out = [];
@@ -111,5 +111,46 @@ describe('motifs', () => {
     for (const l of cutMotifs(sheet(), placed)) {
       for (let i = 0; i < l.length; i += 2) expect(inside(l[i], l[i + 1])).toBe(false);
     }
+  });
+
+  it('clears the waves round the drawing, not its box', () => {
+    const placed = placeMotifs(sheet(), [{ kind: 'sailboat', count: 1, size: 8 }], { seed: 1 });
+    const [m] = placed;
+    const strokes = motifStrokes(m.kind, m.size).map((s) => s.map((v, i) => v + (i % 2 ? m.y : m.x)));
+    const kept = clearMotifs(sheet(), strokes);
+    const f = m.footprint;
+    const inBox = (x, y) => x > f[0] && x < f[2] && y > f[1] && y < f[5];
+    // Waves still run into the box, beside the mast, above the hull...
+    const inside = kept.reduce((n, l) => { for (let i = 0; i < l.length; i += 2) if (inBox(l[i], l[i + 1])) n++; return n; }, 0);
+    expect(inside).toBeGreaterThan(0);
+    // ...but none comes nearer a stroke than the gap plus the pen.
+    const near = (x, y) => strokes.some((s) => {
+      for (let i = 0; i + 3 < s.length; i += 2) {
+        const [ax, ay, bx, by] = [s[i], s[i + 1], s[i + 2], s[i + 3]];
+        const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L));
+        if (Math.hypot(x - ax - t * dx, y - ay - t * dy) < MOTIF_GAP + 0.3 - 0.01) return true;
+      }
+      return false;
+    });
+    for (const l of kept) for (let i = 0; i < l.length; i += 2) expect(near(l[i], l[i + 1])).toBe(false);
+  });
+
+  it('clears the water inside a fin, closed along the waterline', () => {
+    const size = 8;
+    const strokes = motifStrokes('shark', size);
+    const solids = solidsOf(strokes, size);
+    expect(solids.length).toBeGreaterThan(0);
+    // A wave just under the fin's tip, inside it, far from any of its strokes.
+    const fin = strokes.reduce((a, b) => (b.length > a.length ? b : a));
+    let minY = Infinity, tipX = 0;
+    for (let i = 0; i < fin.length; i += 2) if (fin[i + 1] < minY) { minY = fin[i + 1]; tipX = fin[i]; }
+    const y = minY * 0.25;
+    const wave = [[-20, y, 20, y]];
+    const kept = clearMotifs(wave, strokes, { solids });
+    const xs = kept.flatMap((l) => l.filter((_, i) => i % 2 === 0));
+    const between = xs.filter((x) => x > tipX - 0.5 && x < tipX + 0.5);
+    expect(between).toEqual([]);
+    expect(kept.length).toBe(2);
   });
 });

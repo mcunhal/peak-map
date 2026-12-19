@@ -838,6 +838,13 @@ next row's inside the ridge-line algorithm; on False Bay it outlined every
 sliver of beach and every rock (591 extra strokes), and was dropped for this.
 `scripts/probeCoastline.test.js` (PROBE=1) writes that sheet with and without it.
 
+**Motifs clear the sea the way lettering does.** The waves and beads are cut
+only within `MOTIF_GAP` + pen width of a motif's strokes (`clearAroundStrokes`
+from wrap.js), not by its box. The box is still what `placeMotifs` uses to keep
+motifs apart and on water. Strokes alone would leave water showing inside an
+open fin or a whale's back, so `solidsOf` closes every stroke whose two ends
+sit on the waterline, and the inside of each solid is cleared as well.
+
 **The far edge of a raised sheet is the top cut.** The occlusion buffer hides
 anything lifted above the field's top (y < 0), so ridge lines end on that line
 and the many rows ending there read as the sheet's top edge. A drape point on
