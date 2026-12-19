@@ -838,6 +838,20 @@ next row's inside the ridge-line algorithm; on False Bay it outlined every
 sliver of beach and every rock (591 extra strokes), and was dropped for this.
 `scripts/probeCoastline.test.js` (PROBE=1) writes that sheet with and without it.
 
+**The sea is placed at sea level, and shaped on paper.** Every drape drops a
+point that falls on nodata, which is right for contours and rivers (they stop
+at the coast) and wrong for the sea layer, whose lines *are* the water. So a
+drape or camera-view group flagged `seaLevel` keeps such points at the ocean
+level instead (`projectFieldPolyline`, `seenAt`); nothing else is flagged, and
+the surface buffer marks only land, so nearer land still hides the sea. The
+waves, beads and motifs are drawn afterwards by the technique's `finish(groups,
+options)` hook, on the placed lines in millimetres, in both `composite.js` and
+`horizon.js`: drawn on the ground and projected, a boat at the back of a raised
+sheet would be a speck. Motifs are placed where their box holds no line end
+(line ends are the coast, land in front and the sheet edge). The sea cannot tell
+a missing tile from water, so it draws nothing without an ocean level, and does
+draw over a missing tile on a coastal sheet.
+
 **Rivers come from a pit-filled surface.** `fillPits` is priority-flood with a
 small epsilon (Barnes 2014), so D8 always finds a way down and a river carries
 through a hollow instead of stopping in it. The catchment threshold is a

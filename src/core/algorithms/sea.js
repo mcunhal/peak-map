@@ -90,6 +90,13 @@ export function seaBaseLines(field, options = {}) {
   return lines;
 }
 
+const MIN_PIECE_MM = 1.5;
+function lengthOf(line) {
+  let n = 0;
+  for (let i = 2; i < line.length; i += 2) n += Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]);
+  return n;
+}
+
 export const SEA_MOTIF_OPTIONS = [
   { kind: 'sailboat', count: 'seaSailboats', size: 'seaSailboatSize' },
   { kind: 'rowboat', count: 'seaRowboats', size: 'seaRowboatSize' },
@@ -109,7 +116,9 @@ export const SEA_MOTIF_OPTIONS = [
  */
 export function finishSea(groups, options = {}) {
   const base = groups.find((group) => group.name === 'sea');
-  const lines = base ? base.polylines : [];
+  // Slivers of sea glimpsed between nearer land are left out: a millimetre of
+  // wave reads as a stray mark, not as water.
+  const lines = (base ? base.polylines : []).filter((line) => lengthOf(line) >= MIN_PIECE_MM);
   const seed = Number.isFinite(options.seaSeed) ? options.seaSeed : 1;
 
   const requests = SEA_MOTIF_OPTIONS.map(({ kind, count, size }) => ({
