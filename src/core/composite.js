@@ -66,6 +66,9 @@ export const MILLIMETRE_OPTIONS = {
   // Ridge and valley lines: the size of the forms found, and the shortest line kept.
   featureScale: 1.5,
   featureMinLength: 4,
+  // Coastline: how much the coast is softened, and the smallest island outlined.
+  coastSmoothing: 0.6,
+  coastMinSize: 10,
   // Tanaka: how much arc the shade is averaged over, and the shortest stretch
   // allowed to change weight.
   tanakaWindow: 1.5,
@@ -115,6 +118,7 @@ export const ALGORITHM_OPTION_KEYS = {
   'cross-hatch': [...LIGHT_KEYS, 'crossDirections', 'crossSpacing', 'crossStrokes', 'crossAngle'],
   'rock-scree': ['cliffSlope', 'screeSlope', 'rockSpacing', 'rockLength', 'screeDensity', 'dotLength', 'rockSeed'],
   'ridges-valleys': ['featureShow', 'featureScale', 'featureThreshold', 'featureMinLength'],
+  coastline: ['coastSmoothing', 'coastMinSize', 'coastEdges'],
   drainage: ['riverCatchment', 'majorFactor', 'lakes', 'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing'],
   'hillshade-hatching': [
     ...LIGHT_KEYS, 'stepSize', 'toneStyle', 'hatchDirection', 'angle', 'spacing', 'maxSpacing',

@@ -91,6 +91,11 @@ export const TECHNIQUE_GLYPHS = {
     '<path d="M13 21C12 18 8 17 3 17"/>' +
     '<ellipse cx="10" cy="5.5" rx="5" ry="2.7"/>',
 
+  // A bay and a headland traced as one line, with an island off it.
+  coastline:
+    '<path stroke-width="1.6" d="M3 4C8 6 7 12 12 14S20 12 22 17S28 25 37 24"/>' +
+    '<path d="M28 8C31 6 35 8 34 11S29 13 28 8Z"/>',
+
   // A peak, the shadow it throws outlined to its right, hatched inside.
   'cast-shadow':
     '<path d="M2 26L14 4L22 18"/>' +

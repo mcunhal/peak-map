@@ -34,6 +34,10 @@ function hills(w, h, region) {
   return createHeightField({ width: w, height: h, data, region });
 }
 
+// The hills have no sea, and a coastline in the camera view has no sheet side
+// to fall back on: flood the valleys for it, so there is a coast to restyle.
+const seaFor = (id) => (id === 'coastline' ? { oceanLevel: 400 } : {});
+
 const same = (layers) => layers.map(({ id, penColor, penWidth, passes, polylines }) => ({ id, penColor, penWidth, passes, polylines }));
 
 describe('restyling equals re-rendering', () => {
@@ -77,7 +81,7 @@ describe('restyling equals re-rendering', () => {
 
     it.each(ids)(`camera view, ${weightMode}: %s`, (id) => {
       const run = (pens) =>
-        buildHorizonLayers({ field, region, page, algorithmIds: [id], algorithmOptions: { riverCatchment: 0.3 }, camera, pens, tracks: [], weightMode }).layers;
+        buildHorizonLayers({ field, region, page, algorithmIds: [id], algorithmOptions: { riverCatchment: 0.3, ...seaFor(id) }, camera, pens, tracks: [], weightMode }).layers;
       const a = run(A);
       expect(a.length).toBeGreaterThan(0);
       expect(same(applyPens(a, B))).toEqual(same(run(B)));

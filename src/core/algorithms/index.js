@@ -22,6 +22,7 @@ import { hachures } from './hachures';
 import { toneHatching, ruledHatching, stipple, dotsAsPolylines } from './tone';
 import { chaikin } from '../smooth';
 import { drainage } from './drainage';
+import { coastline, COAST_EDGES } from './coastline';
 import { lehmannHachures, lehmannInterval } from './lehmann';
 import { curvatureStreamlines } from './curvature';
 import { castShadow } from './shadow';
@@ -477,6 +478,31 @@ export const ALGORITHMS = {
         { name: 'rivers-major', weight: 2 / 3, polylines: major },
         { name: 'lakes', weight: 1 / 3, polylines: lakes },
       ];
+    },
+  },
+
+  coastline: {
+    id: 'coastline',
+    name: 'Coastline',
+    description:
+      'One line round the land where it meets the sea, softened and without the smallest islands. Beside ridge lines it covers the ends of the rows, where the pen lands and lifts, and gives the land a firm edge.',
+    planar: true,
+    family: 'water',
+    pens: [{ slot: 'coastline', label: 'Coastline' }],
+    options: [
+      { key: 'coastSmoothing', stateKey: 'coastSmoothing', default: 0.6, units: 'mm', kind: 'number' },
+      { key: 'coastMinSize', stateKey: 'coastMinSize', default: 10, units: 'mm', kind: 'number' },
+      { key: 'coastEdges', stateKey: 'coastEdges', default: 'sides', units: null, kind: 'choice', choices: COAST_EDGES },
+    ],
+    defaults: {
+      // Samples; composite.js converts these from millimetres.
+      coastSmoothing: 1.5,
+      coastMinSize: 30,
+      coastEdges: 'sides',
+    },
+    run(field, options) {
+      // An outline of the land: the camera view must not thin it.
+      return [{ name: 'coastline', weight: 1, polylines: coastline(field, options), thin: false }];
     },
   },
 

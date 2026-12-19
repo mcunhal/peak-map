@@ -113,6 +113,9 @@ const CHOICE_LABELS = {
   both: 'Ridges and valleys',
   ridges: 'Ridges only',
   valleys: 'Valleys only',
+  sides: 'Coast and sheet sides',
+  coast: 'Coast only',
+  frame: 'Coast and every sheet edge',
 };
 
 /**

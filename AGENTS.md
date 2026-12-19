@@ -824,6 +824,20 @@ sent it and the camera pipeline's own 225 default never applied.
 together** (`drapeAfterSelection`, a watcher in App.vue). Only on the change that
 forms the combination, and never off: untick it after and it stays unticked.
 
+**The coastline is the edge of the data, not a contour.** The sea reaches the
+algorithms as nodata, so a contour at the ocean level finds nothing (marching
+squares skips every cell touching a hole). `algorithms/coastline.js` traces a
+land mask instead: blurred by `coastSmoothing` (mm), padded with sea after the
+blur so land at the sheet's edge is closed along it, traced at 0.6 (a little
+inland), rings narrower than `coastMinSize` (mm) dropped, then each point pulled
+onto the nearest land sample. That last step is what lets a drape lift it:
+`projectFieldPolyline` drops a point whose rounded sample is water, which at
+0.5 is half the coast. It is its own layer and pen, so it meets the ridge rows'
+ends without being part of them. An earlier take joined each row's ends to the
+next row's inside the ridge-line algorithm; on False Bay it outlined every
+sliver of beach and every rock (591 extra strokes), and was dropped for this.
+`scripts/probeCoastline.test.js` (PROBE=1) writes that sheet with and without it.
+
 **Rivers come from a pit-filled surface.** `fillPits` is priority-flood with a
 small epsilon (Barnes 2014), so D8 always finds a way down and a river carries
 through a hollow instead of stopping in it. The catchment threshold is a

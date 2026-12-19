@@ -411,6 +411,27 @@ export const PARAM_INFO = {
       'For ridge and valley lines: how sharp a crest or floor must be to start a line, as a share of the sharpest on the sheet (its 98th percentile), so the same value suits any area. A line carries on through ground down to half as sharp, so a crest that softens for a stretch is not broken there. Higher draws only the most marked ones.',
     related: ['featureScale', 'featureMinLength'],
   },
+  coastSmoothing: {
+    label: 'Softening',
+    units: 'mm',
+    what:
+      'For the coastline: how far the shape of the land is blurred before the coast is traced, in millimetres of paper. Small follows every cove and rock; large draws the broad shape of the shore, and narrow inlets and spits close up. The line is then pulled onto the last land sample wherever it falls just over the water, so it lies on the ends of the ridge lines.',
+    related: ['coastMinSize', 'coastEdges', 'oceanLevel'],
+  },
+  coastMinSize: {
+    label: 'Smallest island',
+    units: 'mm across',
+    what:
+      'For the coastline: land whose longer side is shorter than this on the paper is not outlined. Its ridge lines are still drawn; only the outline is left off, so a scatter of rocks does not each get a ring.',
+    related: ['coastSmoothing'],
+  },
+  coastEdges: {
+    label: 'Sheet edges',
+    units: 'choice',
+    what:
+      'For the coastline: where land runs off the sheet, whether the outline carries on along the edge. Sides draws the left and right edges (where the ridge lines end); every edge adds the top and bottom too; coast only stops at the edge.',
+    related: ['coastSmoothing'],
+  },
   featureMinLength: {
     label: 'Shortest line',
     units: 'mm',
