@@ -121,7 +121,10 @@ points):
 | Line spacing | `seaSpacing` | mm, used when not joined | 3 |
 | Keep clear of coast | `seaCoastGap` | mm | 1 |
 | Sailboats / rowing boats / steamships / shark fins / whirlpools / whales | `seaSailboats` … `seaWhales` | count | 2 / 1 / 0 / 2 / 1 / 0 |
-| Motif size | `seaMotifSize` | mm | 8 |
+| Size, one per kind | `seaSailboatSize` … `seaWhaleSize` | mm across | 8 each (whirlpool 10) |
+| Whirlpool turns | `seaWhirlTurns` | number | 3 |
+| Whirlpool arms | `seaWhirlArms` | number 1–3 | 1 |
+| Whirlpool openness | `seaWhirlOpenness` | number (1 = even spacing, higher = tight eye, wide rim) | 1.4 |
 | Seed | `seaSeed` | number | 1 |
 
 ### Base lines
@@ -179,16 +182,23 @@ changes.
 - Placed at random from `seaSeed` over the sea, in field samples, then
   placed at sea level like the lines. Rejected if within a clearance of land,
   of the sheet edge, of another motif, or of the compass.
-- Drawn as fixed-size strokes (`seaMotifSize` mm, whirlpool and whale scaled
-  sensibly relative to a boat) around the placed point, in the `sea-motifs`
-  group.
+- Drawn as fixed-size strokes around the placed point, in the `sea-motifs`
+  group. Each kind has its own size setting (user's decision), so e.g. boats
+  can be small and whirlpools large on the same sheet.
 - Wave lines and beads are cut away inside each motif's outline plus a small
   margin, as the compass cutout does.
 - A motif behind nearer land is hidden whole (it is a small object; half a
   boat poking over a headland reads as a mistake).
 - Each kind is its own drawing, single-stroke where possible to keep pen-ups
-  down. Whirlpool: an open spiral. Shark fin: the fin with a short wake line
-  either side. Whale: a back hump with a spout, or a raised tail. Boats: hull,
+  down. Shark fin: a dorsal fin in side profile — a strongly convex leading edge
+  sweeping up and back to a tip that points aft, and a near-straight trailing
+  edge with a slight hollow — with a short wash either side and a wake line
+  (user's decision, from the 2026-12-19 sketch).
+- **Whirlpool is generated**, not a fixed drawing (user's decision): one to
+  three interleaved spiral arms, each winding *turns* times, with radius
+  growing as `t^openness` so higher openness gives a tight eye and a wide rim;
+  a slight wobble from the seed so no two are identical; squashed vertically
+  to lie on the water. Each whirlpool is a separate stroke per arm. Whale: a back hump with a spout, or a raised tail. Boats: hull,
   and mast/sail or funnel/smoke or oars.
 - If the sea is too small for the requested counts, place as many as fit
   and stop; no error.
