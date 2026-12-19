@@ -67,7 +67,7 @@ export function projectTrack(track, field, { minHeight, displacementPerMetre, ro
 export function projectFieldPolyline(
   points,
   field,
-  { minHeight, displacementPerMetre, rowScale }
+  { minHeight, displacementPerMetre, rowScale, seaLevel }
 ) {
   const projected = [];
 
@@ -92,6 +92,9 @@ export function projectFieldPolyline(
     // it was before.
     let elevation = sampleGrid(field, cx, cy);
     if (isNoData(elevation)) elevation = field.get(Math.round(cx), Math.round(cy));
+    // A sea line asks for the water to be kept: over it, the point lies at sea
+    // level rather than being dropped. Everything else still stops at the coast.
+    if (isNoData(elevation) && Number.isFinite(seaLevel)) elevation = seaLevel;
     if (isNoData(elevation)) continue;
 
     let scale = 1;
@@ -294,9 +297,16 @@ export function renderRidgelineScene(field, options = {}) {
   // A drape is a whole family of lines rather than one route, but each of its
   // polylines is tested exactly as a track is: same surface, same buffer, same
   // depth order. Only the way it arrives differs.
+  // A drape flagged `seaLevel` (the sea layer) is kept over the water, lying
+  // at the level the sea was cut at; the surface buffer marks only land, so the
+  // land nearer the viewer still hides it.
+  const seaLevel = Math.max(Number.isFinite(oceanLevel) ? oceanLevel : minHeight, minHeight);
   const projectedDrapes = drapes.map((drape) =>
     (drape.polylines || []).map((line) =>
-      projectFieldPolyline(line, field, { minHeight, displacementPerMetre, rowScale })
+      projectFieldPolyline(line, field, {
+        minHeight, displacementPerMetre, rowScale,
+        ...(drape.seaLevel ? { seaLevel } : {}),
+      })
     )
   );
 

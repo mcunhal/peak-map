@@ -1311,6 +1311,29 @@ export function buildHorizonLayers({
     // `cameraView` tells a technique that a plan-view stroke (a fixed hatch
     // angle) would be straight in this field's rows of depth, not on the ground.
     const groups = renderTerrain(lit, id, { ...options, ...sized, groundCellSize: groundCells(), cameraView: true });
+    // A technique that shapes its lines on paper (the sea) gets them seen, in
+    // millimetres, and draws the rest itself. One band: its shapes are a fixed
+    // size on paper, so there is nothing for depth bands to grade.
+    if (definition.finish) {
+      const seaLevel = Number.isFinite(sheetOptions.oceanLevel) ? sheetOptions.oceanLevel : undefined;
+      const placed = groups.map((group) => {
+        let visible = [];
+        for (const line of group.polylines) {
+          visible.push(...seenRuns(line, field, buffers, group.seaLevel ? seaLevel : undefined));
+        }
+        if (activeMask) visible = clipToMask(visible, activeMask);
+        const polylines = visible.map((line) => {
+          const out = [];
+          for (let i = 0; i < line.length; i += 2) out.push(...buffers.toMm(line[i], line[i + 1]));
+          return out;
+        });
+        return { ...group, polylines };
+      });
+      for (const group of definition.finish(placed, options)) {
+        drawn.push({ base: group.name, bands: [group.polylines], dots: Boolean(group.dots), ...(group.slot ? { slot: group.slot } : {}) });
+      }
+      return;
+    }
     // One layer per group, as the map view makes them: a weighted algorithm's
     // heavier group keeps its extra passes or wider pen. Poured into one layer
     // they all drew alike, and the weight and light controls did nothing.
@@ -1509,9 +1532,11 @@ export function buildHorizonLayers({
  * Where a ground point lands in the buffers, and whether it is the ground shown
  * there or something nearer is in front of it.
  */
-function seenAt(fx, fy, field, buffers) {
+function seenAt(fx, fy, field, buffers, seaLevel) {
   let z = sampleGrid(field, fx, fy);
   if (isNoData(z)) z = field.get(Math.round(fx), Math.round(fy));
+  // The sea layer's lines lie on the water rather than stopping at the coast.
+  if (isNoData(z) && Number.isFinite(seaLevel)) z = seaLevel;
   if (isNoData(z)) return null;
   const p = buffers.project(fx, fy, z);
   if (!p) return null;
@@ -1541,11 +1566,11 @@ function seenAt(fx, fy, field, buffers) {
  * bands by pixel and converts them itself. Converting here as well once drew
  * every ground-computed algorithm a quarter size in the sheet's top-left corner.
  */
-function seenRuns(line, field, buffers) {
+function seenRuns(line, field, buffers, seaLevel) {
   const out = [];
   let run = [];
   for (let i = 0; i < line.length; i += 2) {
-    const seen = seenAt(line[i], line[i + 1], field, buffers);
+    const seen = seenAt(line[i], line[i + 1], field, buffers, seaLevel);
     if (seen && seen.visible) {
       run.push(seen.u, seen.v);
     } else {

@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { seaBaseLines } from './sea';
 import { createRowIterator } from './ridgeline';
 import { createHeightField, NODATA, isNoData } from '../heightField';
+import { buildTerrainLayers } from '../composite';
+import { createPage, createPageMapper } from '../page';
+import { createRenderCache } from '../renderCache';
 
 /** Land (at 100 m) where the predicate holds, sea (nodata) elsewhere. */
 function maskField(width, height, isLand) {
@@ -69,5 +72,61 @@ describe('seaBaseLines', () => {
   it('runs nearest row first', () => {
     const lines = seaBaseLines(island(), { oceanLevel: 0, seaSpacing: 4, seaCoastGap: 1 });
     for (let i = 1; i < lines.length; ++i) expect(lines[i][1]).toBeLessThanOrEqual(lines[i - 1][1]);
+  });
+});
+
+describe('the sea layer', () => {
+  // A raised island in the middle of open water.
+  const islandField = () => {
+    const w = 160, h = 110;
+    const data = new Float32Array(w * h);
+    for (let y = 0; y < h; ++y) {
+      for (let x = 0; x < w; ++x) {
+        const d = Math.hypot(x - 80, y - 60);
+        data[y * w + x] = d <= 25 ? 50 + 600 * (1 - d / 25) : NODATA;
+      }
+    }
+    return createHeightField({ width: w, height: h, data });
+  };
+  const page = createPage({ paper: 'A4', orientation: 'landscape', margin: 10 });
+  const run = (over = {}) => {
+    const field = islandField();
+    return buildTerrainLayers({
+      field, mapper: createPageMapper(page, field), algorithmIds: ['ridgeline', 'sea'],
+      algorithmOptions: { oceanLevel: 0, rowCount: 40, ...over.options },
+      pens: { algorithmPens: { sea: { color: '#0000aa', width: 0.3 } } },
+      drape: over.drape ?? true,
+      cache: over.cache,
+    });
+  };
+  const byPrefix = (layers, prefix) => layers.find((l) => l.id.startsWith(prefix));
+
+  for (const drape of [true, false]) {
+    it(`draws waves and motifs ${drape ? 'draped' : 'flat'}`, () => {
+      const layers = run({ drape });
+      const waves = layers.find((l) => l.id === 'sea');
+      expect(waves).toBeDefined();
+      expect(waves.penColor).toBe('#0000aa');
+      expect(waves.polylines.length).toBeGreaterThan(10);
+      expect(byPrefix(layers, 'sea-motifs').polylines.length).toBeGreaterThan(5);
+    });
+  }
+
+  it('puts beads on their own dotted layer when curly', () => {
+    const beads = byPrefix(run({ options: { seaWaveStyle: 1 } }), 'sea-beads');
+    expect(beads).toBeDefined();
+    expect(beads.dots).toBe(true);
+    expect(beads.polylines.length).toBeGreaterThan(0);
+  });
+
+  it('gives the same sheet twice from a cache, without changing what it keeps', () => {
+    const cache = createRenderCache();
+    const field = islandField();
+    const args = {
+      field, mapper: createPageMapper(page, field), algorithmIds: ['ridgeline', 'sea'],
+      algorithmOptions: { oceanLevel: 0, rowCount: 40, seaWaveStyle: 0.8 }, drape: true, cache,
+    };
+    const first = JSON.stringify(buildTerrainLayers(args));
+    expect(JSON.stringify(buildTerrainLayers(args))).toBe(first);
   });
 });

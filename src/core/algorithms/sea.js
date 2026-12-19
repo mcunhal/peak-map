@@ -144,8 +144,8 @@ export function finishSea(groups, options = {}) {
   });
 
   return [
-    { name: 'sea', slot: 'sea', weight: 1, thin: false, polylines: waves },
-    { name: 'sea-beads', slot: 'sea-beads', weight: 1, thin: false, dots: true, polylines: cutMotifs(beads, placed) },
-    { name: 'sea-motifs', slot: 'sea-motifs', weight: 1, thin: false, polylines: motifs },
+    { name: 'sea', slot: 'sea', thin: false, polylines: waves },
+    { name: 'sea-beads', slot: 'sea-beads', thin: false, dots: true, polylines: cutMotifs(beads, placed) },
+    { name: 'sea-motifs', slot: 'sea-motifs', thin: false, polylines: motifs },
   ];
 }

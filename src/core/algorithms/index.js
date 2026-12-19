@@ -23,6 +23,7 @@ import { toneHatching, ruledHatching, stipple, dotsAsPolylines } from './tone';
 import { chaikin } from '../smooth';
 import { drainage } from './drainage';
 import { coastline, COAST_EDGES } from './coastline';
+import { seaBaseLines, finishSea } from './sea';
 import { lehmannHachures, lehmannInterval } from './lehmann';
 import { curvatureStreamlines } from './curvature';
 import { castShadow } from './shadow';
@@ -506,6 +507,68 @@ export const ALGORITHMS = {
     },
   },
 
+  sea: {
+    id: 'sea',
+    name: 'Sea',
+    description:
+      'Wave lines across the water, from flat lines that carry on from the ridge lines to curling crests with beads between them, and boats, shark fins, whirlpools and whales scattered over it. Kept at sea level, so nearer land hides it. Waves, beads and motifs each have a pen.',
+    planar: true,
+    family: 'water',
+    pens: [
+      { slot: 'sea', label: 'Waves' },
+      { slot: 'sea-beads', label: 'Beads' },
+      { slot: 'sea-motifs', label: 'Motifs' },
+    ],
+    options: [
+      { key: 'seaWaveStyle', stateKey: 'seaWaveStyle', default: 0.3, units: null, kind: 'number' },
+      { key: 'seaWaveSize', stateKey: 'seaWaveSize', default: 1.2, units: 'mm', kind: 'number' },
+      { key: 'seaJoin', stateKey: 'seaJoin', default: true, units: null, kind: 'bool' },
+      { key: 'seaJoinEvery', stateKey: 'seaJoinEvery', default: 2, units: null, kind: 'number' },
+      { key: 'seaSpacing', stateKey: 'seaSpacing', default: 3, units: 'mm', kind: 'number' },
+      { key: 'seaCoastGap', stateKey: 'seaCoastGap', default: 1, units: 'mm', kind: 'number' },
+      { key: 'seaSailboats', stateKey: 'seaSailboats', default: 2, units: null, kind: 'number' },
+      { key: 'seaSailboatSize', stateKey: 'seaSailboatSize', default: 8, units: 'mm', kind: 'number' },
+      { key: 'seaRowboats', stateKey: 'seaRowboats', default: 1, units: null, kind: 'number' },
+      { key: 'seaRowboatSize', stateKey: 'seaRowboatSize', default: 8, units: 'mm', kind: 'number' },
+      { key: 'seaSteamships', stateKey: 'seaSteamships', default: 0, units: null, kind: 'number' },
+      { key: 'seaSteamshipSize', stateKey: 'seaSteamshipSize', default: 8, units: 'mm', kind: 'number' },
+      { key: 'seaSharks', stateKey: 'seaSharks', default: 2, units: null, kind: 'number' },
+      { key: 'seaSharkSize', stateKey: 'seaSharkSize', default: 8, units: 'mm', kind: 'number' },
+      { key: 'seaWhirlpools', stateKey: 'seaWhirlpools', default: 1, units: null, kind: 'number' },
+      { key: 'seaWhirlpoolSize', stateKey: 'seaWhirlpoolSize', default: 10, units: 'mm', kind: 'number' },
+      { key: 'seaWhirlTurns', stateKey: 'seaWhirlTurns', default: 3, units: null, kind: 'number' },
+      { key: 'seaWhirlArms', stateKey: 'seaWhirlArms', default: 1, units: null, kind: 'number' },
+      { key: 'seaWhirlOpenness', stateKey: 'seaWhirlOpenness', default: 1.4, units: null, kind: 'number' },
+      { key: 'seaWhales', stateKey: 'seaWhales', default: 0, units: null, kind: 'number' },
+      { key: 'seaWhaleSize', stateKey: 'seaWhaleSize', default: 8, units: 'mm', kind: 'number' },
+      { key: 'seaSeed', stateKey: 'seaSeed', default: 1, units: null, kind: 'number' },
+    ],
+    defaults: {
+      seaWaveStyle: 0.3,
+      seaWaveSize: 1.2,
+      seaJoin: true,
+      seaJoinEvery: 2,
+      // Samples; composite.js converts these two from millimetres.
+      seaSpacing: 8,
+      seaCoastGap: 2,
+      seaSailboats: 2, seaSailboatSize: 8,
+      seaRowboats: 1, seaRowboatSize: 8,
+      seaSteamships: 0, seaSteamshipSize: 8,
+      seaSharks: 2, seaSharkSize: 8,
+      seaWhirlpools: 1, seaWhirlpoolSize: 10,
+      seaWhirlTurns: 3, seaWhirlArms: 1, seaWhirlOpenness: 1.4,
+      seaWhales: 0, seaWhaleSize: 8,
+      seaSeed: 1,
+    },
+    run(field, options) {
+      // Only the straight lines the waves follow; they are shaped in `finish`,
+      // on paper, once placed. `seaLevel` keeps them over the water when draped.
+      return [{ name: 'sea', slot: 'sea', thin: false, seaLevel: true, polylines: seaBaseLines(field, options) }];
+    },
+    finish(groups, options) {
+      return finishSea(groups, options);
+    },
+  },
   'cast-shadow': {
     id: 'cast-shadow',
     name: 'Cast shadow',

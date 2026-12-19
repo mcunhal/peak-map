@@ -464,7 +464,8 @@ describe('the ocean level', () => {
     spacing: 2,
   };
 
-  const ids = listAlgorithms().map((a) => a.id);
+  // The sea is the one technique meant to draw on the water.
+  const ids = listAlgorithms().map((a) => a.id).filter((id) => id !== 'sea');
 
   // One setting has to mean the same thing to all eight. The ridge lines cut at
   // the coast on their own; everything reached through `computeGradient` drew

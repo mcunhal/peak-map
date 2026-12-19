@@ -2,10 +2,17 @@ import { describe, it, expect } from 'vitest';
 import { ALGORITHMS, listAlgorithms, getAlgorithm, renderTerrain, DEFAULT_ALGORITHM } from './index';
 import { gaussianHill, planeField } from '../testFields';
 import { polylineLength } from '../optimize';
+import { createHeightField, NODATA } from '../heightField';
 
 const hill = gaussianHill(80, 80, 900);
 const totalLength = (lines) => lines.reduce((n, l) => n + polylineLength(l), 0);
 const groupLength = (groups) => groups.reduce((n, g) => n + totalLength(g.polylines), 0);
+
+/** The field with its low ground cut to nodata, as the sea cut leaves it. */
+function withSea(field) {
+  const data = Float32Array.from(field.data, (v) => (v < 100 ? NODATA : v));
+  return createHeightField({ width: field.width, height: field.height, data });
+}
 
 describe('the registry', () => {
   it('offers every algorithm with a name and a description', () => {
@@ -55,7 +62,10 @@ describe('every algorithm', () => {
       });
 
       it('draws something on real terrain', () => {
-        expect(groupLength(renderTerrain(hill, id))).toBeGreaterThan(0);
+        // The sea needs water: a sheet whose edges are cut away by the ocean level.
+        const options = id === 'sea' ? { oceanLevel: 0 } : {};
+        const ground = id === 'sea' ? withSea(hill) : hill;
+        expect(groupLength(renderTerrain(ground, id, options))).toBeGreaterThan(0);
       });
 
       it('emits only finite coordinates', () => {

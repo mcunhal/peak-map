@@ -400,6 +400,27 @@ describe('renderRidgelineScene draping', () => {
     }
   });
 
+  it('keeps a sea drape over the water, at sea level, and hides it behind land', () => {
+    // A tall headland near the viewer on the left, a low shore on the right
+    // edge, sea everywhere else.
+    const f = field(120, 60, (x, y) => (x >= 110 ? 10 : y >= 40 && x < 60 ? 1000 : NODATA));
+    const scene = renderRidgelineScene(f, {
+      ...opts({ heightScale: 45, oceanLevel: 0 }),
+      drapes: [
+        { id: 'sea', seaLevel: true, polylines: [alongRow(10, 0, 59), alongRow(10, 70, 100)] },
+        { id: 'plain', polylines: [alongRow(10, 70, 100)] },
+      ],
+    });
+    const [sea, plain] = scene.drapes;
+    const pts = sea.polylines.flatMap((l) => l.filter((_, i) => i % 2 === 0));
+    // Behind the headland: hidden. In the open: kept, lying flat at sea level.
+    expect(pts.every((x) => x >= 60)).toBe(true);
+    expect(pointCount(sea.polylines)).toBeGreaterThan(25);
+    for (const l of sea.polylines) for (let i = 1; i < l.length; i += 2) expect(l[i]).toBeCloseTo(10, 6);
+    // Without the flag nothing over the water survives, as before.
+    expect(pointCount(plain.polylines)).toBe(0);
+  });
+
   it('cuts the part of a drape that a nearer ridge hides', () => {
     // The near half stands 1000m tall and is drawn first; the far half is flat
     // ground, and every screen row it would occupy is already taken.

@@ -432,6 +432,160 @@ export const PARAM_INFO = {
       'For the coastline: where land runs off the sheet, whether the outline carries on along the edge. Sides draws the left and right edges (where the ridge lines end); every edge adds the top and bottom too; coast only stops at the edge.',
     related: ['coastSmoothing'],
   },
+  seaWaveStyle: {
+    label: "Wave style",
+    units: null,
+    what:
+      "For the sea: one setting from flat to curly. 0 draws plain lines across the water, like the ridge lines carried on; up to a third the line swells into a gentle wave; then it breaks into separate crests with gaps between; past two thirds each crest curls over at the front, and beads (single dots) appear in the gaps, one and then two. The crests stay where they are as you move it.",
+    related: ['seaWaveSize', 'seaSeed'],
+  },
+  seaWaveSize: {
+    label: "Wave size",
+    units: "mm",
+    what:
+      "For the sea: how tall a wave is on the paper, and so how long (a crest is about three times as long as it is tall). The same at the back of a raised sheet as at the front.",
+    related: ['seaWaveStyle'],
+  },
+  seaJoin: {
+    label: "Join to ridge lines",
+    units: null,
+    what:
+      "For the sea: put the wave lines on the ridge-line rows, so each one starts exactly where a ridge line meets the coast. The two are separate strokes (they can be different pens), touching at the shore. With no ridge lines on the sheet, or in the camera view, the spacing below is used instead.",
+    related: ['seaJoinEvery', 'seaSpacing'],
+  },
+  seaJoinEvery: {
+    label: "Every nth row",
+    units: null,
+    what:
+      "For the sea, when joined: 1 puts a wave line on every ridge row, 2 on every other one, 3 on every third, so the sea can be lighter than the land and still meet it.",
+    related: ['seaJoin'],
+  },
+  seaSpacing: {
+    label: "Line spacing",
+    units: "mm",
+    what:
+      "For the sea, when not joined to the ridge lines: the gap between wave lines on the paper.",
+    related: ['seaJoin', 'seaCoastGap'],
+  },
+  seaCoastGap: {
+    label: "Keep clear of coast",
+    units: "mm",
+    what:
+      "For the sea, when not joined: how far the wave lines stop short of the land, so they do not run into the coastline. Joined lines always touch the shore.",
+    related: ['seaSpacing'],
+  },
+  seaSailboats: {
+    label: "Sailboats",
+    units: "count",
+    what:
+      "For the sea: how many sailboats to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
+    related: ['seaSailboatSize', 'seaSeed'],
+  },
+  seaRowboats: {
+    label: "Rowing boats",
+    units: "count",
+    what:
+      "For the sea: how many rowing boats to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
+    related: ['seaRowboatSize', 'seaSeed'],
+  },
+  seaSteamships: {
+    label: "Steamships",
+    units: "count",
+    what:
+      "For the sea: how many steamships to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
+    related: ['seaSteamshipSize', 'seaSeed'],
+  },
+  seaSharks: {
+    label: "Shark fins",
+    units: "count",
+    what:
+      "For the sea: how many shark fins to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
+    related: ['seaSharkSize', 'seaSeed'],
+  },
+  seaWhirlpools: {
+    label: "Whirlpools",
+    units: "count",
+    what:
+      "For the sea: how many whirlpools to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
+    related: ['seaWhirlpoolSize', 'seaSeed'],
+  },
+  seaWhales: {
+    label: "Whales",
+    units: "count",
+    what:
+      "For the sea: how many whales to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
+    related: ['seaWhaleSize', 'seaSeed'],
+  },
+  seaSailboatSize: {
+    label: "Sailboat size",
+    units: "mm across",
+    what:
+      "For the sea: how wide each of these is on the paper. Each kind has its own size, so boats can be small and whirlpools large on one sheet.",
+    related: ['seaSailboats'],
+  },
+  seaRowboatSize: {
+    label: "Rowing boat size",
+    units: "mm across",
+    what:
+      "For the sea: how wide each of these is on the paper. Each kind has its own size, so boats can be small and whirlpools large on one sheet.",
+    related: ['seaRowboats'],
+  },
+  seaSteamshipSize: {
+    label: "Steamship size",
+    units: "mm across",
+    what:
+      "For the sea: how wide each of these is on the paper. Each kind has its own size, so boats can be small and whirlpools large on one sheet.",
+    related: ['seaSteamships'],
+  },
+  seaSharkSize: {
+    label: "Shark fin size",
+    units: "mm across",
+    what:
+      "For the sea: how wide each of these is on the paper. Each kind has its own size, so boats can be small and whirlpools large on one sheet.",
+    related: ['seaSharks'],
+  },
+  seaWhirlpoolSize: {
+    label: "Whirlpool size",
+    units: "mm across",
+    what:
+      "For the sea: how wide each of these is on the paper. Each kind has its own size, so boats can be small and whirlpools large on one sheet.",
+    related: ['seaWhirlpools'],
+  },
+  seaWhaleSize: {
+    label: "Whale size",
+    units: "mm across",
+    what:
+      "For the sea: how wide each of these is on the paper. Each kind has its own size, so boats can be small and whirlpools large on one sheet.",
+    related: ['seaWhales'],
+  },
+  seaWhirlTurns: {
+    label: "Whirlpool turns",
+    units: null,
+    what:
+      "For the sea: how many times each arm of a whirlpool winds round. More turns pack the spiral tighter; above about four at 10 mm it nears a solid patch.",
+    related: ['seaWhirlArms', 'seaWhirlOpenness'],
+  },
+  seaWhirlArms: {
+    label: "Whirlpool arms",
+    units: null,
+    what:
+      "For the sea: 1 to 3 spirals wound into each other. Each arm is one stroke.",
+    related: ['seaWhirlTurns'],
+  },
+  seaWhirlOpenness: {
+    label: "Whirlpool openness",
+    units: null,
+    what:
+      "For the sea: how the spiral opens out. 1 spaces the coils evenly; higher gives a tight eye in the middle and wide coils at the rim.",
+    related: ['seaWhirlTurns'],
+  },
+  seaSeed: {
+    label: "Seed",
+    units: null,
+    what:
+      "For the sea: change it for a different scatter of motifs and a different rhythm of crests. The same seed always gives the same sea.",
+    related: ['seaWaveStyle'],
+  },
   featureMinLength: {
     label: 'Shortest line',
     units: 'mm',

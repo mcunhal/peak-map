@@ -56,6 +56,8 @@ export const INTERNAL_OPTION_KEYS = [
   'maxSpacing',
   // rock and scree
   'rockSeed',
+  // sea: the relief's row count, filled in by composite.js for the join
+  'seaRidgeRows',
 ];
 
 /**

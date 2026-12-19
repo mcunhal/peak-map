@@ -96,6 +96,13 @@ export const TECHNIQUE_GLYPHS = {
     '<path stroke-width="1.6" d="M3 4C8 6 7 12 12 14S20 12 22 17S28 25 37 24"/>' +
     '<path d="M28 8C31 6 35 8 34 11S29 13 28 8Z"/>',
 
+  // Curling crests across the water, a bead between, and a small sail.
+  sea:
+    '<path d="M2 24C6 24 8 20 11 20S14 23 12 23S11 21 13 21M18 25C22 25 24 21 27 21S30 24 28 24S27 22 29 22"/>' +
+    '<path stroke-width="2" d="M15.5 23.2h0.1M31.5 23.2h0.1"/>' +
+    '<path d="M24 16L24 4L30 15ZM22 16L34 16L32 18L24 18Z"/>' +
+    '<path stroke-width="0.8" d="M3 29H37"/>',
+
   // A peak, the shadow it throws outlined to its right, hatched inside.
   'cast-shadow':
     '<path d="M2 26L14 4L22 18"/>' +

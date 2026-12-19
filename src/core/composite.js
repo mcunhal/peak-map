@@ -69,6 +69,11 @@ export const MILLIMETRE_OPTIONS = {
   // Coastline: how much the coast is softened, and the smallest island outlined.
   coastSmoothing: 0.6,
   coastMinSize: 10,
+  // Sea: the gap between wave lines when they are not joined to the ridge
+  // rows, and how far they keep from the coast. The wave and motif sizes are
+  // not here: they are used on paper, after placement, so they stay millimetres.
+  seaSpacing: 3,
+  seaCoastGap: 1,
   // Tanaka: how much arc the shade is averaged over, and the shortest stretch
   // allowed to change weight.
   tanakaWindow: 1.5,
@@ -119,6 +124,13 @@ export const ALGORITHM_OPTION_KEYS = {
   'rock-scree': ['cliffSlope', 'screeSlope', 'rockSpacing', 'rockLength', 'screeDensity', 'dotLength', 'rockSeed'],
   'ridges-valleys': ['featureShow', 'featureScale', 'featureThreshold', 'featureMinLength'],
   coastline: ['coastSmoothing', 'coastMinSize', 'coastEdges'],
+  sea: [
+    'oceanLevel', 'seaJoin', 'seaJoinEvery', 'seaRidgeRows', 'seaSpacing', 'seaCoastGap',
+    'seaWaveStyle', 'seaWaveSize', 'seaSeed',
+    'seaSailboats', 'seaRowboats', 'seaSteamships', 'seaSharks', 'seaWhirlpools', 'seaWhales',
+    'seaSailboatSize', 'seaRowboatSize', 'seaSteamshipSize', 'seaSharkSize', 'seaWhirlpoolSize', 'seaWhaleSize',
+    'seaWhirlTurns', 'seaWhirlArms', 'seaWhirlOpenness',
+  ],
   drainage: ['riverCatchment', 'majorFactor', 'lakes', 'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing'],
   'hillshade-hatching': [
     ...LIGHT_KEYS, 'stepSize', 'toneStyle', 'hatchDirection', 'angle', 'spacing', 'maxSpacing',
@@ -328,7 +340,15 @@ export function buildTerrainLayers({
     return options;
   }
 
-  const optionsFor = (layer) => optionsFromBag(layer.technique, layer.options);
+  const optionsFor = (layer) => {
+    const options = optionsFromBag(layer.technique, layer.options);
+    // The sea joins its lines to the relief's ridge rows, so it needs their count
+    // (already stretched over any over-plot, as the relief draws them).
+    if (layer.technique === 'sea' && reliefLayer) {
+      options.seaRidgeRows = optionsFromBag(reliefLayer.technique, reliefLayer.options).rowCount;
+    }
+    return options;
+  };
 
   // The relief's settings, which the drapes, the tracks and the located points
   // all share: the relief layer's own, or the sheet's under the ridge lines'
@@ -409,6 +429,18 @@ export function buildTerrainLayers({
   // Reads the (possibly cached) lines and returns new arrays: it must stay that way.
   const toMm = (polylines) => polylines.map((line) => mapper.polylineToMm(line));
 
+  /**
+   * A layer's output layers. A technique with a `finish` (the sea) shapes its
+   * lines on paper: it is handed them placed and in millimetres, and its own
+   * groups are what get drawn.
+   */
+  function finishedLayers(layer, groups, mmOf) {
+    const { finish } = getAlgorithm(layer.technique);
+    if (!finish) return layersFromGroups(layer, groups, mmOf);
+    const placed = groups.map((group) => ({ ...group, polylines: mmOf(group) }));
+    return layersFromGroups(layer, finish(placed, optionsFor(layer)), (group) => group.polylines);
+  }
+
   if (onPoints) onPoints(locate());
 
   return drape ? draped() : flat();
@@ -479,7 +511,7 @@ export function buildTerrainLayers({
 
       const groups = terrainGroups(layer.technique, options, surfaceOf(layer));
       layers.push(
-        ...layersFromGroups(layer, groups, (group) => toMm(group.polylines))
+        ...finishedLayers(layer, groups, (group) => toMm(group.polylines))
       );
     }
 
@@ -511,7 +543,11 @@ export function buildTerrainLayers({
       const groups = terrainGroups(layer.technique, optionsFor(layer), surfaceOf(layer));
       groupsByLayer.set(layer, groups);
       for (const group of groups) {
-        drapes.push({ id: drapeKey(layer, groups, group), polylines: group.polylines });
+        drapes.push({
+          id: drapeKey(layer, groups, group),
+          polylines: group.polylines,
+          ...(group.seaLevel ? { seaLevel: true } : {}),
+        });
       }
     }
 
@@ -538,7 +574,7 @@ export function buildTerrainLayers({
     for (const layer of planarLayers) {
       const groups = groupsByLayer.get(layer);
       layers.push(
-        ...layersFromGroups(layer, groups, (group) =>
+        ...finishedLayers(layer, groups, (group) =>
           toMm(occluded.get(drapeKey(layer, groups, group)) || [])
         )
       );
