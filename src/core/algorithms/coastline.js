@@ -34,12 +34,12 @@ const TRACE_LEVEL = 0.6;
  * @param {number} [options.coastSmoothing] - samples, the Gaussian sigma of the mask
  * @param {number} [options.coastMinSize] - samples: land whose longer side is
  *   shorter than this is not outlined
- * @param {string} [options.coastEdges] - 'sides' (the left and right edges of
- *   the sheet too), 'coast' (only where land meets sea), 'frame' (every edge)
+ * @param {string} [options.coastEdges] - 'frame' (every edge, the default),
+ *   'sides' (the left and right edges only), 'coast' (only where land meets sea)
  * @returns {Array<Array<number>>} flat polylines in field coordinates
  */
 export function coastline(field, options = {}) {
-  const { coastSmoothing = 1.5, coastMinSize = 30, coastEdges = 'sides' } = options;
+  const { coastSmoothing = 1.5, coastMinSize = 30, coastEdges = 'frame' } = options;
   if (!COAST_EDGES.includes(coastEdges)) {
     throw new Error(`Unknown coast edges "${coastEdges}"; expected one of ${COAST_EDGES.join(', ')}`);
   }

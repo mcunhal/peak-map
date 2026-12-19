@@ -400,6 +400,35 @@ describe('renderRidgelineScene draping', () => {
     }
   });
 
+  it('judges a drape on the far edge row as the far ridge line is judged', () => {
+    // A low bank one row in front of the far edge, between the drawn rows (row
+    // 2 and row 0 are drawn, row 1 is not). It hides the far row from a horizon
+    // built of every row, but the far ridge line is drawn over it, and so must a
+    // line lying on that ridge line (the coastline's frame along the far edge).
+    const f = field(40, 40, (x, y) => (y === 1 ? 110 : 100));
+    const scene = renderRidgelineScene(f, {
+      ...opts({ heightScale: 30 }),
+      drapes: [{ id: 'edge', polylines: [alongRow(0, 2, 37)] }],
+    });
+    expect(pointCount(scene.drapes[0].polylines)).toBeGreaterThan(30);
+    const farRow = scene.terrain.find((line) => line[1] < 0.5 && line[1] > -0.5);
+    expect(farRow).toBeDefined();
+  });
+
+  it('lays a drape on the far edge along the top cut when the ground lifts it past it', () => {
+    // High ground at the far edge lifts its row above the field's top, where the
+    // drawing is cut off. The far edge then shows as that cut, and a drape on it
+    // (the coastline's frame) is drawn along it rather than lost.
+    const f = field(40, 40, (x, y) => (y < 4 ? 1000 : 0));
+    const scene = renderRidgelineScene(f, {
+      ...opts({ heightScale: 20 }),
+      drapes: [{ id: 'edge', polylines: [alongRow(0, 2, 37)] }],
+    });
+    const lines = scene.drapes[0].polylines;
+    expect(pointCount(lines)).toBeGreaterThan(30);
+    for (const l of lines) for (let i = 1; i < l.length; i += 2) expect(l[i]).toBe(0);
+  });
+
   it('keeps a sea drape over the water, at sea level, and hides it behind land', () => {
     // A tall headland near the viewer on the left, a low shore on the right
     // edge, sea everywhere else.

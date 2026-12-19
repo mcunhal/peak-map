@@ -148,12 +148,16 @@ describe('buildTerrainLayers', () => {
       const flat = buildTerrainLayers(base({ algorithmIds: ['contours'], drape: false }));
       const draped = buildTerrainLayers(base({ algorithmIds: ['contours'], drape: true }));
 
-      const topOf = (layer) =>
-        Math.min(...layer.polylines.flatMap((l) => l.filter((_, i) => i % 2 === 1)));
+      const meanY = (layer) => {
+        const ys = layer.polylines.flatMap((l) => l.filter((_, i) => i % 2 === 1));
+        return ys.reduce((a, b) => a + b, 0) / ys.length;
+      };
 
       // The hill peaks in the middle of the sheet, so draping pushes the
-      // summit contours up the page, above where the flat drawing put them.
-      expect(topOf(byId(draped, 'contours'))).toBeLessThan(topOf(byId(flat, 'contours')));
+      // contours up the page, above where the flat drawing put them. (Not the
+      // topmost point: the flat contours already reach the sheet's top, and
+      // nothing draped is drawn past it.)
+      expect(meanY(byId(draped, 'contours'))).toBeLessThan(meanY(byId(flat, 'contours')));
     });
 
     it('draws no terrain of its own when the ridge lines are not selected', () => {

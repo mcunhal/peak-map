@@ -429,7 +429,7 @@ export const PARAM_INFO = {
     label: 'Sheet edges',
     units: 'choice',
     what:
-      'For the coastline: where land runs off the sheet, whether the outline carries on along the edge. Sides draws the left and right edges (where the ridge lines end); every edge adds the top and bottom too; coast only stops at the edge.',
+      'For the coastline: where land runs off the sheet, whether the outline carries on along the edge. Every edge (the default) frames the land all round, so a bay running off the top joins the frame instead of floating; on a raised sheet the top is drawn along the line the drawing is cut at. Sides draws only the left and right edges (where the ridge lines end); coast only stops at the edge.',
     related: ['coastSmoothing'],
   },
   seaWaveStyle: {

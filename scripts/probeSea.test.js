@@ -32,13 +32,13 @@ it.skipIf(!enabled)('sea in False Bay', async () => {
     const started = Date.now();
     const layers = buildTerrainLayers({
       field, mapper, algorithmIds: ['ridgeline', 'coastline', 'sea'], drape: true,
-      algorithmOptions: { oceanLevel: 0, rowCount: 120, heightScale: 12, occlude: true, seaWaveStyle: style },
+      algorithmOptions: { oceanLevel: 0, rowCount: 120, heightScale: 12, occlude: true, seaWaveStyle: style, ...(process.env.COAST_EDGES ? { coastEdges: process.env.COAST_EDGES } : {}) },
       pens: {
         terrain: { color: '#161616', width: 0.3 },
         algorithmPens: { coastline: { color: '#161616', width: 0.5 }, sea: { color: '#0b3d91', width: 0.3 } },
       },
     });
-    const name = `${OUT}/sea-${style}.svg`;
+    const name = `${OUT}/sea-${style}${process.env.COAST_EDGES ? `-${process.env.COAST_EDGES}` : ""}.svg`;
     writeFileSync(name, writeSvg({ page, layers, title: 'False Bay' }));
     console.log(name, `${Date.now() - started}ms`, layers.map((l) => `${l.id}:${l.polylines.length}`).join(' '));
   }

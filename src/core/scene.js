@@ -218,6 +218,9 @@ export function splitByVisibility(points, mode, dotPitch, dotLength, pattern = n
  *   points: Array<{x, y, visible}|null>}} `points` in field samples, lifted;
  *   null off the field
  */
+/** How near the far edge (row 0) a drape point is judged as the far ridge line is. */
+const FAR_EDGE_ROW = 0.5;
+
 export function renderRidgelineScene(field, options = {}) {
   const {
     rowCount = 30,
@@ -383,20 +386,41 @@ export function renderRidgelineScene(field, options = {}) {
     if (!surface) return;
 
     const byRow = Array.from({ length: height }, () => []);
+    const farEdge = [];
     for (const lines of projectedDrapes) {
       for (const points of lines) {
         for (const point of points) {
+          // On the far edge row a drape lies on the far ridge line itself (the
+          // coastline's frame along the top of the sheet does). The ground
+          // between the drawn rows can stand a hair above that row and would
+          // hide all of it, while the ridge line beside it, judged against the
+          // drawn rows only, stays in sight. Judge it as that line is judged.
+          if (point.row <= FAR_EDGE_ROW) { farEdge.push(point); continue; }
           const row = Math.min(height - 1, Math.max(0, Math.ceil(point.row)));
           byRow[row].push(point);
         }
       }
     }
+    // Lifted past the field's top, a far-edge point would be cut off with the
+    // ridge lines there (the occlusion buffer hides anything above y = 0). The
+    // far edge then *is* that cut, every row ending on it, so the point is laid
+    // along it and drawn: that is the frame the coastline closes the top with.
+    for (const point of farEdge) {
+      if (point.y < 0) {
+        point.y = 0;
+        point.pinned = true;
+      }
+    }
+    file(farEdge.filter((point) => !point.pinned));
 
     for (let y = height - 1; y >= 0; --y) {
       for (const point of byRow[y]) {
         const column = Math.round(point.x);
         point.visible =
           column >= 0 && column < surface.width && surface.isVisible(column, point.y);
+        // Hidden above the top cut, it can still end a visible run (the run
+        // shares its boundary point): end it on the cut, not past it.
+        if (point.y < 0) point.y = 0;
       }
 
       const lift = displacementPerMetre * (rowScale ? rowScale[y] : 1);

@@ -838,6 +838,17 @@ next row's inside the ridge-line algorithm; on False Bay it outlined every
 sliver of beach and every rock (591 extra strokes), and was dropped for this.
 `scripts/probeCoastline.test.js` (PROBE=1) writes that sheet with and without it.
 
+**The far edge of a raised sheet is the top cut.** The occlusion buffer hides
+anything lifted above the field's top (y < 0), so ridge lines end on that line
+and the many rows ending there read as the sheet's top edge. A drape point on
+the far edge row (the coastline's frame) would always be lifted past it and
+lost, leaving a bay that runs off the top as a floating curl. So far-edge drape
+points lifted past the cut are laid along it and drawn, those below it are
+judged against the drawn rows as the far ridge line is (not every field row:
+low rising ground between the rows would hide them), and any hidden drape
+point above the cut is brought down to it, because a visible run shares its
+boundary point and would otherwise poke above the sheet.
+
 **The sea is placed at sea level, and shaped on paper.** Every drape drops a
 point that falls on nodata, which is right for contours and rivers (they stop
 at the coast) and wrong for the sea layer, whose lines *are* the water. So a

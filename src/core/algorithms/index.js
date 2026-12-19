@@ -493,13 +493,13 @@ export const ALGORITHMS = {
     options: [
       { key: 'coastSmoothing', stateKey: 'coastSmoothing', default: 0.6, units: 'mm', kind: 'number' },
       { key: 'coastMinSize', stateKey: 'coastMinSize', default: 10, units: 'mm', kind: 'number' },
-      { key: 'coastEdges', stateKey: 'coastEdges', default: 'sides', units: null, kind: 'choice', choices: COAST_EDGES },
+      { key: 'coastEdges', stateKey: 'coastEdges', default: 'frame', units: null, kind: 'choice', choices: COAST_EDGES },
     ],
     defaults: {
       // Samples; composite.js converts these from millimetres.
       coastSmoothing: 1.5,
       coastMinSize: 30,
-      coastEdges: 'sides',
+      coastEdges: 'frame',
     },
     run(field, options) {
       // An outline of the land: the camera view must not thin it.

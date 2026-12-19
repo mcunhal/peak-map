@@ -58,21 +58,25 @@ describe('coastline', () => {
     expect(reach(4)).toBeGreaterThan(40);
   });
 
-  it('follows the sheet sides by default, and only the coast when asked', () => {
+  it('frames every sheet edge by default, the sides or only the coast when asked', () => {
     // Land across the bottom half; the shore runs across the middle.
     const field = maskField(60, 60, (x, y) => y >= 30);
     const onSide = (lines) => all(lines).filter((p) => p[0] === 0 && p[1] > 35).length;
     const onBottom = (lines) => all(lines).filter((p) => p[1] === 59 && p[0] > 5 && p[0] < 55).length;
 
-    const sides = coastline(field);
+    // The default frames the land all round, so a bay running off an edge joins
+    // the frame rather than floating.
+    const framed = coastline(field);
+    expect(onSide(framed)).toBeGreaterThan(0);
+    expect(onBottom(framed)).toBeGreaterThan(0);
+
+    const sides = coastline(field, { coastEdges: 'sides' });
     expect(onSide(sides)).toBeGreaterThan(0);
     expect(onBottom(sides)).toBe(0);
 
     const coast = coastline(field, { coastEdges: 'coast' });
     expect(onSide(coast)).toBe(0);
     expect(all(coast).every((p) => p[1] > 25 && p[1] < 35)).toBe(true);
-
-    expect(onBottom(coastline(field, { coastEdges: 'frame' }))).toBeGreaterThan(0);
   });
 
   it('draws nothing on a sheet with no land', () => {
