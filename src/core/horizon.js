@@ -1157,7 +1157,11 @@ export function buildHorizonLayers({
         if (part.weight !== undefined) {
           layers.push({ id: name, label: name, penColor: pen.color, ...weighted(layer, part.weight), polylines: copy });
         } else {
-          layers.push({ id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), penRef, polylines: copy, ...(part.dots ? { dots: true } : {}) });
+          layers.push({
+            id: name, label: name, penColor: pen.color, penWidth: Number(pen.width), penRef, polylines: copy,
+            ...(part.dots ? { dots: true } : {}),
+            ...(part.shapeOf ? { shapeOf: part.shapeOf.slice() } : {}),
+          });
         }
       });
     }
@@ -1329,8 +1333,14 @@ export function buildHorizonLayers({
         });
         return { ...group, polylines };
       });
-      for (const group of definition.finish(placed, options)) {
-        drawn.push({ base: group.name, bands: [group.polylines], dots: Boolean(group.dots), ...(group.slot ? { slot: group.slot } : {}) });
+      const { drawable } = page;
+      const seaBounds = { x0: drawable.x, y0: drawable.y, x1: drawable.x + drawable.width, y1: drawable.y + drawable.height };
+      for (const group of definition.finish(placed, { ...options, seaBounds })) {
+        drawn.push({
+          base: group.name, bands: [group.polylines], dots: Boolean(group.dots),
+          ...(group.slot ? { slot: group.slot } : {}),
+          ...(group.shapeOf ? { shapeOf: group.shapeOf } : {}),
+        });
       }
       return;
     }
@@ -1339,7 +1349,7 @@ export function buildHorizonLayers({
     // they all drew alike, and the weight and light controls did nothing.
     for (const group of groups) {
       let visible = [];
-      for (const line of group.polylines) visible.push(...seenRuns(line, field, buffers, region));
+      for (const line of group.polylines) visible.push(...seenRuns(line, field, buffers));
       // Streamlines and hatching are placed on the ground, so they crowd on the
       // paper as the ground recedes; thin them to what the gap allows. Never
       // dots, and never a group that outlines something (`thin: false`).

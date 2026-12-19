@@ -72,16 +72,21 @@ export function seaBaseLines(field, options = {}) {
       let from = x;
       let to = end;
       if (joined) {
-        // Start on the land column the ridge row ends on, so the two meet.
-        if (landBefore) from = x - 1;
-        if (landAfter) to = end + 1;
+        // Reach half a sample toward the land column the ridge row ends on, so
+        // the two meet. Not onto it: a point on land is lifted with the land,
+        // and at a cliff the sea pen would climb the cliff face to get there.
+        // Just under half a sample out still rounds to the water, so it stays
+        // at sea level (0.5 would round onto the land at the far end).
+        if (landBefore) from = x - 0.49;
+        if (landAfter) to = end + 0.49;
       } else {
         if (landBefore) from = x + gap;
         if (landAfter) to = end - gap;
       }
       if (to > from) {
-        const line = [];
-        for (let c = from; c <= to; ++c) line.push(c, y);
+        const line = [from, y];
+        for (let c = Math.floor(from) + 1; c < to; ++c) line.push(c, y);
+        line.push(to, y);
         lines.push(line);
       }
       x = end + 1;
@@ -127,11 +132,12 @@ export function finishSea(groups, options = {}) {
     size: Math.max(1, Number(options[size]) || 8),
   })).filter((request) => request.count > 0);
 
-  const placed = placeMotifs(lines, requests, { seed });
+  const placed = placeMotifs(lines, requests, { seed, bounds: options.seaBounds || null });
   const clear = cutMotifs(lines, placed);
   const { waves, beads } = shapeWaves(clear, {
     style: Number(options.seaWaveStyle) || 0,
-    size: Number(options.seaWaveSize) || 1.2,
+    // Not below 0.3 mm: smaller crests are more points than a pen can draw.
+    size: Math.max(0.3, Number(options.seaWaveSize) || 1.2),
     seed,
   });
 
@@ -141,8 +147,12 @@ export function finishSea(groups, options = {}) {
     openness: Number(options.seaWhirlOpenness) || 1.4,
   };
   const motifs = [];
+  // Which motif each stroke belongs to, so a later cut (the compass) can take a
+  // whole boat away rather than biting a piece out of it.
+  const shapeOf = [];
   placed.forEach((motif, i) => {
     for (const stroke of motifStrokes(motif.kind, motif.size, { ...whirl, seed: seed * 31 + i })) {
+      shapeOf.push(i);
       const out = new Array(stroke.length);
       for (let j = 0; j < stroke.length; j += 2) {
         out[j] = stroke[j] + motif.x;
@@ -155,6 +165,6 @@ export function finishSea(groups, options = {}) {
   return [
     { name: 'sea', slot: 'sea', thin: false, polylines: waves },
     { name: 'sea-beads', slot: 'sea-beads', thin: false, dots: true, polylines: cutMotifs(beads, placed) },
-    { name: 'sea-motifs', slot: 'sea-motifs', thin: false, polylines: motifs },
+    { name: 'sea-motifs', slot: 'sea-motifs', thin: false, polylines: motifs, shapeOf },
   ];
 }

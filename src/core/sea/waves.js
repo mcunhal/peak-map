@@ -9,8 +9,8 @@
  *   2/3 – 1    curly: each crest curls over at the front; beads (single dots)
  *              appear in the gaps, one and then two
  *
- * Crests sit at fixed places along each line, decided by the seed and the line's
- * index and never by the style, so moving the style reshapes the sea without
+ * Crests sit at fixed places along each line, decided by the seed and where the line
+ * starts, and never by the style, so moving the style reshapes the sea without
  * shuffling it.
  */
 
@@ -32,13 +32,13 @@ const pitchOf = (size) => 4.5 * size;
 
 /**
  * Where each crest starts along a line of length `length`, in millimetres.
- * Depends on the size, seed and line index only.
+ * Depends on the size, the seed and the line's key only.
  */
-export function markOffsets(length, size, seed, index) {
+export function markOffsets(length, size, seed, key) {
   const pitch = pitchOf(size);
-  const random = rng(Math.imul(seed + 1, 2654435761) ^ Math.imul(index + 1, 40503));
+  const random = rng(Math.imul(seed + 1, 2654435761) ^ Math.imul(key + 1, 40503));
   const out = [];
-  let at = (index % 2) * pitch * 0.5 + random() * pitch * 0.3;
+  let at = (key & 1) * pitch * 0.5 + random() * pitch * 0.3;
   while (at < length) {
     out.push(at + random() * pitch * 0.15);
     at += pitch;
@@ -73,8 +73,15 @@ function measure(line) {
     const over = s - clamped;
     return { x: x0 + (x1 - x0) * t + tx * over, y: y0 + (y1 - y0) * t + ty * over, nx: ty, ny: -tx };
   };
-  return { total, at };
+  return { total, at, start: [pts[0], pts[1]] };
 }
+
+/**
+ * A line's key: where it starts, to a quarter millimetre. Not its index in the
+ * list, which every cut renumbers: adding a boat would reshuffle every crest
+ * after it. A line cut by a boat or by land in front changes only its own.
+ */
+const keyOf = ([x, y]) => (Math.imul(Math.round(y * 4), 73856093) ^ Math.imul(Math.round(x * 4), 19349663)) >>> 1;
 
 /** Lay local (u along, v up) points onto the line. */
 function lay(measured, local) {
@@ -151,16 +158,17 @@ export function shapeWaves(lines, { style = 0, size = 1.2, seed = 1 } = {}) {
   const pitch = pitchOf(size);
   const wavelength = size * 3;
 
-  lines.forEach((line, index) => {
+  lines.forEach((line) => {
     if (line.length < 4) return;
     const measured = measure(line);
+    const key = keyOf(measured.start);
     const { total } = measured;
     if (!(total > 0)) return;
 
     if (s <= 1 / 3) {
       // Swell: the whole line, one gentle wave.
       const amp = (size / 2) * (s * 3);
-      const phase = markOffsets(total, size, seed, index)[0] || 0;
+      const phase = markOffsets(total, size, seed, key)[0] || 0;
       const n = Math.max(2, Math.ceil(total / STEP));
       const local = [];
       for (let i = 0; i <= n; ++i) {
@@ -177,7 +185,7 @@ export function shapeWaves(lines, { style = 0, size = 1.2, seed = 1 } = {}) {
     const gap = pitch * (0.08 + 0.32 * chop);
     const len = pitch - gap;
     const amp = size / 2 + (size / 2) * curl;
-    for (const start of markOffsets(total, size, seed, index)) {
+    for (const start of markOffsets(total, size, seed, key)) {
       if (start + len > total) break;
       const height = amp * Math.min(1, easing(start + len / 2, total, wavelength) + 0.35);
       const local = crest(len, height, curl, size).map(([u, v]) => [start + u, v]);

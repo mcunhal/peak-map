@@ -37,6 +37,27 @@ const BULKY = { bulky: true };
 // A masked layer's copy of the surface: field-sized too, but one per masked layer (see createRenderCache).
 const MASKED = { mask: true };
 
+/** Lines cut to where a mask bitmap (one byte per field sample) is set. */
+function clipToBitmap(polylines, bitmap, width, height) {
+  if (!bitmap) return polylines;
+  const out = [];
+  for (const line of polylines) {
+    let run = [];
+    for (let i = 0; i < line.length; i += 2) {
+      const x = Math.min(width - 1, Math.max(0, Math.round(line[i])));
+      const y = Math.min(height - 1, Math.max(0, Math.round(line[i + 1])));
+      if (bitmap[y * width + x]) {
+        run.push(line[i], line[i + 1]);
+      } else {
+        if (run.length >= 4) out.push(run);
+        run = [];
+      }
+    }
+    if (run.length >= 4) out.push(run);
+  }
+  return out;
+}
+
 /** Options the app supplies in millimetres, with the default each falls back to. */
 export const MILLIMETRE_OPTIONS = {
   heightScale: 26,
@@ -304,6 +325,25 @@ export function buildTerrainLayers({
     return surfaces.get(layer);
   };
 
+  /**
+   * A layer's groups. A masked layer is normally drawn on a surface with the
+   * masked samples cut to nodata; but the sea draws *on* nodata, so for it that
+   * would turn every masked-out hill into water. It is drawn on the whole
+   * surface instead, and its lines are cut to the mask afterwards, as the camera
+   * view does for every technique.
+   */
+  function layerGroups(layer, options) {
+    const { drawsOnNodata } = getAlgorithm(layer.technique);
+    if (!drawsOnNodata || !maskCriteria(layer.mask)) {
+      return terrainGroups(layer.technique, options, surfaceOf(layer));
+    }
+    const bitmap = maskBitmap(field, surface, layer.mask, groundCellSize, region);
+    return terrainGroups(layer.technique, options, surface).map((group) => ({
+      ...group,
+      polylines: clipToBitmap(group.polylines, bitmap, field.width, field.height),
+    }));
+  }
+
   const trackDots = { dotPitch: mm(dotPitch, 0.9), dotLength: mm(dotLength, 0.3) };
 
   // Line styles are millimetres on paper, like every other size here, so they
@@ -347,6 +387,14 @@ export function buildTerrainLayers({
     if (layer.technique === 'sea' && reliefLayer) {
       options.seaRidgeRows = optionsFromBag(reliefLayer.technique, reliefLayer.options).rowCount;
     }
+    // And the sheet on paper, to keep its boats off the over-plot below it.
+    if (layer.technique === 'sea') {
+      options.seaBounds = {
+        x0: mapper.offsetX, y0: mapper.offsetY,
+        x1: mapper.offsetX + field.width * mapper.scale,
+        y1: mapper.offsetY + sheetRows(field) * mapper.scale,
+      };
+    }
     return options;
   };
 
@@ -385,6 +433,7 @@ export function buildTerrainLayers({
             penRef: layer.penRefFor(group.slot),
             polylines: polylinesOf(group),
             ...(group.dots ? { dots: true } : {}),
+            ...(group.shapeOf ? { shapeOf: group.shapeOf } : {}),
           };
         })
         .filter((out) => out.polylines.length > 0);
@@ -509,7 +558,7 @@ export function buildTerrainLayers({
         continue;
       }
 
-      const groups = terrainGroups(layer.technique, options, surfaceOf(layer));
+      const groups = layerGroups(layer, options);
       layers.push(
         ...finishedLayers(layer, groups, (group) => toMm(group.polylines))
       );
@@ -540,7 +589,7 @@ export function buildTerrainLayers({
     const groupsByLayer = new Map();
 
     for (const layer of planarLayers) {
-      const groups = terrainGroups(layer.technique, optionsFor(layer), surfaceOf(layer));
+      const groups = layerGroups(layer, optionsFor(layer));
       groupsByLayer.set(layer, groups);
       for (const group of groups) {
         drapes.push({

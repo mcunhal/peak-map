@@ -9,7 +9,7 @@
  * It is drawn on the page rather than in the field, because it belongs to the
  * sheet: it should be the same size whatever the map's scale.
  */
-import { convexHull, subtractPolygon } from './clip';
+import { convexHull, subtractPolygon, pointInPolygon } from './clip';
 
 /**
  * The rose in its own frame: centred on the origin, radius 1, north towards -y.
@@ -317,6 +317,28 @@ export function viewProjection(heading, lookDown) {
  * @param {object} compass - {show, radius, corner, color, width, margin}
  * @param {Function} [project] - lays the rose on the ground; flat without it
  */
+/**
+ * A layer of whole shapes (the sea's boats: `shapeOf` names the shape each
+ * stroke belongs to) loses every shape the cutout touches, whole. Cut like any
+ * other line, a boat would be left with a bite out of it.
+ */
+export function withoutShapesUnder(layer, cutout) {
+  if (!layer.shapeOf || !cutout) return layer;
+  const hit = new Set();
+  layer.polylines.forEach((line, i) => {
+    for (let j = 0; j < line.length; j += 2) {
+      if (pointInPolygon(cutout, line[j], line[j + 1])) { hit.add(layer.shapeOf[i]); break; }
+    }
+  });
+  if (!hit.size) return layer;
+  const keep = layer.shapeOf.map((shape) => !hit.has(shape));
+  return {
+    ...layer,
+    polylines: layer.polylines.filter((_, i) => keep[i]),
+    shapeOf: layer.shapeOf.filter((_, i) => keep[i]),
+  };
+}
+
 export function addCompassToLayers(layers, page, compass, project) {
   if (!compass || !compass.show) return layers;
   const placement = { radius: compass.radius, corner: compass.corner, project };
@@ -327,7 +349,10 @@ export function addCompassToLayers(layers, page, compass, project) {
     margin: Number.isFinite(compass.margin) ? compass.margin : 1.5,
   });
   return layers
-    .map((layer) => ({ ...layer, polylines: subtractPolygon(layer.polylines, cutout) }))
+    .map((layer) => {
+      const kept = withoutShapesUnder(layer, cutout);
+      return { ...kept, polylines: subtractPolygon(kept.polylines, cutout) };
+    })
     .concat([
       {
         id: 'compass',

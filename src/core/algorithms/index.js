@@ -514,6 +514,9 @@ export const ALGORITHMS = {
       'Wave lines across the water, from flat lines that carry on from the ridge lines to curling crests with beads between them, and boats, shark fins, whirlpools and whales scattered over it. Kept at sea level, so nearer land hides it. Waves, beads and motifs each have a pen.',
     planar: true,
     family: 'water',
+    // Draws on the water, which is nodata: a mask must cut its lines, not its
+    // surface (see `layerGroups` in composite.js).
+    drawsOnNodata: true,
     pens: [
       { slot: 'sea', label: 'Waves' },
       { slot: 'sea-beads', label: 'Beads' },

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { seaBaseLines } from './sea';
+import { seaBaseLines, finishSea } from './sea';
+import { placeMotifs } from '../sea/motifs';
+import { withoutShapesUnder } from '../compass';
 import { createRowIterator } from './ridgeline';
 import { createHeightField, NODATA, isNoData } from '../heightField';
 import { buildTerrainLayers } from '../composite';
@@ -31,7 +33,7 @@ describe('seaBaseLines', () => {
     expect(lines.length).toBeGreaterThan(10);
     for (const line of lines) {
       const pts = points(line);
-      for (const [x, y] of pts) expect(landAt(field, x, y)).toBe(false);
+      for (const [x, y] of pts) expect(landAt(field, Math.round(x), y)).toBe(false);
       for (const [x, y] of [pts[0], pts[pts.length - 1]]) {
         // Ends that are not on the sheet's side are at least the gap from land.
         if (x === 0 || x === field.width - 1) continue;
@@ -49,10 +51,11 @@ describe('seaBaseLines', () => {
     const expected = new Set([...rows].filter((_, i) => i % 2 === 0));
     const got = new Set(lines.map((line) => line[1]));
     expect(got).toEqual(expected);
-    // A row through the island has a run ending on a land column.
+    // A row through the island has a run ending half a sample from a land column.
     const touching = lines.filter((line) => {
       const pts = points(line);
-      return [pts[0], pts[pts.length - 1]].some(([x, y]) => landAt(field, x, y));
+      return [pts[0], pts[pts.length - 1]].some(([x, y]) =>
+        landAt(field, Math.floor(x), y) || landAt(field, Math.ceil(x), y));
     });
     expect(touching.length).toBeGreaterThan(0);
   });
@@ -128,5 +131,94 @@ describe('the sea layer', () => {
     };
     const first = JSON.stringify(buildTerrainLayers(args));
     expect(JSON.stringify(buildTerrainLayers(args))).toBe(first);
+  });
+});
+
+describe('the sea layer, the review cases', () => {
+  const page = createPage({ paper: 'A4', orientation: 'landscape', margin: 10 });
+  const islandField = () => {
+    const w = 160, h = 110;
+    const data = new Float32Array(w * h);
+    for (let y = 0; y < h; ++y) {
+      for (let x = 0; x < w; ++x) {
+        const d = Math.hypot(x - 80, y - 60);
+        data[y * w + x] = d <= 25 ? 50 + 600 * (1 - d / 25) : NODATA;
+      }
+    }
+    return createHeightField({ width: w, height: h, data });
+  };
+
+  it('a masked sea still draws only on the water', () => {
+    const field = islandField();
+    const mapper = createPageMapper(page, field);
+    const layers = buildTerrainLayers({
+      field, mapper, sheetOptions: { oceanLevel: 0 },
+      layers: [{ id: 'L1', technique: 'sea', options: { oceanLevel: 0, seaWaveStyle: 0 }, mask: { mode: 'exclude', elevation: [0, 10000] } }],
+    });
+    const sea = layers.find((l) => l.id.startsWith('sea@'));
+    expect(sea).toBeDefined();
+    const [cx, cy] = mapper.toMm(80, 60);
+    for (const line of sea.polylines) {
+      for (let i = 0; i < line.length; i += 2) {
+        expect(Math.hypot(line[i] - cx, line[i + 1] - cy)).toBeGreaterThan(24 * mapper.scale);
+      }
+    }
+  });
+
+  it('keeps boats on the sheet, not in the over-plot below it', () => {
+    const lines = Array.from({ length: 30 }, (_, i) => {
+      const out = [];
+      for (let x = 0; x <= 100; x += 0.5) out.push(x, 10 + i * 3);
+      return out;
+    });
+    const bounds = { x0: 0, y0: 0, x1: 100, y1: 60 };
+    const placed = placeMotifs(lines, [{ kind: 'sailboat', count: 20, size: 8 }], { seed: 3, bounds });
+    expect(placed.length).toBeGreaterThan(0);
+    for (const m of placed) {
+      expect(Math.max(m.footprint[5], m.footprint[7])).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it('still places motifs when the lines are far apart', () => {
+    for (const gap of [10, 12]) {
+      const lines = Array.from({ length: 8 }, (_, i) => {
+        const out = [];
+        for (let x = 0; x <= 150; x += 0.5) out.push(x, 10 + i * gap);
+        return out;
+      });
+      const placed = placeMotifs(lines, [{ kind: 'sailboat', count: 2, size: 8 }, { kind: 'whirlpool', count: 2, size: 10 }], { seed: 1 });
+      expect(placed.length, `gap ${gap}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('adding a boat does not reshuffle the crests elsewhere', () => {
+    const lines = Array.from({ length: 20 }, (_, i) => {
+      const out = [];
+      for (let x = 0; x <= 100; x += 0.5) out.push(x, 10 + i * 3);
+      return out;
+    });
+    const crests = (count) => {
+      const groups = finishSea([{ name: 'sea', polylines: lines }], { seaWaveStyle: 0.6, seaSailboats: count, seaRowboats: 0, seaSharks: 0, seaWhirlpools: 0 });
+      // The crests on the nearest line, which no boat is on.
+      return groups[0].polylines.filter((l) => l[1] > 66).map((l) => l[0].toFixed(3));
+    };
+    expect(crests(1)).toEqual(crests(0));
+  });
+
+  it('takes whole boats away under the compass, never part of one', () => {
+    const groups = finishSea(
+      [{ name: 'sea', polylines: Array.from({ length: 20 }, (_, i) => { const o = []; for (let x = 0; x <= 100; x += 0.5) o.push(x, 10 + i * 3); return o; }) }],
+      { seaSailboats: 3, seaRowboats: 0, seaSharks: 0, seaWhirlpools: 0 },
+    );
+    const motifs = groups.find((g) => g.name === 'sea-motifs');
+    expect(motifs.shapeOf.length).toBe(motifs.polylines.length);
+    // A cutout round the first boat's anchor.
+    const [x, y] = [motifs.polylines[0][0], motifs.polylines[0][1]];
+    const cutout = [x - 1, y - 1, x + 1, y - 1, x + 1, y + 1, x - 1, y + 1];
+    const layer = { id: 'sea-motifs', polylines: motifs.polylines, shapeOf: motifs.shapeOf };
+    const out = withoutShapesUnder(layer, cutout);
+    const first = motifs.shapeOf[0];
+    expect(out.shapeOf.includes(first)).toBe(false);
+    expect(out.polylines.length).toBe(motifs.shapeOf.filter((s) => s !== first).length);
   });
 });

@@ -169,40 +169,51 @@ function rng(seed) {
 }
 
 const ATTEMPTS = 200;
+/** Asked for more than this of one kind, the rest are not tried. */
+export const MAX_PER_KIND = 50;
 
 /**
  * Scatter motifs over the sea lines.
  *
- * A motif is put on a line, and kept only where its box holds no line end and
- * lines run right across it at its top, middle and bottom. Line ends are where
- * the sea stops: the coast, land in front hiding it, the sheet's edge. So a box
- * with none in it and lines through it is open water, whatever the view.
+ * A motif is put on a line, and kept only where its box holds no line end, a
+ * line runs right across its middle, and lines run right across above and below
+ * it. Line ends are where the sea stops: the coast, land in front hiding it, the
+ * sheet's edge. So a box with none in it and lines round it is open water,
+ * whatever the view. How near "above and below" must be follows the line
+ * spacing, so sparse lines still carry boats.
  *
  * @param {number[][]} lines - placed sea lines, millimetres
  * @param {Array<{kind, count, size}>} requests
+ * @param {object} [options]
+ * @param {{x0, y0, x1, y1}} [options.bounds] - the sheet: boxes must lie inside it,
+ *   so nothing is put in the over-plot below the bottom edge and cut in half there
  * @returns {Array<{kind, x, y, size, footprint: number[]}>}
  */
-export function placeMotifs(lines, requests, { seed = 1, margin = 0.8, spacing = 1 } = {}) {
-  const usable = lines.filter((l) => l.length >= 4);
-  if (!usable.length || !requests.length) return [];
-
-  const ends = [];
-  const lengths = [];
+export function placeMotifs(lines, requests, { seed = 1, margin = 0.8, spacing = 1, bounds = null } = {}) {
+  // Each line with its extent, so most lines are passed over without reading them.
+  const usable = [];
   let total = 0;
-  for (const l of usable) {
-    ends.push([l[0], l[1]], [l[l.length - 2], l[l.length - 1]]);
+  for (const l of lines) {
+    if (l.length < 4) continue;
     let len = 0;
-    for (let i = 2; i < l.length; i += 2) len += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]);
-    lengths.push(len);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < l.length; i += 2) {
+      if (i) len += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]);
+      x0 = Math.min(x0, l[i]); x1 = Math.max(x1, l[i]);
+      y0 = Math.min(y0, l[i + 1]); y1 = Math.max(y1, l[i + 1]);
+    }
+    usable.push({ l, len, x0, x1, y0, y1 });
     total += len;
   }
+  if (!usable.length || !requests.length || !(total > 0)) return [];
+  const ends = usable.flatMap(({ l }) => [[l[0], l[1]], [l[l.length - 2], l[l.length - 1]]]);
 
   const random = rng(seed);
   const pick = () => {
     let r = random() * total;
     let i = 0;
-    while (i < lengths.length - 1 && r > lengths[i]) r -= lengths[i++];
-    const l = usable[i];
+    while (i < usable.length - 1 && r > usable[i].len) r -= usable[i++].len;
+    const { l } = usable[i];
     for (let j = 2; j < l.length; j += 2) {
       const seg = Math.hypot(l[j] - l[j - 2], l[j + 1] - l[j - 1]);
       if (r <= seg || j === l.length - 2) {
@@ -214,37 +225,46 @@ export function placeMotifs(lines, requests, { seed = 1, margin = 0.8, spacing =
     return [l[0], l[1]];
   };
 
-  /** Whether some line runs across [x0, x1] near height y. */
-  const crossed = (x0, x1, y, tolerance) => usable.some((l) => {
+  /** Whether some line runs right across [x0, x1] with its height in [ya, yb]. */
+  const crossed = (x0, x1, ya, yb) => usable.some((u) => {
+    if (u.x0 > x0 || u.x1 < x1 || u.y1 < ya || u.y0 > yb) return false;
     let left = false, right = false;
-    for (let i = 0; i < l.length; i += 2) {
-      if (Math.abs(l[i + 1] - y) > tolerance) continue;
-      if (l[i] <= x0) left = true;
-      if (l[i] >= x1) right = true;
+    for (let i = 0; i < u.l.length; i += 2) {
+      const y = u.l[i + 1];
+      if (y < ya || y > yb) continue;
+      if (u.l[i] <= x0) left = true;
+      if (u.l[i] >= x1) right = true;
+      if (left && right) return true;
     }
-    return left && right;
+    return false;
   });
 
   const placed = [];
   const boxes = [];
   for (const { kind, count, size } of requests) {
-    for (let n = 0; n < count; ++n) {
-      const b = boxOf(kind, size);
-      for (let attempt = 0; attempt < ATTEMPTS; ++attempt) {
+    const b = boxOf(kind, size);
+    for (let n = 0; n < Math.min(count, MAX_PER_KIND); ++n) {
+      let found = false;
+      for (let attempt = 0; attempt < ATTEMPTS && !found; ++attempt) {
         const [x, y] = pick();
         const box = { x0: x + b.left - margin, x1: x + b.right + margin, y0: y + b.top - margin, y1: y + b.bottom + margin };
+        if (bounds && (box.x0 < bounds.x0 || box.x1 > bounds.x1 || box.y0 < bounds.y0 || box.y1 > bounds.y1)) continue;
         if (ends.some(([ex, ey]) => ex >= box.x0 && ex <= box.x1 && ey >= box.y0 && ey <= box.y1)) continue;
         if (boxes.some((o) => box.x0 < o.x1 + spacing && box.x1 > o.x0 - spacing && box.y0 < o.y1 + spacing && box.y1 > o.y0 - spacing)) continue;
-        const tolerance = Math.max(1.5, (box.y1 - box.y0) * 0.3);
-        if (!crossed(box.x0, box.x1, box.y0, tolerance) || !crossed(box.x0, box.x1, box.y1, tolerance) ||
-            !crossed(box.x0, box.x1, (box.y0 + box.y1) / 2, tolerance)) continue;
+        const h = box.y1 - box.y0;
+        const mid = (box.y0 + box.y1) / 2;
+        if (!crossed(box.x0, box.x1, mid - Math.max(1.5, h / 2), mid + Math.max(1.5, h / 2))) continue;
+        if (!crossed(box.x0, box.x1, box.y0 - h * 1.5, box.y0 + h * 0.3)) continue;
+        if (!crossed(box.x0, box.x1, box.y1 - h * 0.3, box.y1 + h * 1.5)) continue;
         boxes.push(box);
         placed.push({
           kind, x, y, size,
           footprint: [box.x0, box.y0, box.x1, box.y0, box.x1, box.y1, box.x0, box.y1],
         });
-        break;
+        found = true;
       }
+      // If one would not fit, the next of the same kind will not either.
+      if (!found) break;
     }
   }
   return placed;
