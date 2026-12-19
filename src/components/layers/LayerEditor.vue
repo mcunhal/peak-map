@@ -19,6 +19,16 @@
                  @input='setOverride(option, $event.target.value)'>
           <span class='hint' v-if='!hasOwn(option)'>sheet value</span>
         </template>
+        <template v-else-if='rangeOf(option)'>
+          <input type='range' class='option-slider'
+                 :min='rangeOf(option)[0]' :max='rangeOf(option)[1]' :step='rangeOf(option)[2]'
+                 :value='sliderValue(option)' :aria-label='labelOf(option) + " slider"'
+                 @input='preview(option, $event.target.value)'
+                 @change='commit(option, $event.target.value)'>
+          <input type='number' class='option-number' step='any' :aria-label='labelOf(option)'
+                 :value='shownValue(option)'
+                 @input='onNumber(option, $event.target.value)'>
+        </template>
         <input v-else type='number' step='any'
                :value='layer.options[option.key]'
                :placeholder="option.kind === 'blankable' ? 'auto' : ''"
@@ -98,6 +108,7 @@ import { MAX_PITCH } from '../../dem/horizonRegion';
 import { PEN_DEFAULT_KEYS } from '../../core/layerOptions';
 import { PARAM_INFO } from '../../paramInfo';
 import { parseOptionInput, optionLabel } from '../../layers';
+import { rangeFor } from '../../core/optionRanges';
 
 const CHOICE_LABELS = {
   hatch: 'Hatching',
@@ -133,7 +144,9 @@ export default {
 
   data() {
     // The mask section starts open on a layer that already has a mask.
-    return { state: appState, maskOpen: !!this.layer.mask };
+    // `live` holds a slider's value while it is being dragged: shown at once,
+    // drawn only on release, so a drag is one render and not one per step.
+    return { state: appState, maskOpen: !!this.layer.mask, live: {} };
   },
 
   computed: {
@@ -236,6 +249,26 @@ export default {
     setOption(option, value) {
       this.$set(this.layer.options, option.key, value);
     },
+    rangeOf(option) {
+      return rangeFor(option);
+    },
+    /** The value on show: the slider's while it is dragged, else the layer's. */
+    shownValue(option) {
+      return option.key in this.live ? this.live[option.key] : this.layer.options[option.key];
+    },
+    /** The slider's position: the value on show, held inside the slider's ends. */
+    sliderValue(option) {
+      const [min, max] = this.rangeOf(option);
+      const value = Number(this.shownValue(option));
+      return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
+    },
+    preview(option, raw) {
+      this.$set(this.live, option.key, Number(raw));
+    },
+    commit(option, raw) {
+      this.$delete(this.live, option.key);
+      this.setOption(option, Number(raw));
+    },
     onNumber(option, raw) {
       const value = parseOptionInput(option, raw);
       if (value !== undefined) this.setOption(option, value);
@@ -287,4 +320,10 @@ export default {
   color inherit
 .layer-editor [data-option^=mask] input[type=number]
   width 5em
+.layer-editor .option-slider
+  flex 1
+  min-width 0
+  margin-right 6px
+.layer-editor .option-number
+  width 4.5em
 </style>
