@@ -37,12 +37,17 @@ function current() {
     defaults[key] = clone(settings[key]);
   }
   const techniques = Object.keys(ALGORITHMS).map((name) => {
+    // optionKeys lists every option a layer can set, the pen-default ones
+    // (spacing, dotSpacing, dotLength) included, because a person may override
+    // those per layer. optionDefaults deliberately omits them: a key absent from
+    // it means "not overridden, inherit the sheet value", so the codec writes an
+    // option when its key is absent from optionDefaults or its value differs.
     const optionDefaults = clone(defaultLayerOptions(name));
     return {
       name,
       layerName: ALGORITHMS[name].name,
       pens: ALGORITHMS[name].pens.map((p) => p.slot),
-      optionKeys: Object.keys(optionDefaults),
+      optionKeys: ALGORITHMS[name].options.map((o) => o.key),
       optionDefaults,
     };
   });
@@ -72,20 +77,25 @@ export function append(file, now) {
   return out;
 }
 
-const write = (schema) => {
-  mkdirSync(dirname(FILE), { recursive: true });
-  writeFileSync(FILE, JSON.stringify(schema, null, 2) + '\n', 'utf8');
-};
+function main() {
+  const write = (schema) => {
+    mkdirSync(dirname(FILE), { recursive: true });
+    writeFileSync(FILE, JSON.stringify(schema, null, 2) + '\n', 'utf8');
+  };
 
-const now = current();
-if (process.argv.includes('--append')) {
-  if (!existsSync(FILE)) throw new Error(`${FILE} does not exist; run without --append first`);
-  const before = JSON.parse(readFileSync(FILE, 'utf8'));
-  write(append(before, now));
-  console.log('schema appended');
-} else if (existsSync(FILE)) {
-  console.log('schema already exists; not overwriting (use --append to add new keys)');
-} else {
-  write(now);
-  console.log('schema v1 written');
+  const now = current();
+  if (process.argv.includes('--append')) {
+    if (!existsSync(FILE)) throw new Error(`${FILE} does not exist; run without --append first`);
+    const before = JSON.parse(readFileSync(FILE, 'utf8'));
+    write(append(before, now));
+    console.log('schema appended');
+  } else if (existsSync(FILE)) {
+    console.log('schema already exists; not overwriting (use --append to add new keys)');
+  } else {
+    write(now);
+    console.log('schema v1 written');
+  }
 }
+
+// Not under a test runner, so a test can import `append` without touching the file.
+if (!process.env.VITEST) main();

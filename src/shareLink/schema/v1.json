@@ -319,7 +319,8 @@
         "screeSlope",
         "rockSpacing",
         "rockLength",
-        "screeDensity"
+        "screeDensity",
+        "dotLength"
       ],
       "optionDefaults": {
         "cliffSlope": 40,
@@ -470,9 +471,12 @@
       ],
       "optionKeys": [
         "angle",
+        "spacing",
         "toneLevels",
         "toneStyle",
         "hatchDirection",
+        "dotSpacing",
+        "dotLength",
         "toneThreshold"
       ],
       "optionDefaults": {
