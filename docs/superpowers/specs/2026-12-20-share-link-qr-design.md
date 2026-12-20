@@ -133,11 +133,11 @@ a refused value keeps the schema's default and the rest of the link applies:
   and symbol colours) must be `#rgb` or `#rrggbb`, so a `url(...)` never reaches a
   style;
 - text items, symbols and layer masks are shape-checked and bad elements dropped;
-- settings that scale render cost (`detail`, `weightPasses`, `depthBands`,
-  `cameraMaxDistanceKm`, `cameraAltitude`, `heightScale`, `terrainSmoothing`,
-  `margin`, `compassRadius`, `letteringGap`) are refused above the settings
-  panel's own maximum, and the pen-default spacings below its minimum. These are
-  not `OPTION_RANGES`, which are slider ranges, "sensible, not possible".
+- **no amount is bounded** (decided 2026-12-20): not by the sliders, not by the
+  panel's inputs, not how many layers, symbols or mask points there are. A sheet
+  printed with a huge line count, or with a value typed past the slider, was meant
+  to be that way, and its link must reopen it as it was. The payload's own size
+  caps (20,000 characters in, 256 KB inflated) bound how big a decoded link can be.
 
 **Boundaries go by reference.** `bounds` becomes `{osm: "R123456"}`
 (`osm_type` initial + `osm_id`) and is fetched again on open via Nominatim's

@@ -93,9 +93,9 @@ describe('validateSettings', () => {
     it('a list that is not a list becomes empty', () => {
       expect(check({ textItems: 'x' }).textItems).toEqual([]);
     });
-    it('caps how many there are', () => {
+    it('keeps every well formed one, however many there are', () => {
       const many = Array.from({ length: 500 }, (_, i) => textItem({ id: i }));
-      expect(check({ textItems: many }).textItems).toHaveLength(200);
+      expect(check({ textItems: many }).textItems).toHaveLength(500);
     });
     it('layer masks are rebuilt from their well formed parts', () => {
       const settings = base();
@@ -114,21 +114,29 @@ describe('validateSettings', () => {
     });
   });
 
-  describe('settings that scale render cost stop at the panel\'s own maximum', () => {
-    const cases = {
-      detail: [1600, 1601], weightPasses: [6, 7], cameraMaxDistanceKm: [3000, 3001], depthBands: [3, 4],
-      cameraAltitude: [200000, 200001], heightScale: [120, 121], compassRadius: [40, 41], margin: [60, 61], letteringGap: [10, 11],
+  describe('amounts travel exactly as they were set, past the sliders and the panel inputs', () => {
+    // A sheet printed with a huge line count, or a value typed past the slider,
+    // was meant to be that way: a link must reopen it, not a tamer version.
+    const values = {
+      detail: 1e6, weightPasses: 40, cameraMaxDistanceKm: 1e5, depthBands: 9, cameraAltitude: 9e6,
+      heightScale: 500, compassRadius: 400, margin: 0, letteringGap: 50, hatchSpacing: 0.0001, dotSpacing: 0.01,
     };
-    for (const [key, [ok, over]] of Object.entries(cases)) {
-      it(key, () => {
-        expect(check({ [key]: ok })[key]).toBe(ok);
-        expect(check({ [key]: over })[key]).toBe(schema.defaults[key]);
-      });
+    for (const [key, value] of Object.entries(values)) {
+      it(key, () => expect(check({ [key]: value })[key]).toBe(value));
     }
-    it('and the spacings do not go below the panel\'s minimum', () => {
-      expect(check({ hatchSpacing: 0.2 }).hatchSpacing).toBe(0.2);
-      expect(check({ hatchSpacing: 0.0001 }).hatchSpacing).toBe(schema.defaults.hatchSpacing);
-      expect(check({ dotSpacing: 0.01 }).dotSpacing).toBe(schema.defaults.dotSpacing);
+    it('a layer option far past its slider', () => {
+      const settings = base();
+      settings.layers[0].options.interval = 0.001;
+      expect(validateSettings(settings, schema).layers[0].options.interval).toBe(0.001);
+    });
+    it('as many layers and mask points as there were', () => {
+      const settings = base();
+      settings.layers = Array.from({ length: 100 }, (_, i) => ({ ...base().layers[0], id: `L${i + 1}` }));
+      const ring = Array.from({ length: 20000 }, (_, i) => [i, i]);
+      settings.layers[0].mask = { mode: 'include', elevation: null, slope: null, polygons: [ring] };
+      const out = validateSettings(settings, schema);
+      expect(out.layers).toHaveLength(100);
+      expect(out.layers[0].mask.polygons[0]).toHaveLength(20000);
     });
   });
 

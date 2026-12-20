@@ -358,7 +358,7 @@ treat its encoding like a file format. Spec:
 |---|---|
 | `shareLink/hash.js` | The page address: named `map=` hash, `v`, `b`, `s`, old bare hashes |
 | `shareLink/linkKeys.js` | `LINK_EXCLUDED` (`trackFiles`, panel state, `nextLayerId`, `presetId`, `selectedBoundShortName`, the machine's calibration, pen profile and speeds) and `linkKeysOf` |
-| `shareLink/validate.js` | Decoded values are untrusted: finite numbers, hex colours, shape-checked lists, render-cost caps at the panel's own max |
+| `shareLink/validate.js` | Decoded values are untrusted: finite numbers, hex colours, shape-checked lists; amounts are never bounded |
 | `shareLink/apply.js` | Applies an opened link over the saved settings; backs the saved blob up first |
 | `shareLink/codec.js` | Diff against the version's frozen defaults, positional keys, `fflate` (sync: the link is restored before the first render) |
 | `shareLink/migrations.js` | One step per version bump, shared by links and saved settings |
@@ -391,8 +391,10 @@ treat its encoding like a file format. Spec:
   not replace the opener's plotter calibration. Opening restores the saved settings
   first, then the link; the opener's tracks are cleared and the saved blob is copied
   raw to `peak-map.settings.beforeLink.v1` (kept while it holds tracks).
-- **Decoded values are validated** (`validate.js`) before `restoreSettings`; a new
-  cost-scaling setting belongs in its `MAX` table, citing the panel's own input.
+- **Decoded values are validated** (`validate.js`) before `restoreSettings`, but
+  only for what can never be part of a drawing (non-finite numbers, non-hex
+  colours, mis-shaped list elements). **Never bound an amount** there: a link
+  carries whatever was printed, past the slider or not.
 - **The size test is a budget.** Presets must fit QR v11 (251 characters at
   `maps.ai-forged.uk`, ECC M; measured 181 to 214), "busy" v15 (412). A failure is
   discussed, never fixed by dropping settings.

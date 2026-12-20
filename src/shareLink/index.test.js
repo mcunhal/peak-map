@@ -112,7 +112,7 @@ describe('openLink on bad input', () => {
     expect(openLink(`#map=1/2/3/0/0&v=1&b=x&s=${t}`).notices).toEqual([NOTICES.newer]);
   });
 
-  it('a hostile value is refused while the rest of the link applies', () => {
+  it('a colour that is not a colour is refused while the rest of the link applies', () => {
     const keys = schemaFor(1).keys;
     const at = (k) => keys.indexOf(k).toString(36);
     const s = b64url(deflateSync(strToU8(JSON.stringify({
@@ -120,7 +120,8 @@ describe('openLink on bad input', () => {
     })), { level: 9 }));
     const { settings } = openLink(`#map=1/2/3/0/0&v=1&b=x&s=${s}`);
     expect(settings.paperColor).toBe(schemaFor(1).defaults.paperColor);
-    expect(settings.detail).toBe(schemaFor(1).defaults.detail);
+    // An amount travels as set, however far past the panel's input it is.
+    expect(settings.detail).toBe(1e9);
     expect(settings.heightScale).toBe(31);
   });
 
