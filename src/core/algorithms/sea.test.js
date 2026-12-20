@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { seaBaseLines, finishSea, dealSeeds, migrateSeaOptions } from './sea';
 import { placeMotifs } from '../sea/motifs';
+import { pointInPolygon } from '../clip';
+import { monsterStrokes } from '../sea/monsters';
 import { withoutShapesUnder } from '../compass';
 import { createRowIterator } from './ridgeline';
 import { createHeightField, NODATA, isNoData } from '../heightField';
@@ -161,6 +163,42 @@ describe('the sea layer, the review cases', () => {
     for (const line of sea.polylines) {
       for (let i = 0; i < line.length; i += 2) {
         expect(Math.hypot(line[i] - cx, line[i + 1] - cy)).toBeGreaterThan(24 * mapper.scale);
+      }
+    }
+  });
+
+  it('fog hides the body and the waves', () => {
+    // Flat water: long lines of wave across the sheet, one fog monster on them.
+    const lines = [];
+    for (let y = 20; y <= 120; y += 3) lines.push([0, y, 200, y]);
+    const options = { seaWaveStyle: 0, seaMonsters: 1, seaMonsterSize: 25, seaMonsterSurround: 'fog', seaBoats: 0, seaSharks: 0, seaWhirlpools: 0, seaSeed: 4 };
+    const out = finishSea([{ name: 'sea', polylines: lines }], options);
+    const motifs = out.find((g) => g.name === 'sea-motifs');
+    const [seed] = dealSeeds('', 1, 4, 2);
+    expect(monsterStrokes(seed, 25, 0.3, { surround: 'fog' }).drawn.has('fog')).toBe(true);
+    expect(motifs.solids.length).toBeGreaterThan(0);
+    const waves = out.find((g) => g.name === 'sea').polylines;
+    for (const wave of waves) {
+      for (let i = 2; i < wave.length - 2; i += 2) {
+        for (const ring of motifs.solids) expect(pointInPolygon(ring, wave[i], wave[i + 1])).toBe(false);
+      }
+    }
+  });
+
+  it('fog stays off the land', () => {
+    const field = islandField();
+    const mapper = createPageMapper(page, field);
+    const layers = buildTerrainLayers({
+      field, mapper, sheetOptions: { oceanLevel: 0 },
+      layers: [{ id: 'L1', technique: 'sea', options: { oceanLevel: 0, seaWaveStyle: 0, seaMonsters: 3, seaMonsterSize: 25, seaMonsterSurround: 'fog', seaBoats: 0, seaSharks: 0 }, mask: null }],
+    });
+    const motifs = layers.find((l) => l.id.startsWith('sea-motifs'));
+    expect(motifs && motifs.polylines.length).toBeGreaterThan(0);
+    for (const line of motifs.polylines) {
+      for (let i = 0; i < line.length; i += 2) {
+        const x = Math.round((line[i] - mapper.offsetX) / mapper.scale), y = Math.round((line[i + 1] - mapper.offsetY) / mapper.scale);
+        if (x < 0 || y < 0 || x >= field.width || y >= field.height) continue;
+        expect(isNoData(field.get(x, y)), `motif point at cell ${x}, ${y}`).toBe(true);
       }
     }
   });

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { monsterStrokes, RECIPES, TELLING } from './monsters';
-import { SPREAD } from './surround';
+import { SPREAD, SURROUNDS } from './surround';
 import { motifStrokes } from './motifs';
 import { blots } from './blob';
 
@@ -74,7 +74,10 @@ describe('generated sea monsters', () => {
       let last = new Map();
       for (const size of [8, 12, 16, 25, 40]) {
         const m = monsterStrokes(seed, size, 0.3);
-        for (const name of BODY) if (last.has(name)) expect(m.rungs.get(name) ?? -1, `seed ${seed}: ${name} at ${size} mm`).toBeGreaterThanOrEqual(last.get(name));
+        for (const name of BODY) {
+          if (!last.has(name) || m.hidden.has(name)) continue;
+          expect(m.rungs.get(name) ?? -1, `seed ${seed}: ${name} at ${size} mm`).toBeGreaterThanOrEqual(last.get(name));
+        }
         last = m.rungs;
       }
       expect(total(monsterStrokes(seed, 40, 0.3)), `seed ${seed}`).toBeGreaterThan(total(monsterStrokes(seed, 8, 0.3)));
@@ -85,7 +88,8 @@ describe('generated sea monsters', () => {
     for (let seed = 1; seed <= 100; ++seed) {
       const thin = monsterStrokes(seed, 16, 0.3), thick = monsterStrokes(seed, 16, 1);
       expect(thick.recipe).toBe(thin.recipe);
-      for (const n of thick.drawn) expect(thin.drawn.has(n), `seed ${seed}: ${n} at 1.0 but not at 0.3`).toBe(true);
+      // A part may be wholly behind a fog only the thinner pen can draw.
+      for (const n of thick.drawn) expect(thin.drawn.has(n) || thin.hidden.has(n), `seed ${seed}: ${n} at 1.0 but not at 0.3`).toBe(true);
     }
   });
 
@@ -132,5 +136,48 @@ describe('generated sea monsters', () => {
 
   it('is what the sea layer draws for a monster', () => {
     expect(motifStrokes('monster', 15, { seed: 4, pen: 0.5 })).toEqual(monsterStrokes(4, 15, 0.5).strokes);
+  });
+});
+
+describe('what surrounds a sea monster', () => {
+  it('every surround turns up', () => {
+    const resolved = new Set(), drawn = new Set();
+    for (let seed = 1; seed <= 400; ++seed) {
+      const m = monsterStrokes(seed, 25, 0.3);
+      resolved.add(m.surround);
+      for (const n of m.drawn) drawn.add(n);
+    }
+    for (const kind of SURROUNDS.filter((k) => k !== 'random')) expect(resolved.has(kind), kind).toBe(true);
+    for (const kind of SURROUNDS.filter((k) => k !== 'random' && k !== 'none')) expect(drawn.has(kind), kind).toBe(true);
+  });
+
+  it('a chosen surround wins', () => {
+    for (let seed = 1; seed <= 50; ++seed) expect(monsterStrokes(seed, 20, 0.3, { surround: 'fog' }).surround).toBe('fog');
+  });
+
+  it('the body makes room for its surround', () => {
+    const m = monsterStrokes(3, 20, 0.3, { surround: 'fog' });
+    expect(m.drawn.has('fog')).toBe(true);
+    expect(m.bodyWidth).toBeLessThanOrEqual(20 / 1.6 + 0.5);
+    const xs = m.strokes.flatMap((s) => s.filter((_, i) => i % 2 === 0));
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(20.05);
+  });
+
+  it('the scale follows the choice, not the pen', () => {
+    const thin = monsterStrokes(3, 8, 0.3, { surround: 'fog' }), thick = monsterStrokes(3, 8, 1, { surround: 'fog' });
+    expect(thick.surround).toBe('fog');
+    expect(Math.abs(thick.bodyWidth - thin.bodyWidth)).toBeLessThan(0.01 * 8 + 0.5);
+  });
+
+  it('surrounds never blot', () => {
+    for (const surround of SURROUNDS) {
+      for (const pen of PENS) {
+        for (const size of [8, 16, 30]) {
+          for (let seed = 1; seed <= 30; ++seed) {
+            expect(blots(monsterStrokes(seed, size, pen, { surround }).strokes, pen), `${surround}, seed ${seed}, ${size} mm, pen ${pen}`).toEqual([]);
+          }
+        }
+      }
+    }
   });
 });

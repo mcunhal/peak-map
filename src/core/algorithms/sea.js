@@ -21,6 +21,7 @@ import { isNoData } from '../heightField';
 import { createRowIterator } from './ridgeline';
 import { shapeWaves } from '../sea/waves';
 import { placeMotifs, clearMotifs, solidsOf, motifStrokes, MAX_PER_KIND } from '../sea/motifs';
+import { monsterStrokes } from '../sea/monsters';
 import { seedOf } from '../sea/draw';
 
 /**
@@ -218,8 +219,13 @@ export function finishSea(groups, options = {}) {
     }
     // Drawn first, so each is placed by its own outline: a tall ship needs more sky than a rowing boat.
     for (const motifSeed of dealSeeds(options[seeds], count, seed, k)) {
-      const strokes = motifStrokes(kind, size, { seed: motifSeed, pen });
-      if (strokes.length) requests.push({ kind, count: 1, size, strokes, box: boxOfStrokes(strokes, size) });
+      // A monster knows what hides the water better than its strokes can say:
+      // its fog is a cloud, not a ring of ink.
+      const drawing = kind === 'monster'
+        ? monsterStrokes(motifSeed, size, pen, { surround: options.seaMonsterSurround || 'random' })
+        : { strokes: motifStrokes(kind, size, { seed: motifSeed, pen }) };
+      const { strokes, solids } = drawing;
+      if (strokes.length) requests.push({ kind, count: 1, size, strokes, solids, box: boxOfStrokes(strokes, size) });
     }
   }
 
@@ -248,7 +254,7 @@ export function finishSea(groups, options = {}) {
   const moved = (stroke, motif) => stroke.map((v, j) => v + (j % 2 ? motif.y : motif.x));
   placed.forEach((motif, i) => {
     const strokes = motif.strokes || motifStrokes(motif.kind, motif.size, { ...whirl, seed: seed * 31 + i, pen });
-    for (const ring of solidsOf(strokes, motif.size)) solids.push(moved(ring, motif));
+    for (const ring of motif.solids || solidsOf(strokes, motif.size)) solids.push(moved(ring, motif));
     for (const stroke of strokes) {
       shapeOf.push(i);
       const out = new Array(stroke.length);
@@ -263,6 +269,6 @@ export function finishSea(groups, options = {}) {
   return [
     { name: 'sea', slot: 'sea', thin: false, polylines: clearMotifs(waves, motifs, { solids, motifPen: pen, wavePen: widthOf(options.seaWavePen) }) },
     { name: 'sea-beads', slot: 'sea-beads', thin: false, dots: true, polylines: clearMotifs(beads, motifs, { solids, minPiece: 0, motifPen: pen, wavePen: widthOf(options.seaBeadPen) }) },
-    { name: 'sea-motifs', slot: 'sea-motifs', thin: false, polylines: motifs, shapeOf },
+    { name: 'sea-motifs', slot: 'sea-motifs', thin: false, polylines: motifs, shapeOf, solids },
   ];
 }

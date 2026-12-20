@@ -396,7 +396,8 @@
         "seaPeriscopeSize",
         "seaMonsters",
         "seaMonsterSize",
-        "seaMonsterSeeds"
+        "seaMonsterSeeds",
+        "seaMonsterSurround"
       ],
       "optionDefaults": {
         "seaWaveStyle": 0.3,
@@ -428,7 +429,8 @@
         "seaPeriscopeSize": 5,
         "seaMonsters": 0,
         "seaMonsterSize": 12,
-        "seaMonsterSeeds": ""
+        "seaMonsterSeeds": "",
+        "seaMonsterSurround": "random"
       }
     },
     {

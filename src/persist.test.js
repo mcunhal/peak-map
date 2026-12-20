@@ -113,6 +113,13 @@ describe('persisted settings', () => {
     expect('seaSteamshipSize' in options).toBe(false);
   });
 
+  it('an old sea layer reads its surround as random', () => {
+    const b = fresh();
+    const sea = { id: 'L4', technique: 'sea', name: 'Sea', pens: {}, options: { seaMonsters: 2 } };
+    restoreSettings(b, { version: VERSION, settings: { layers: [sea] } });
+    expect(b.layers[0].options.seaMonsterSurround).toBe('random');
+  });
+
   it('carries the id counters on above the restored ids', () => {
     const b = fresh();
     const layers = [{ ...b.layers[0], id: 'L5' }, { ...b.layers[0], id: 'L8' }];

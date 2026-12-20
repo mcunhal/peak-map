@@ -116,6 +116,11 @@ import { rangeFor } from '../../core/optionRanges';
 
 const CHOICE_LABELS = {
   hatch: 'Hatching',
+  random: 'Left to the seed',
+  fog: 'Fog',
+  whirlpool: 'A whirlpool',
+  ripples: 'Ripples',
+  splash: 'A splash',
   dots: 'Dots',
   contour: 'Along contours',
   fall: 'Down the slope',

@@ -174,7 +174,7 @@ export function placeMotifs(lines, requests, { seed = 1, margin = 0.8, spacing =
 
   const placed = [];
   const boxes = [];
-  for (const { kind, count, size, box: drawnBox, strokes } of requests) {
+  for (const { kind, count, size, box: drawnBox, strokes, solids } of requests) {
     const b = drawnBox || boxOf(kind, size);
     for (let n = 0; n < Math.min(count, MAX_PER_KIND); ++n) {
       let found = false;
@@ -191,7 +191,7 @@ export function placeMotifs(lines, requests, { seed = 1, margin = 0.8, spacing =
         if (!crossed(box.x0, box.x1, box.y1 - h * 0.3, box.y1 + h * 1.5)) continue;
         boxes.push(box);
         placed.push({
-          kind, x, y, size, ...(strokes ? { strokes } : {}),
+          kind, x, y, size, ...(strokes ? { strokes } : {}), ...(solids ? { solids } : {}),
           footprint: [box.x0, box.y0, box.x1, box.y0, box.x1, box.y1, box.x0, box.y1],
         });
         found = true;

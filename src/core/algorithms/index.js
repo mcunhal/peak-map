@@ -23,6 +23,7 @@ import { toneHatching, ruledHatching, stipple, dotsAsPolylines } from './tone';
 import { chaikin } from '../smooth';
 import { drainage } from './drainage';
 import { coastline, COAST_EDGES } from './coastline';
+import { SURROUNDS } from '../sea/surround';
 import { seaBaseLines, finishSea } from './sea';
 import { lehmannHachures, lehmannInterval } from './lehmann';
 import { curvatureStreamlines } from './curvature';
@@ -537,6 +538,7 @@ export const ALGORITHMS = {
       { key: 'seaMonsters', stateKey: 'seaMonsters', default: 0, units: null, kind: 'number' },
       { key: 'seaMonsterSize', stateKey: 'seaMonsterSize', default: 12, units: 'mm', kind: 'number' },
       { key: 'seaMonsterSeeds', stateKey: 'seaMonsterSeeds', default: '', units: null, kind: 'text' },
+      { key: 'seaMonsterSurround', stateKey: 'seaMonsterSurround', default: 'random', units: null, kind: 'choice', choices: SURROUNDS },
       { key: 'seaSharks', stateKey: 'seaSharks', default: 2, units: null, kind: 'number' },
       { key: 'seaSharkSize', stateKey: 'seaSharkSize', default: 8, units: 'mm', kind: 'number' },
       { key: 'seaWhirlpools', stateKey: 'seaWhirlpools', default: 1, units: null, kind: 'number' },
@@ -558,7 +560,7 @@ export const ALGORITHMS = {
       seaCoastGap: 2,
       seaBoats: 3, seaBoatSize: 10, seaBoatSeeds: '',
       seaPeriscopes: 0, seaPeriscopeSize: 5,
-      seaMonsters: 0, seaMonsterSize: 12, seaMonsterSeeds: '',
+      seaMonsters: 0, seaMonsterSize: 12, seaMonsterSeeds: '', seaMonsterSurround: 'random',
       seaSharks: 2, seaSharkSize: 8,
       seaWhirlpools: 1, seaWhirlpoolSize: 10,
       seaWhirlTurns: 3, seaWhirlArms: 1, seaWhirlOpenness: 1.4,

@@ -516,14 +516,14 @@ export const PARAM_INFO = {
     label: "Sea monsters",
     units: "count",
     what:
-      "For the sea: how many sea monsters to scatter over the water. Each is generated from a seed: humps of a serpent's body breaking the water, a long neck and head, tentacles, or several at once, with an eye, a jaw, maybe horns, a crest of spikes or hair, scales on the humps and suckers on the arms. Placed like the boats.",
-    related: ['seaMonsterSeeds', 'seaMonsterSize'],
+      "For the sea: how many sea monsters to scatter over the water. Each is put together from a seed, after the old charts: a sea serpent's humps and neck, a dolphin-headed beast with a coiled tail and fan fin, a maned beast with flippers on the water, a kraken's tentacles, or a lone coiled tail. Heads, horns (curved, or a narwhal's), crests, fins and flippers are chosen from the seed too. Placed like the boats.",
+    related: ['seaMonsterSeeds', 'seaMonsterSize', 'seaMonsterSurround'],
   },
   seaMonsterSize: {
     label: "Sea monster size",
     units: "mm across",
     what:
-      "For the sea: how wide each sea monster is on the paper. As with the boats, the Motifs pen decides how much of it is drawn: scales and suckers go first with a thick pen, then the head's details, and the body last.",
+      "For the sea: how wide each sea monster is on the paper, with what surrounds it. It is drawn in three steps of detail, its outline, then its eyes, teeth, ribs, claws and suckers, then its scales and shading, each step only where the Motifs pen leaves room: smaller, or with a thicker pen, it keeps its outline and loses its scales first. Scales and shading wait until the body is about thirty pen widths wide.",
     related: ['seaMonsters'],
   },
   seaMonsterSeeds: {
@@ -532,6 +532,13 @@ export const PARAM_INFO = {
     what:
       "For the sea: the sea monsters to draw, as seeds separated by commas, dealt round as the boat seeds are. Leave it empty for a different monster each time.",
     related: ['seaMonsters', 'seaSeed'],
+  },
+  seaMonsterSurround: {
+    label: "Round each monster",
+    units: null,
+    what:
+      "For the sea: what surrounds each sea monster on the water. Fog lies in billows over its foot and hides the waves behind; a whirlpool turns under it; ripples spread round it; a splash is thrown up at its sides. Left to the seed, each monster gets its own, often nothing. Whatever is chosen, the monster's body is drawn smaller to leave room, so a monster keeps its size whether or not the pen can draw the fog.",
+    related: ['seaMonsters', 'seaMonsterSize'],
   },
   seaSharks: {
     label: "Shark fins",

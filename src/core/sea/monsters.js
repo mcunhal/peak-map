@@ -29,7 +29,7 @@ import { rng, pick, mirror } from './draw';
 import { drawer, trimClear, clearOf } from './blob';
 import { subtractPolygon } from '../clip';
 import { PARTS, retag } from './monsterParts';
-import { SPREAD, SURROUND_WEIGHTS } from './surround';
+import { SPREAD, SURROUND_WEIGHTS, surroundStrokes } from './surround';
 
 export const RECIPES = ['serpent', 'dolphin', 'beast', 'kraken', 'tail'];
 
@@ -37,6 +37,9 @@ export const RECIPES = ['serpent', 'dolphin', 'beast', 'kraken', 'tail'];
 export const TELLING = { serpent: 'head', dolphin: 'head', beast: 'head', kraken: 'tentacle', tail: 'coil' };
 
 const RECIPE_WEIGHTS = { serpent: 1, dolphin: 1, beast: 1, kraken: 0.7, tail: 0.7 };
+
+/** How many times the layout is corrected to its width at most. */
+const FIT_PASSES = 6;
 
 /** The paper left, in pens centre to centre, where a line breaks behind another. */
 const BREAK = 2.2;
@@ -172,7 +175,7 @@ function boundsOf(strokes) {
  */
 function ladder(parts, pen, textured) {
   const d = drawer(pen);
-  const state = parts.map(() => ({ drawn: false, top: -1, hiders: [] }));
+  const state = parts.map(() => ({ drawn: false, top: -1, hiders: [], seen: false }));
   const hatched = [];
   for (let rung = 0; rung < 3; ++rung) {
     parts.forEach((p, i) => {
@@ -186,11 +189,15 @@ function ladder(parts, pen, textured) {
         let g = group;
         for (const ring of state[i].hiders) g = retag(group, subtractPolygon(g, ring).filter((s) => s.length >= 4));
         let added = g.length > 0 && d.add(...g);
+        if (added) state[i].seen = true;
         // A silhouette that crowds what is in front of it is broken where it
         // passes behind, leaving paper between, rather than lost.
         if (!added && rung === 0 && g.length) {
           // Longest first; a piece that crowds another piece of it is left out.
           const broken = trimClear(g, d.strokes, BREAK * pen).sort((a, b) => b.length - a.length);
+          // Pieces left once broken: it shows, if only in part. None: all of
+          // it is within a break of what is in front, as good as behind it.
+          if (broken.length) state[i].seen = true;
           const kept = [];
           for (const piece of broken) if (clearOf([piece], d.strokes.concat(kept), pen)) kept.push(piece);
           added = kept.length > 0 && d.add(...kept);
@@ -222,8 +229,9 @@ function ladder(parts, pen, textured) {
  * @param {number} size - mm across, its surround included
  * @param {number} [pen]
  * @param {{surround?: string}} [options] - 'random' leaves it to the seed
- * @returns {{recipe, facesRight, surround, drawn: Set<string>, rungs: Map<string, number>,
+ * @returns {{recipe, facesRight, surround, drawn: Set<string>, hidden: Set<string>, rungs: Map<string, number>,
  *   strokes: number[][], solids: number[][], bodyWidth: number, hatchCentre: [number, number] | null}}
+ *   `bodyWidth` is the width the body was laid out to, its surround apart.
  *   `hatchCentre` is the way the hatching faces, out from the body: a unit
  *   vector, null when none was drawn.
  */
@@ -249,27 +257,50 @@ export function monsterStrokes(seed, size, pen = 0.3, { surround = 'random' } = 
     };
     return RECIPE[recipe](c, R);
   };
-  // Laid out once, then scaled and centred to fit its width and height.
-  let f = 1, dx = 0, parts = build(f, dx);
-  // The layout is linear in its scale but for a pen's choices, so two
-  // corrections bring it in.
-  for (let pass = 0; pass < 2; ++pass) {
-    const b = boundsOf(parts.flatMap((p) => p.rungs[0].flat()));
+  // Laid out once, then scaled and centred to fit its width and height. The
+  // layout is linear in its scale but for the pen's choices (a part turning
+  // to a centre line as it shrinks), so a few corrections bring it in, the
+  // later ones erring narrow so a layout that swings settles inside. Its
+  // detail counts, as claws reach past a paw. What is returned is measured.
+  let f = 1, dx = 0, parts = build(f, dx), laid = 0;
+  // The widest layout so far that fits, kept for a layout that never settles.
+  let best = null;
+  for (let pass = 0; ; ++pass) {
+    const b = boundsOf(parts.flatMap((p) => p.rungs.flat(2)));
     if (!Number.isFinite(b.x0)) break;
     const width = b.x1 - b.x0, height = -Math.min(0, b.y0);
-    const k = Math.min(width > 0 ? W / width : 1, height > 0 ? (TALLEST * size) / height : 1);
     const centre = (b.x0 + b.x1) / 2;
-    if (Math.abs(k - 1) < 0.01 && Math.abs(centre) < 0.01 * W) break;
-    f *= k;
-    dx = (dx - centre) * k;
+    laid = width;
+    const k = Math.min(width > 0 ? W / width : 1, height > 0 ? (TALLEST * size) / height : 1);
+    const inside = width <= W * 1.001 && height <= TALLEST * size * 1.001 && Math.abs(centre) < 0.001 * W;
+    if (width <= W * 1.001 && height <= TALLEST * size * 1.001 && (!best || width > best.laid)) best = { parts, laid: width };
+    if (inside && k < 1.002) break;
+    if (pass === FIT_PASSES) {
+      if (best) ({ parts, laid } = best);
+      break;
+    }
+    f *= k * (pass >= 2 ? 0.995 : 1);
+    dx = (dx - centre) * k * (pass >= 2 ? 0.995 : 1);
     parts = build(f, dx);
   }
+
+  // The surround, round where the body meets the water: fog in front of it,
+  // the rest behind.
+  let b0 = Infinity, b1 = -Infinity;
+  for (const s of parts.flatMap((p) => p.rungs[0].flat())) {
+    for (let i = 0; i < s.length; i += 2) if (s[i + 1] > -0.05 * W) { b0 = Math.min(b0, s[i]); b1 = Math.max(b1, s[i]); }
+  }
+  if (!(b1 > b0)) [b0, b1] = [-W / 2, W / 2];
+  const around = surroundStrokes(resolved, rng(seed * 101 + 7919 * 97 + 17), { width: size, base: [b0, b1], body: W }, pen);
+  if (resolved !== 'none') parts = around.front ? [around, ...parts] : [...parts, around];
 
   // Texture only once the body is wide enough for it to read as texture:
   // smaller, scales and hatching only clot what the features already say.
   const { strokes, state, hatched } = ladder(parts, pen, W >= TEXTURE * pen);
-  const drawn = new Set(), rungs = new Map();
+  const drawn = new Set(), rungs = new Map(), hidden = new Set();
   parts.forEach((p, i) => {
+    // Wholly behind what is in front of it (a neck in fog): not drawn, not lost.
+    if (!state[i].seen && p.rungs[0].length) hidden.add(p.name);
     if (!state[i].drawn) return;
     drawn.add(p.name);
     rungs.set(p.name, Math.max(rungs.get(p.name) ?? 0, state[i].top));
@@ -286,16 +317,19 @@ export function monsterStrokes(seed, size, pen = 0.3, { surround = 'random' } = 
     const n = Math.hypot(x, y) || 1;
     shade = [x / n, y / n];
   }
-  const b = boundsOf(out);
+
   return {
     recipe,
     facesRight,
     surround: resolved,
     drawn,
+    hidden,
     rungs,
     strokes: out,
     solids: facesRight ? mirror(solids) : solids,
-    bodyWidth: Number.isFinite(b.x0) ? b.x1 - b.x0 : 0,
+    // The width the body was laid out to: set by the size and the surround
+    // chosen, whatever the pen then leaves out.
+    bodyWidth: laid,
     hatchCentre: shade,
   };
 }
