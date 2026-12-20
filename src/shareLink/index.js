@@ -39,6 +39,22 @@ export function linkFor({ origin, mapParam, settings, buildId }) {
   return `${origin}/${hash}`;
 }
 
+/**
+ * Whether the outline a link asked for may still be applied: only while the
+ * boundary is what it was when the lookup began. A person who picks a place
+ * while the lookup is in flight has chosen something newer, and the link's
+ * outline (or its failure) must not override or comment on it.
+ */
+export function lookupStillCurrent(started, now) {
+  return started.bounds === now.bounds && started.selectedBoundShortName === now.selectedBoundShortName;
+}
+
+/** The outline in a Nominatim lookup response, or null when it holds none. */
+export function outlineFrom(data) {
+  const found = Array.isArray(data) ? data[0] : null;
+  return found && found.boundingbox ? found : null;
+}
+
 const UNREADABLE = { settings: null, notices: [NOTICES.unreadable], boundsRef: null };
 
 /**

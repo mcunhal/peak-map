@@ -19,7 +19,7 @@ import { getAlgorithm } from './core/algorithms/index';
 import { sheetFootprint, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { writeSvg } from './core/svgWriter';
 import { normalizeLegacyHash, readHash, pitchFromHash, withoutLinkParams } from './shareLink/hash';
-import { openLink, NOTICES } from './shareLink/index';
+import { openLink, NOTICES, lookupStillCurrent, outlineFrom } from './shareLink/index';
 import { CURRENT_SCHEMA } from './shareLink/migrations';
 import request from './lib/request';
 import { styleOf, presentResult } from './restyle';
@@ -1517,17 +1517,24 @@ function setBounds(bounds) {
  * carries; the map's name is the link's own and stays.
  */
 function loadLinkedBounds(ref) {
+  const started = { bounds: appState.bounds, selectedBoundShortName: appState.selectedBoundShortName };
+  const current = () => lookupStillCurrent(started, appState);
   request(`https://nominatim.openstreetmap.org/lookup?osm_ids=${encodeURIComponent(ref)}&format=json&polygon_geojson=1`, {
     cache: true,
     responseType: 'json',
   }).then((data) => {
-    const found = Array.isArray(data) ? data[0] : null;
-    if (!found || !found.boundingbox) throw new Error('No such outline');
+    // The (onOk, onFail) form: a throw in updateMap must not be reported as a missing outline.
+    const found = outlineFrom(data);
+    if (!current()) return;
+    if (!found) {
+      appState.linkNotices = [...appState.linkNotices, NOTICES.boundary];
+      return;
+    }
     appState.bounds = found;
     appState.selectedBoundShortName = found.display_name;
     updateMap();
-  }).catch(() => {
-    appState.linkNotices = [...appState.linkNotices, NOTICES.boundary];
+  }, () => {
+    if (current()) appState.linkNotices = [...appState.linkNotices, NOTICES.boundary];
   });
 }
 

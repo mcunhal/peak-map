@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import appState from '../appState';
 import { restoreSettings, snapshotSettings } from '../persist';
 import { CURRENT_SCHEMA } from './migrations';
-import { schemaFor, linkFor, openLink, NOTICES } from './index';
+import { schemaFor, linkFor, openLink, NOTICES, lookupStillCurrent, outlineFrom } from './index';
 import { LinkError } from './codec';
 import { readHash } from './hash';
 import { makeTrackFile } from '../gpx/trackFiles';
@@ -103,5 +103,25 @@ describe('schemaFor', () => {
     expect(schemaFor(1).keys.length).toBeGreaterThan(0);
     expect(() => schemaFor(2)).toThrow(LinkError);
     expect(() => schemaFor('toString')).toThrow(LinkError);
+  });
+});
+
+describe('the outline lookup', () => {
+  const started = { bounds: null, selectedBoundShortName: null };
+
+  it('applies while the boundary is as it was', () => {
+    expect(lookupStillCurrent(started, { bounds: null, selectedBoundShortName: null })).toBe(true);
+  });
+
+  it('is dropped once the person picked a place meanwhile', () => {
+    expect(lookupStillCurrent(started, { bounds: { osm_id: 1 }, selectedBoundShortName: 'Y' })).toBe(false);
+    expect(lookupStillCurrent(started, { bounds: null, selectedBoundShortName: 'Y' })).toBe(false);
+  });
+
+  it('reads the outline from a response, or nothing', () => {
+    expect(outlineFrom([{ boundingbox: [1, 2, 3, 4], display_name: 'X' }]).display_name).toBe('X');
+    expect(outlineFrom([])).toBeNull();
+    expect(outlineFrom([{ display_name: 'X' }])).toBeNull();
+    expect(outlineFrom(null)).toBeNull();
   });
 });
