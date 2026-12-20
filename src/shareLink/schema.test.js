@@ -21,7 +21,7 @@ describe('frozen link schema v1', () => {
       // those per layer even though defaultLayerOptions leaves them out.
       const missing = ALGORITHMS[id].options.map((o) => o.key).filter((k) => !entry.optionKeys.includes(k));
       expect(missing, `${id}: ${HOW}`).toEqual([]);
-      expect(entry.pens).toEqual(ALGORITHMS[id].pens.map((p) => p.slot));
+      expect(entry.pens, `${id}: a pen-slot change needs a new schema version`).toEqual(ALGORITHMS[id].pens.map((p) => p.slot));
     }
   });
 

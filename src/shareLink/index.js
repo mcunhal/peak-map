@@ -6,7 +6,8 @@
  */
 import { BUILD_ID } from '../buildId';
 import v1 from './schema/v1.json';
-import { encodeSettings, decodeSettings, boundsRef, LinkError } from './codec';
+import { encodeSettings, decodeSettings, boundsRef, LinkError, NewerLinkError } from './codec';
+import { validateSettings } from './validate';
 import { CURRENT_SCHEMA, migrate } from './migrations';
 import { readHash, writeHash } from './hash';
 
@@ -69,7 +70,9 @@ export function openLink(hash) {
     if (!Number.isInteger(link.v) || link.v < 1) return { ...UNREADABLE, notices: [...UNREADABLE.notices] };
     if (link.v > CURRENT_SCHEMA) return { settings: null, notices: [NOTICES.newer], boundsRef: null };
 
-    const decoded = migrate(decodeSettings(link.s, schemaFor(link.v)), link.v);
+    // Validated at the version that wrote it: the rules read that version's shape and defaults.
+    const schema = schemaFor(link.v);
+    const decoded = migrate(validateSettings(decodeSettings(link.s, schema), schema), link.v);
     // The outline is fetched after load; its reference travels beside the settings.
     const ref = boundsRef(decoded.bounds);
     const settings = { ...decoded, bounds: null };
@@ -77,7 +80,9 @@ export function openLink(hash) {
     if (link.b !== BUILD_ID) notices.push(NOTICES.olderBuild);
     if (link.t) notices.push(NOTICES.tracks);
     return { settings, notices, boundsRef: ref };
-  } catch {
+  } catch (error) {
+    // An index past a frozen table is a newer build's link, not a damaged one.
+    if (error instanceof NewerLinkError) return { settings: null, notices: [NOTICES.newer], boundsRef: null };
     return { ...UNREADABLE, notices: [...UNREADABLE.notices] };
   }
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { deflateSync, strToU8 } from 'fflate';
 import schema from './schema/v1.json';
-import { encodeSettings, decodeSettings, boundsRef, LinkError } from './codec';
+import { encodeSettings, decodeSettings, boundsRef, LinkError, NewerLinkError } from './codec';
 import { snapshotSettings, restoreSettings } from '../persist';
 import defaultState from '../appState';
 import { PRESETS, applyPreset } from '../presets';
@@ -171,6 +171,49 @@ describe('malformed payloads throw LinkError', () => {
       expect(() => decodeSettings(s, schema)).toThrow(LinkError);
     });
   }
+});
+
+describe('newer builds and hostile payloads', () => {
+  it('an index past a table is a NewerLinkError, a LinkError too', () => {
+    for (const s of [payloadOf({ zz: 1 }), payloadOf({ L: [[999]] }), payloadOf({ L: [[0, { zz: 1 }]] })]) {
+      expect(() => decodeSettings(s, schema)).toThrow(NewerLinkError);
+      expect(() => decodeSettings(s, schema)).toThrow(LinkError);
+    }
+  });
+
+  it('an index that is not one stays a plain LinkError', () => {
+    expect(() => decodeSettings(payloadOf({ '!': 1 }), schema)).toThrow(LinkError);
+    try {
+      decodeSettings(payloadOf({ '!': 1 }), schema);
+    } catch (e) {
+      expect(e).not.toBeInstanceOf(NewerLinkError);
+    }
+  });
+
+  it('a payload that inflates past the cap is refused, and a short one is not', () => {
+    // A megabyte of one byte deflates to about a kilobyte: a decompression bomb.
+    const bomb = b64url(deflateSync(strToU8(`{"a":"${'a'.repeat(1_000_000)}"}`), { level: 9 }));
+    expect(bomb.length).toBeLessThan(20000);
+    expect(() => decodeSettings(bomb, schema)).toThrow(LinkError);
+    expect(() => decodeSettings(payloadOf({}), schema)).not.toThrow();
+  });
+
+  it('a pen colour that is not hex decodes to the default pen colour', () => {
+    const idx = schema.techniques.findIndex((t) => t.name === 'contours');
+    const slot = schema.techniques[idx].pens[0];
+    for (const color of ['url(https://x)', '#abcd', 'abcdefg', 5]) {
+      const layer = decodeSettings(payloadOf({ L: [[idx, {}, [[color, 0]]]] }), schema).layers[0];
+      expect(layer.pens[slot].color, String(color)).toBe(schema.pen.color);
+    }
+  });
+
+  it('colours with alpha are not shortened, and #rgb and #rrggbb are', () => {
+    const state = fresh();
+    state.layers = [newLayer(state, 'contours', { pens: { contours: { color: '#abc', width: 0.25 } } })];
+    expect(restored(encodeState(state)).layers[0].pens.contours.color).toBe('#abc');
+    state.layers[0].pens.contours.color = '#aabbccdd';
+    expect(restored(encodeState(state)).layers[0].pens.contours.color).toBe(schema.pen.color);
+  });
 });
 
 describe('an unknown paper is skipped, the rest applies', () => {

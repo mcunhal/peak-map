@@ -15,6 +15,25 @@ export class LinkError extends Error {
   }
 }
 
+/**
+ * A link that names something past this build's tables at a version it knows: a
+ * newer build appended it. Not damage, so the person is told to reload, not that
+ * the link is broken.
+ */
+export class NewerLinkError extends LinkError {
+  constructor(message) {
+    super(message);
+    this.name = 'NewerLinkError';
+  }
+}
+
+/**
+ * The most a payload may inflate to. A real one is a few kilobytes of JSON; the
+ * cap stops a few hundred characters of deflate from expanding into gigabytes
+ * (a decompression bomb) before anything has looked at it.
+ */
+const MAX_INFLATED_BYTES = 256 * 1024;
+
 /** A real link is a few hundred characters; anything far past that is not one, and inflating it would be a waste. */
 const MAX_PAYLOAD_CHARS = 20000;
 
@@ -59,9 +78,13 @@ function differences(value, fallback) {
   return deepEqual(value, fallback) ? undefined : value;
 }
 
-const HEX = /^[0-9a-fA-F]{3,8}$/;
+// Only #rgb and #rrggbb are written without their '#'; anything else is written
+// as it is and refused on the way back in, so a link cannot smuggle in a colour
+// the app would not have made.
+const HEX = /^[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/;
 const stripHash = (color) => (typeof color === 'string' && color[0] === '#' && HEX.test(color.slice(1)) ? color.slice(1) : color);
-const addHash = (color) => (typeof color === 'string' && HEX.test(color) ? `#${color}` : color);
+/** `#rrggbb` for a stored bare hex colour, or null for anything else. */
+const addHash = (color) => (typeof color === 'string' && HEX.test(color) ? `#${color}` : null);
 
 function encodeLayer(layer, schema) {
   const index = schema.techniques.findIndex((t) => t.name === layer.technique);
@@ -149,7 +172,9 @@ function fromBase64Url(s) {
 /** A base36 table index that is really in `table`. */
 function indexIn(token, table, what) {
   const n = /^[0-9a-z]+$/.test(String(token)) ? parseInt(token, 36) : NaN;
-  if (!Number.isInteger(n) || n >= table.length) throw new LinkError(`The link names a ${what} this version does not have.`);
+  if (!Number.isInteger(n)) throw new LinkError(`The link names a ${what} this version does not have.`);
+  // Past the end of a frozen table is what a newer build writes, since tables only grow.
+  if (n >= table.length) throw new NewerLinkError(`The link names a ${what} from a newer build.`);
   return n;
 }
 
@@ -157,7 +182,7 @@ function decodeLayer(entry, position, schema) {
   if (!Array.isArray(entry) || !Number.isInteger(entry[0])) throw new LinkError('A layer in the link is malformed.');
   const [index, options = {}, pens = [], flags = 0, name = 0, mask = null] = entry;
   const table = schema.techniques[index];
-  if (!table) throw new LinkError('The link names a technique this version does not have.');
+  if (!table) throw new NewerLinkError('The link names a technique from a newer build.');
   if (!isObject(options) || !Array.isArray(pens) || (mask !== null && !isObject(mask))) {
     throw new LinkError('A layer in the link is malformed.');
   }
@@ -171,7 +196,7 @@ function decodeLayer(entry, position, schema) {
   table.pens.forEach((slot, i) => {
     const [color = 0, width = 0] = Array.isArray(pens[i]) ? pens[i] : [];
     penOut[slot] = {
-      color: color === 0 ? schema.pen.color : addHash(color),
+      color: color === 0 ? schema.pen.color : addHash(color) || schema.pen.color,
       width: width === 0 ? schema.pen.width : width,
     };
   });
@@ -193,7 +218,11 @@ export function decodeSettings(s, schema) {
   const bytes = fromBase64Url(s);
   let payload;
   try {
-    payload = JSON.parse(strFromU8(inflateSync(bytes)));
+    // With a fixed output buffer fflate stops at its end without an error, so a
+    // result that fills it means there was at least that much, and is refused.
+    const inflated = inflateSync(bytes, { out: new Uint8Array(MAX_INFLATED_BYTES) });
+    if (inflated.length >= MAX_INFLATED_BYTES) throw new LinkError('The link payload is too large.');
+    payload = JSON.parse(strFromU8(inflated));
   } catch {
     throw new LinkError('The link payload could not be read.');
   }
