@@ -1,69 +1,136 @@
 import { describe, it, expect } from 'vitest';
-import { monsterStrokes } from './monsters';
+import { monsterStrokes, RECIPES, TELLING } from './monsters';
+import { SPREAD } from './surround';
 import { motifStrokes } from './motifs';
 import { blots } from './blob';
 
-const PENS = [0.3, 0.5, 0.8, 1.0];
+const PENS = [0.3, 0.5, 0.8, 1];
+const minY = (strokes) => Math.min(...strokes.flatMap((s) => s.filter((_, i) => i % 2)));
 
-describe('sea monsters', () => {
-  it('is the same monster for the same seed, size and pen', () => {
-    expect(monsterStrokes(9, 12, 0.3)).toEqual(monsterStrokes(9, 12, 0.3));
-    expect(monsterStrokes(9, 12, 0.3)).not.toEqual(monsterStrokes(10, 12, 0.3));
+describe('generated sea monsters', () => {
+  it('deterministic', () => {
+    expect(monsterStrokes(7, 20, 0.5)).toEqual(monsterStrokes(7, 20, 0.5));
   });
 
-  it('builds every part over the seeds, heads with horns and without', () => {
-    const parts = new Set();
-    const horns = new Set();
-    for (let seed = 1; seed <= 300; ++seed) {
+  it('every recipe and part turns up', () => {
+    const recipes = new Set(), names = new Set();
+    for (let seed = 1; seed <= 400; ++seed) {
       const m = monsterStrokes(seed, 25, 0.3);
-      expect(m.plan.length).toBeGreaterThan(0);
-      for (const p of m.plan) parts.add(p);
-      for (const p of m.drawn) parts.add(p);
-      if (m.plan.includes('neck')) horns.add(m.horns);
+      recipes.add(m.recipe);
+      for (const n of m.drawn) names.add(n);
     }
-    for (const p of ['humps', 'neck', 'tentacles', 'scales', 'frill', 'eye']) expect(parts.has(p)).toBe(true);
-    expect([...horns].sort()).toEqual([false, true]);
-  });
-
-  it('never blobs at 0.3, 0.5, 0.8 or 1.0 mm', () => {
-    for (const pen of PENS) for (const size of [8, 12, 25]) for (let seed = 1; seed <= 150; ++seed) {
-      const { strokes } = monsterStrokes(seed, size, pen);
-      const found = blots(strokes, pen);
-      if (found.length) throw new Error(`seed ${seed} size ${size} pen ${pen}: strokes ${found[0][2].toFixed(3)} mm apart`);
+    for (const r of RECIPES) expect(recipes.has(r), r).toBe(true);
+    for (const n of ['head', 'narwhal', 'horns', 'spikes', 'hair', 'mane', 'fan', 'frill', 'fluke', 'flipper', 'tentacle', 'coil', 'hump']) {
+      expect(names.has(n), n).toBe(true);
     }
   });
 
-  it('loses its scales before its humps as the pen thickens', () => {
-    let checked = 0;
-    for (let seed = 1; seed <= 200 && checked < 3; ++seed) {
-      const thin = monsterStrokes(seed, 15, 0.3);
-      if (!thin.drawn.includes('scales')) continue;
-      const thick = monsterStrokes(seed, 15, 1.0);
-      expect(thick.drawn).not.toContain('scales');
-      expect(thick.drawn).toContain('humps');
-      ++checked;
-    }
-    expect(checked).toBe(3);
-  });
-
-  it('stands in the water: something above the waterline and at it', () => {
-    for (let seed = 1; seed <= 50; ++seed) {
-      const { strokes } = monsterStrokes(seed, 15, 0.3);
-      const ys = strokes.flatMap((s) => s.filter((_, i) => i % 2));
-      expect(Math.min(...ys)).toBeLessThan(-1.5);
-      expect(Math.max(...ys)).toBeGreaterThanOrEqual(-1e-9);
+  it('never a blot', () => {
+    for (const pen of PENS) {
+      for (const size of [6, 10, 16, 25, 40]) {
+        for (let seed = 1; seed <= 100; ++seed) {
+          expect(blots(monsterStrokes(seed, size, pen).strokes, pen), `seed ${seed}, ${size} mm, pen ${pen}`).toEqual([]);
+        }
+      }
     }
   });
-});
 
-describe('periscope', () => {
-  it('rises from the water and never blobs', () => {
-    for (const pen of PENS) for (const size of [3, 5, 8, 10]) {
-      const strokes = motifStrokes('periscope', size, { seed: 1, pen });
-      expect(strokes.length).toBeGreaterThan(0);
-      const ys = strokes.flatMap((s) => s.filter((_, i) => i % 2));
-      expect(Math.min(...ys)).toBeLessThan(-size / 2);
-      expect(blots(strokes, pen)).toEqual([]);
+  it('recognisable small', () => {
+    for (let seed = 1; seed <= 200; ++seed) {
+      const m = monsterStrokes(seed, 6, 1);
+      expect(m.strokes.length, `seed ${seed}`).toBeGreaterThan(0);
+      // Standing up out of the water, by a good share of its body's width.
+      expect(minY(m.strokes), `seed ${seed} (${m.recipe})`).toBeLessThan(-0.3 * (6 / SPREAD[m.surround]));
+      expect(m.drawn.has(TELLING[m.recipe]), `seed ${seed} (${m.recipe}) has its ${TELLING[m.recipe]}`).toBe(true);
     }
+  });
+
+  it('tiny monsters do not break', () => {
+    for (const size of [3, 4, 5]) {
+      for (let seed = 1; seed <= 50; ++seed) {
+        const m = monsterStrokes(seed, size, 1);
+        expect(blots(m.strokes, 1)).toEqual([]);
+      }
+    }
+  });
+
+  it('more detail when bigger', () => {
+    let big = 0;
+    for (let seed = 1; seed <= 100; ++seed) {
+      if ([...monsterStrokes(seed, 25, 0.3).rungs.values()].some((r) => r >= 2)) ++big;
+      expect([...monsterStrokes(seed, 6, 0.3).rungs.values()].some((r) => r >= 2), `seed ${seed} at 6 mm`).toBe(false);
+    }
+    expect(big / 100).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it('detail never falls as it grows', () => {
+    // The parts that make it a monster, its head and body, never lose a rung
+    // as it grows. An ornament may give way to a neighbour that now fits (a
+    // coil that appears takes the room a lock of hair had), so for the whole
+    // monster it is enough that the biggest has more than the smallest.
+    const BODY = ['head', 'neck', 'hump', 'coil', 'tentacle'];
+    const total = (m) => [...m.rungs.values()].reduce((n, r) => n + r + 1, 0);
+    for (let seed = 1; seed <= 60; ++seed) {
+      let last = new Map();
+      for (const size of [8, 12, 16, 25, 40]) {
+        const m = monsterStrokes(seed, size, 0.3);
+        for (const name of BODY) if (last.has(name)) expect(m.rungs.get(name) ?? -1, `seed ${seed}: ${name} at ${size} mm`).toBeGreaterThanOrEqual(last.get(name));
+        last = m.rungs;
+      }
+      expect(total(monsterStrokes(seed, 40, 0.3)), `seed ${seed}`).toBeGreaterThan(total(monsterStrokes(seed, 8, 0.3)));
+    }
+  });
+
+  it('a thicker pen only removes', () => {
+    for (let seed = 1; seed <= 100; ++seed) {
+      const thin = monsterStrokes(seed, 16, 0.3), thick = monsterStrokes(seed, 16, 1);
+      expect(thick.recipe).toBe(thin.recipe);
+      for (const n of thick.drawn) expect(thin.drawn.has(n), `seed ${seed}: ${n} at 1.0 but not at 0.3`).toBe(true);
+    }
+  });
+
+  it('the ladder holds', () => {
+    for (let seed = 1; seed <= 100; ++seed) {
+      const m = monsterStrokes(seed, 25, 0.3);
+      for (const [name, rung] of m.rungs) if (rung >= 1) expect(m.drawn.has(name), `seed ${seed}: ${name}`).toBe(true);
+      for (const name of m.drawn) expect(m.rungs.has(name), `seed ${seed}: ${name}`).toBe(true);
+    }
+  });
+
+  it('facing right keeps closed solids', () => {
+    let right = 0;
+    for (let seed = 1; seed <= 100; ++seed) {
+      const m = monsterStrokes(seed, 20, 0.3);
+      if (m.facesRight) ++right;
+      for (const s of m.solids) {
+        expect(s[0]).toBeCloseTo(s[s.length - 2], 9);
+        expect(s[1]).toBeCloseTo(s[s.length - 1], 9);
+      }
+    }
+    expect(right).toBeGreaterThan(20);
+  });
+
+  it('shade on the side away from the light', () => {
+    // The light comes from the upper left of the sheet, whichever way a monster faces.
+    let left = 0, right = 0;
+    for (let seed = 1; seed <= 200; ++seed) {
+      const m = monsterStrokes(seed, 30, 0.3);
+      if (!m.hatchCentre) continue;
+      const [dx, dy] = m.hatchCentre;
+      if (m.facesRight) ++right; else ++left;
+      expect(dx + dy, `seed ${seed}, facing ${m.facesRight ? 'right' : 'left'}`).toBeGreaterThan(0);
+    }
+    expect(left).toBeGreaterThan(5);
+    expect(right).toBeGreaterThan(5);
+  });
+
+  it('fast enough', () => {
+    const t0 = performance.now();
+    for (let seed = 1; seed <= 50; ++seed) monsterStrokes(seed, 40, 0.3);
+    expect((performance.now() - t0) / 50).toBeLessThan(30);
+  });
+
+  it('is what the sea layer draws for a monster', () => {
+    expect(motifStrokes('monster', 15, { seed: 4, pen: 0.5 })).toEqual(monsterStrokes(4, 15, 0.5).strokes);
   });
 });

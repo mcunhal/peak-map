@@ -107,7 +107,10 @@ export function hatch(sp, { side = -1, from = 0, to = 1, pen }) {
     const half = sp.half(t)[side > 0 ? 0 : 1];
     // Shorter than two pens, a hatch is a dot.
     if (!fits(0.35 * half, pen)) continue;
-    candidates.push([inFrame(sp, [[t, side], [t, side * 0.65]])]);
+    const group = [inFrame(sp, [[t, side], [t, side * 0.65]])];
+    // Tagged, so a monster can tell its shading from its other texture.
+    group.hatch = true;
+    candidates.push(group);
   }
   return keep(pen, candidates);
 }

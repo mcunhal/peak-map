@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fits, seedOf, mirror, rng, pick } from './draw';
-import { closestApart, blots, clearOf } from './blob';
+import { closestApart, blots, clearOf, trimClear } from './blob';
 
 describe('sea drawing kit', () => {
   it('fits a detail only with a pen width of paper between its strokes', () => {
@@ -66,5 +66,24 @@ describe('blots', () => {
     expect(clearOf([[0, 0.5, 10, 0.5]], [[0, 0, 10, 0]], 0.3)).toBe(false);
     expect(clearOf([[0, 0.7, 10, 0.7]], [[0, 0, 10, 0]], 0.3)).toBe(true);
     expect(clearOf([[4.3, 0, 4.3, 3]], [yard, [4, 0, 4, -3]], 0.3)).toBe(true);
+  });
+});
+
+describe('trimClear', () => {
+  it('breaks a line where it passes too near what is drawn', () => {
+    // A line running 0.3 under a short drawn one: broken there, kept either side.
+    const drawn = [[4, -0.3, 6, -0.3]];
+    const pieces = trimClear([[0, 0, 10, 0]], drawn, 0.66);
+    expect(pieces.length).toBe(2);
+    for (const p of pieces) expect(closestApart([p, drawn[0]])).toBeGreaterThanOrEqual(0.66 - 1e-9);
+    expect(clearOf(pieces, drawn, 0.3)).toBe(true);
+  });
+
+  it('leaves a line that keeps clear alone', () => {
+    expect(trimClear([[0, 0, 10, 0]], [[0, 5, 10, 5]], 0.66)).toEqual([[0, 0, 10, 0]]);
+  });
+
+  it('drops pieces shorter than the gap', () => {
+    expect(trimClear([[0, 0, 1, 0]], [[0.5, 0.2, 0.5, 3]], 0.66)).toEqual([]);
   });
 });

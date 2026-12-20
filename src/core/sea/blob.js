@@ -35,23 +35,51 @@ function segmentDistance(ax, ay, bx, by, cx, cy, dx, dy) {
   );
 }
 
+// Strokes are not changed once drawn, so a stroke's box is worked out once.
+const boxes = new WeakMap();
 function boxOf(s) {
+  const was = boxes.get(s);
+  if (was) return was;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let i = 0; i < s.length; i += 2) {
     x0 = Math.min(x0, s[i]); x1 = Math.max(x1, s[i]); y0 = Math.min(y0, s[i + 1]); y1 = Math.max(y1, s[i + 1]);
   }
-  return { x0, x1, y0, y1 };
+  const box = { x0, x1, y0, y1 };
+  boxes.set(s, box);
+  return box;
 }
 
-/** The least centre-line distance between two strokes; Infinity once their boxes are `limit` or more apart. */
+/**
+ * The least centre-line distance between two strokes; Infinity once their
+ * boxes are `limit` or more apart. Below `limit` the answer is exact; at or
+ * above it, it may be any value at least `limit`. Once the strokes touch
+ * (within TOUCH) it stops looking: they touch, whatever else.
+ */
 export function strokeGap(a, b, limit = Infinity) {
   const p = boxOf(a), q = boxOf(b);
   const dx = Math.max(0, p.x0 - q.x1, q.x0 - p.x1), dy = Math.max(0, p.y0 - q.y1, q.y0 - p.y1);
   if (Math.hypot(dx, dy) >= limit) return Infinity;
+  // Only b's segments that come within `limit` of a's box can be nearer than it.
+  const near = [];
+  for (let j = 2; j < b.length; j += 2) {
+    const sx0 = Math.min(b[j - 2], b[j]), sx1 = Math.max(b[j - 2], b[j]), sy0 = Math.min(b[j - 1], b[j + 1]), sy1 = Math.max(b[j - 1], b[j + 1]);
+    if (sx0 - p.x1 >= limit || p.x0 - sx1 >= limit || sy0 - p.y1 >= limit || p.y0 - sy1 >= limit) continue;
+    near.push(j);
+  }
+  if (!near.length) return Infinity;
   let best = Infinity;
-  for (let i = 2; i < a.length; i += 2) for (let j = 2; j < b.length; j += 2) {
-    const d = segmentDistance(a[i - 2], a[i - 1], a[i], a[i + 1], b[j - 2], b[j - 1], b[j], b[j + 1]);
-    if (d < best) best = d;
+  for (let i = 2; i < a.length; i += 2) {
+    const ax0 = Math.min(a[i - 2], a[i]), ax1 = Math.max(a[i - 2], a[i]), ay0 = Math.min(a[i - 1], a[i + 1]), ay1 = Math.max(a[i - 1], a[i + 1]);
+    const reach = Math.min(best, limit);
+    for (const j of near) {
+      if (Math.min(b[j - 2], b[j]) - ax1 >= reach || ax0 - Math.max(b[j - 2], b[j]) >= reach) continue;
+      if (Math.min(b[j - 1], b[j + 1]) - ay1 >= reach || ay0 - Math.max(b[j - 1], b[j + 1]) >= reach) continue;
+      const d = segmentDistance(a[i - 2], a[i - 1], a[i], a[i + 1], b[j - 2], b[j - 1], b[j], b[j + 1]);
+      if (d < best) {
+        best = d;
+        if (best <= TOUCH) return best;
+      }
+    }
   }
   return best;
 }
@@ -208,4 +236,44 @@ export function drawer(pen) {
       return true;
     },
   };
+}
+
+/**
+ * A group's strokes broken wherever they come within `gap` of a stroke
+ * already drawn, centre line to centre line: what an engraver does to a line
+ * that passes behind another, leaving paper between them. Pieces shorter
+ * than `gap` are dropped. A stroke that keeps clear comes back unchanged.
+ *
+ * @param {number[][]} group
+ * @param {number[][]} existing
+ * @param {number} gap
+ * @returns {number[][]}
+ */
+export function trimClear(group, existing, gap) {
+  const out = [];
+  for (const s of group) {
+    const near = existing.filter((o) => strokeGap(s, o, gap) < gap);
+    if (!near.length) {
+      out.push(s);
+      continue;
+    }
+    // Short steps, each kept only if all of it stays `gap` from every near stroke.
+    const pts = along(s, gap / 8);
+    let run = [];
+    const flush = () => {
+      let len = 0;
+      for (let k = 1; k < run.length; ++k) len += Math.hypot(run[k][0] - run[k - 1][0], run[k][1] - run[k - 1][1]);
+      if (run.length >= 2 && len >= gap) out.push(run.flat());
+      run = [];
+    };
+    for (let k = 1; k < pts.length; ++k) {
+      const seg = [pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1]];
+      if (near.every((o) => strokeGap(seg, o, gap) >= gap)) {
+        if (!run.length) run.push(pts[k - 1]);
+        run.push(pts[k]);
+      } else flush();
+    }
+    flush();
+  }
+  return out;
 }

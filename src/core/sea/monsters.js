@@ -1,301 +1,301 @@
 /**
- * Sea monsters generated from a seed, in side profile. Pure; mm.
+ * Sea monsters, assembled from a seed out of the parts in monsterParts.js.
+ * Pure; mm.
  *
- * The seed picks a body plan, humps of a serpent breaking the water, a long
- * neck and head, tentacles, or several of them, and then the parts: a head
- * with jaw, eye and maybe horns, a crest of spikes or hair along the neck,
- * scales on the humps, suckers on the tentacles. Each part goes in only if it
- * leaves a pen width of paper to every stroke it does not join (see blob.js),
- * so a thick pen loses scales and suckers first and the body last.
+ * The seed picks a recipe (a body plan) and every choice in it:
+ *
+ *   serpent   humps of a body breaking the water, a neck and head in front,
+ *             a tail fin rising behind
+ *   dolphin   a big head on a thick neck, the body diving and coming up again
+ *             behind as a coiled tail with a fan or a fluke
+ *   beast     a maned head and shoulders, clawed flippers on the water, a
+ *             scaly back behind
+ *   kraken    tentacles of different heights, a dome between them sometimes
+ *   tail      a single coiled tail with a fin, the old charts' favourite
+ *
+ * Every part comes in three rungs of detail (silhouette, features, texture),
+ * and the ladder adds them in that order over the whole monster: every part's
+ * silhouette first, front parts before those behind them, then every part's
+ * features, then its texture. A group goes in only if it leaves the pen room
+ * (blob.js), so a smaller monster or a thicker pen only ever loses rungs; and
+ * a part whose silhouette did not go in gets none of its detail. Parts are
+ * listed front to back, and each one drawn hides those after it.
  *
  * The anchor (0, 0) is on the waterline at the middle; y grows down. A monster
- * faces left (head at -x) unless its seed turns it round.
+ * faces left (head at -x) unless its seed turns it round; the light comes
+ * from the upper left of the sheet either way.
  */
-import { rng, between, fits, mirror, quad, cubic, join, circle } from './draw';
-import { drawer } from './blob';
+import { rng, pick, mirror } from './draw';
+import { drawer, trimClear, clearOf } from './blob';
+import { subtractPolygon } from '../clip';
+import { PARTS, retag } from './monsterParts';
+import { SPREAD, SURROUND_WEIGHTS } from './surround';
 
-export const MONSTER_PARTS = ['humps', 'neck', 'tentacles'];
+export const RECIPES = ['serpent', 'dolphin', 'beast', 'kraken', 'tail'];
 
-// ---- bands -------------------------------------------------------------------
+/** The part that says what each recipe is, kept to the smallest monster. */
+export const TELLING = { serpent: 'head', dolphin: 'head', beast: 'head', kraken: 'tentacle', tail: 'coil' };
+
+const RECIPE_WEIGHTS = { serpent: 1, dolphin: 1, beast: 1, kraken: 0.7, tail: 0.7 };
+
+/** The paper left, in pens centre to centre, where a line breaks behind another. */
+const BREAK = 2.2;
+
+/** The narrowest body, in pen widths, that is given texture (rung 2). */
+const TEXTURE = 30;
+
+/** The tallest a monster stands, as a share of its size (its width). */
+const TALLEST = 1.4;
+
+// ---------------------------------------------------------------- recipes
+//
+// A recipe lays its parts out in units of the body's width W, `a` along (the
+// head at -0.5) and `b` up, through `c.at(a, b)` and `c.scale(v)`, and returns
+// them front to back, the body before what grows on it, so an ornament never
+// takes the room a body needed. `c.make(key, place)` builds a part; parts attached to
+// others (a head on a neck, horns on a head, a fin on a tail) are placed from
+// the anchors the earlier part gives.
+
+function headOn(c, R, neck, kind, size, tilt) {
+  const { head } = neck.anchors;
+  return c.make(kind, { at: head.at, dir: tilt, scale: c.scale(size) });
+}
+
+function ornaments(c, R, head, { horns, narwhal, tilt }) {
+  const out = [];
+  const roll = R[8];
+  if (roll < horns) {
+    const { horn } = head.anchors;
+    out.push(c.make('horns.curved', { at: horn.at, dir: horn.dir, scale: c.scale(0.16 + 0.06 * R[20]) }));
+  } else if (roll < horns + narwhal) {
+    const { horn } = head.anchors;
+    out.push(c.make('horns.narwhal', { at: horn.at, dir: tilt + 0.45 + 0.2 * R[21], scale: c.scale(0.38 + 0.12 * R[22]) }));
+  }
+  return out;
+}
+
+function crestOn(c, R, edgePart, kind, height) {
+  const { crest, crestSide } = edgePart.anchors;
+  if (!crest || crest.length < 4) return [];
+  return [c.make(kind, { at: [crest[0], crest[1]], dir: 0, scale: c.scale(height * 4), edge: crest, side: crestSide, height: c.scale(height) })];
+}
+
+const RECIPE = {
+  serpent(c, R) {
+    const tilt = -0.1 + 0.35 * R[3];
+    const neck = c.make('body.neck', { at: c.at(-0.3 + 0.06 * R[0], 0), dir: 0, scale: c.scale(0.6 + 0.15 * R[1]) });
+    const head = headOn(c, R, neck, R[4] < 0.75 ? 'head.serpent' : 'head.dolphin', 0.34 + 0.06 * R[2], tilt);
+    const horns = ornaments(c, R, head, { horns: 0.3, narwhal: 0.2, tilt });
+    const crest = R[9] < 0.35 ? crestOn(c, R, neck, 'crest.spikes', 0.05) : R[9] < 0.6 ? crestOn(c, R, neck, 'crest.hair', 0.08) : [];
+    const count = 2 + Math.floor(R[5] * 2), span = 0.2 + 0.08 * R[6];
+    const humps = [], frills = [];
+    for (let i = 0; i < count; ++i) {
+      const h = c.make('body.hump', { at: c.at(-0.06 + i * span * 1.3, 0), dir: 0, scale: c.scale(span * (1 - 0.12 * i)) });
+      humps.push(h);
+      if (R[10] < 0.4) frills.push(...crestOn(c, R, h, 'fin.frill', 0.05));
+    }
+    const back = -0.06 + count * span * 1.3;
+    const tail = c.make(R[7] < 0.5 ? 'fin.fluke' : 'fin.fan', { at: c.at(back, 0), dir: Math.PI / 2 + 0.35, scale: c.scale(0.15 + 0.04 * R[11]) });
+    return [head, neck, ...humps, tail, ...horns, ...crest, ...frills];
+  },
+
+  dolphin(c, R) {
+    const tilt = -0.15 + 0.3 * R[3];
+    const neck = c.make('body.neck', { at: c.at(-0.22, 0), dir: 0, scale: c.scale(0.4 + 0.1 * R[0]) });
+    const head = headOn(c, R, neck, R[4] < 0.8 ? 'head.dolphin' : 'head.serpent', 0.36 + 0.06 * R[2], tilt);
+    const horns = ornaments(c, R, head, { horns: 0.12, narwhal: 0.08, tilt });
+    const crest = R[9] < 0.5 ? crestOn(c, R, neck, 'fin.frill', 0.06) : R[9] < 0.7 ? crestOn(c, R, neck, 'crest.spikes', 0.05) : [];
+    const hump = c.make('body.hump', { at: c.at(0.08, 0), dir: 0, scale: c.scale(0.22 + 0.05 * R[6]) });
+    const coil = c.make('body.coil', { at: c.at(0.36, 0), dir: 0, scale: c.scale(0.5 + 0.1 * R[12]) });
+    const { tip } = coil.anchors;
+    const fin = c.make(R[13] < 0.65 ? 'fin.fan' : 'fin.fluke', { at: tip.at, dir: tip.dir, scale: c.scale(0.2 + 0.05 * R[14]) });
+    return [head, neck, hump, fin, coil, ...horns, ...crest];
+  },
+
+  beast(c, R) {
+    const tilt = -0.1 + 0.25 * R[3];
+    const neck = c.make('body.neck', { at: c.at(-0.18, 0), dir: 0, scale: c.scale(0.4 + 0.08 * R[0]) });
+    const head = headOn(c, R, neck, 'head.beast', 0.33 + 0.05 * R[2], tilt);
+    const horns = ornaments(c, R, head, { horns: 0.4, narwhal: 0.15, tilt });
+    const mane = R[9] < 0.7 ? crestOn(c, R, neck, 'crest.mane', 0.14) : crestOn(c, R, neck, 'crest.hair', 0.1);
+    // The flippers reach forward from the chest, in front of the neck.
+    const flippers = [c.make('limb.flipper', { at: c.at(-0.27, 0.1), dir: 0, scale: c.scale(0.34 + 0.06 * R[15]) })];
+    if (R[16] < 0.6) flippers.push(c.make('limb.flipper', { at: c.at(-0.1, 0.06), dir: 0, scale: c.scale(0.3 + 0.06 * R[17]) }));
+    const back = c.make('body.hump', { at: c.at(0.2, 0), dir: 0, scale: c.scale(0.3 + 0.06 * R[6]) });
+    const rest = [];
+    if (R[13] < 0.45) {
+      const coil = c.make('body.coil', { at: c.at(0.45, 0), dir: 0, scale: c.scale(0.32 + 0.06 * R[12]) });
+      const { tip } = coil.anchors;
+      rest.push(c.make('fin.fan', { at: tip.at, dir: tip.dir, scale: c.scale(0.14) }), coil);
+    }
+    return [head, flippers[0], neck, ...flippers.slice(1), back, ...rest, ...horns, ...mane];
+  },
+
+  kraken(c, R) {
+    const count = 3 + Math.floor(R[14] * 4);
+    const tall = Math.floor(R[15] * count);
+    const tentacles = [];
+    for (let i = 0; i < count; ++i) {
+      const a = -0.42 + (0.84 * (i + 0.5)) / count + 0.04 * (R[24 + i] - 0.5);
+      const reach = i === tall ? 0.85 + 0.1 * R[30] : 0.45 + 0.4 * R[31 + i];
+      tentacles.push(c.make('tentacle', { at: c.at(a, 0), dir: 0, scale: c.scale(reach) }));
+    }
+    const dome = R[22] < 0.5 ? [c.make('body.hump', { at: c.at(0.02, 0), dir: 0, scale: c.scale(0.3 + 0.05 * R[23]) })] : [];
+    return [...tentacles, ...dome];
+  },
+
+  tail(c, R) {
+    const coil = c.make('body.coil', { at: c.at(0.08, 0), dir: 0, scale: c.scale(0.85 + 0.1 * R[12]) });
+    const { tip } = coil.anchors;
+    const fin = c.make(R[13] < 0.6 ? 'fin.fan' : 'fin.fluke', { at: tip.at, dir: tip.dir, scale: c.scale(0.28 + 0.06 * R[14]) });
+    const before = R[16] < 0.4 ? [c.make('body.hump', { at: c.at(-0.38, 0), dir: 0, scale: c.scale(0.2) })] : [];
+    return [coil, fin, ...before];
+  },
+};
+
+// ---------------------------------------------------------------- the ladder
+
+/** Bounds of a set of strokes. */
+function boundsOf(strokes) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const s of strokes) for (let i = 0; i < s.length; i += 2) {
+    x0 = Math.min(x0, s[i]); x1 = Math.max(x1, s[i]);
+    y0 = Math.min(y0, s[i + 1]); y1 = Math.max(y1, s[i + 1]);
+  }
+  return { x0, x1, y0, y1 };
+}
 
 /**
- * The two edges of a band laid along a centre line, `width(t)` wide at the
- * fraction t of the way along it: [left, right], each from start to end.
+ * Add the parts' rungs in ladder order: rung 0 of every part, front to back,
+ * then rung 1, then rung 2. A part's detail goes in only if some of its
+ * silhouette did; parts drawn earlier and marked `front` hide what follows.
  */
-function edges(center, width) {
-  const n = center.length / 2;
-  const left = [], right = [];
-  for (let i = 0; i < n; ++i) {
-    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
-    let tx = center[2 * b] - center[2 * a], ty = center[2 * b + 1] - center[2 * a + 1];
-    const len = Math.hypot(tx, ty) || 1;
-    tx /= len; ty /= len;
-    const w = width(n > 1 ? i / (n - 1) : 0) / 2;
-    left.push(center[2 * i] - ty * w, center[2 * i + 1] + tx * w);
-    right.push(center[2 * i] + ty * w, center[2 * i + 1] - tx * w);
-  }
-  return [left, right];
-}
-
-/** A smooth curve through `points` (Catmull-Rom), `per` segments between each two; it passes through every one. */
-function smooth(points, per) {
-  const out = [];
-  const at = (i) => points[Math.max(0, Math.min(points.length - 1, i))];
-  for (let i = 0; i + 1 < points.length; ++i) {
-    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
-    for (let k = i ? 1 : 0; k <= per; ++k) {
-      const t = k / per, t2 = t * t, t3 = t2 * t;
-      const f = (a, b, c, d) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (3 * b - a - 3 * c + d) * t3);
-      out.push(f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1]));
-    }
-  }
-  return out;
-}
-
-function backwards(poly) {
-  const out = [];
-  for (let i = poly.length - 2; i >= 0; i -= 2) out.push(poly[i], poly[i + 1]);
-  return out;
-}
-
-/** A ring: the stroke with its first point repeated at the end, unless it is there already. */
-const closeRing = (s) => (s[0] === s[s.length - 2] && s[1] === s[s.length - 1] ? s : s.concat(s[0], s[1]));
-
-/** A zigzag of spikes standing out from an edge, every other point on it. */
-function spikes(edge, from, to, height, outward) {
-  const out = [];
-  for (let i = from; i <= to; ++i) {
-    const x = edge[2 * i], y = edge[2 * i + 1];
-    if ((i - from) % 2 === 0) { out.push(x, y); continue; }
-    const a = Math.max(0, i - 1), b = Math.min(edge.length / 2 - 1, i + 1);
-    let tx = edge[2 * b] - edge[2 * a], ty = edge[2 * b + 1] - edge[2 * a + 1];
-    const len = Math.hypot(tx, ty) || 1;
-    out.push(x + outward * (ty / len) * height, y - outward * (tx / len) * height);
-  }
-  if ((to - from) % 2 === 1) out.splice(-2, 2);
-  return out;
-}
-
-/**
- * A row of little arcs whose ends sit on an edge, bulging `depth` off it:
- * towards `toward` (a point on the side they should bulge to) when given,
- * else to the side `side` of the edge's direction. Scales hang from a body's
- * outer edge like this, suckers stand off a tentacle's.
- */
-function scallop(edge, from, to, step, depth, side) {
-  const out = [];
-  for (let i = from; i + step <= to; i += step) {
-    const a = [edge[2 * i], edge[2 * i + 1]], b = [edge[2 * (i + step)], edge[2 * (i + step) + 1]];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const n = [-(b[1] - a[1]) / len * side, (b[0] - a[0]) / len * side];
-    const m = [(a[0] + b[0]) / 2 + n[0] * 2 * depth, (a[1] + b[1]) / 2 + n[1] * 2 * depth];
-    const arc = quad(a, m, b, 6);
-    out.push(...(out.length ? arc.slice(2) : arc));
-  }
-  return out;
-}
-
-// ---- parts -------------------------------------------------------------------
-
-/** A hump of the body arching out of the water and back, its inside open to the sea. */
-function hump(x0, x1, height, thick) {
-  const xm = (x0 + x1) / 2;
-  const outer = quad([x0, 0], [xm, -2 * height], [x1, 0], 18);
-  if (!thick) return { ring: outer, outer, inner: null };
-  const inner = quad([x1 - thick, 0], [xm, -2 * (height - thick)], [x0 + thick, 0], 18);
-  return { ring: closeRing(join(outer, [x1, 0, x1 - thick, 0], inner, [x0 + thick, 0, x0, 0])), outer, inner };
-}
-
-function build(seed, size, pen) {
-  const r = rng(seed * 101 + 13);
-  const W = size;
-  // Every random number is drawn here, before the pen decides anything, so a
-  // thicker pen only takes parts away and never reshuffles the monster.
-  const facesRight = r() < 0.5;
-  let neck = r() < 0.6, humps = r() < 0.6, tentacles = r() < 0.38;
-  if (!neck && !humps && !tentacles) humps = true;
-  const humpCount = 2 + Math.floor(r() * 3);
-  const humpHeight = between(r, 0.12, 0.22);
-  const bodyThick = between(r, 0.08, 0.12);
-  const scales = r() < 0.7, frillOnHumps = r() < 0.5;
-  const neckHeight = between(r, 0.5, 0.85), neckLean = between(r, 0.02, 0.12), neckBase = between(r, 0.09, 0.13), neckSway = between(r, 0.08, 0.2);
-  const headLength = between(r, 0.2, 0.28), headHeight = between(r, 0.1, 0.14);
-  const horns = r() < 0.5, hornCount = r() < 0.5 ? 1 : 2, mouthOpen = r() < 0.5;
-  const crest = r() < 0.6 ? (r() < 0.5 ? 'spikes' : 'hair') : 'none';
-  const tentacleCount = 2 + Math.floor(r() * 4);
-  const tentacleRandom = Array.from({ length: 6 }, () => [r(), r(), r(), r(), r()]);
-  const suckers = r() < 0.6;
-
-  const b = drawer(pen);
-  const drawn = new Set();
-  const details = [];
-  const fit = (w) => fits(w * W, pen);
-
-  // Where the body goes: the neck rises at the front, the humps trail behind it,
-  // tentacles take what is left (all of it, alone).
-  const neckX = -0.5 * W + 0.32 * W;
-  const humpsFrom = neck ? neckX + 0.1 * W : -0.45 * W;
-  const humpsTo = tentacles && !neck ? 0.05 * W : 0.5 * W;
-
-  if (humps) {
-    const span = (humpsTo - humpsFrom) / humpCount;
-    for (let i = 0; i < humpCount; ++i) {
-      const x0 = humpsFrom + i * span + 0.1 * span, x1 = humpsFrom + (i + 1) * span - 0.1 * span;
-      const h = humpHeight * W * (1 - 0.18 * i);
-      const thick = fit(bodyThick) && fits(x1 - x0 - 2 * bodyThick * W, pen) ? bodyThick * W : 0;
-      const hp = hump(x0, x1, h, thick);
-      if (!b.add(hp.ring)) continue;
-      drawn.add('humps');
-      if (thick && scales) details.push(() => {
-        // Scales hang from the top of the body in a scalloped row, half the
-        // body deep, so the inner edge keeps a pen width of paper below them.
-        const depth = 0.5 * thick, step = 2;
-        const spacing = Math.hypot(hp.outer[2 * step] - hp.outer[0], hp.outer[2 * step + 1] - hp.outer[1]);
-        if (!fits(depth, pen) || !fits(spacing, pen) || !fits(thick - depth, pen)) return;
-        if (b.add(scallop(hp.outer, 2, 16, step, depth, 1))) drawn.add('scales');
-      });
-      if (frillOnHumps) details.push(() => {
-        const f = 0.35 * h;
-        if (!fits(f, pen) || !fits((x1 - x0) / 9, pen)) return;
-        if (b.add(spikes(hp.outer, 4, 14, f, 1))) drawn.add('frill');
-      });
-    }
-  }
-
-  if (neck) {
-    const H = neckHeight * W;
-    const base = [neckX, 0];
-    const top = [neckX - neckLean * W, -H];
-    // The neck sways back, then forward, like a swan's.
-    const center = cubic(base, [neckX + 0.1 * W, -0.35 * H], [neckX - neckSway * W, -0.75 * H], top, 24);
-    const tb = neckBase * W, tt = 0.55 * neckBase * W;
-    const hl = headLength * W, hh = headHeight * W;
-    if (fits(tt, pen) && fits(hh, pen)) {
-      // Going up the neck, the first edge is on the +x side: the back of it.
-      const [back, front] = edges(center, (t) => tb + (tt - tb) * t);
-      const F = [front[front.length - 2], front[front.length - 1]];
-      const Bk = [back[back.length - 2], back[back.length - 1]];
-      const [tx, ty] = top;
-      const PER = 5;
-      const points = [
-        Bk, [tx + 0.05 * hl, ty - 0.85 * hh], [tx - 0.45 * hl, ty - 0.8 * hh], [tx - 0.92 * hl, ty - 0.45 * hh],
-        [tx - hl, ty - 0.1 * hh], [tx - 0.85 * hl, ty + 0.2 * hh], [tx - 0.45 * hl, ty + 0.3 * hh], F,
-      ];
-      const head = smooth(points, PER);
-      const vertex = (k) => [head[2 * k * PER], head[2 * k * PER + 1]];
-      const ring = closeRing(join(back, head, backwards(front)));
-      if (b.add(ring)) {
-        drawn.add('neck');
-        details.push(() => {
-          const re = 0.12 * hh;
-          if (fits(2 * re, pen) && b.add(circle(tx - 0.5 * hl, ty - 0.4 * hh, re, 12))) drawn.add('eye');
-        });
-        if (mouthOpen) details.push(() => {
-          const tip = vertex(4);
-          if (fits(0.3 * hh, pen) && b.add([tip[0], tip[1], tx - 0.4 * hl, ty + 0.02 * hh])) drawn.add('jaw');
-        });
-        if (horns) details.push(() => {
-          for (let k = 0; k < hornCount; ++k) {
-            const at = vertex(1 - 0.4 * k);
-            const tip = [at[0] + 0.08 * W, at[1] - 0.06 * W];
-            if (fits(0.03 * W, pen) && b.add(quad(at, [at[0] + 0.01 * W, tip[1]], tip, 6))) drawn.add('horns');
-          }
-        });
-        if (crest !== 'none') details.push(() => {
-          const f = 0.45 * tt;
-          if (!fits(f, pen)) return;
-          if (crest === 'spikes') {
-            if (b.add(spikes(back, 4, back.length / 2 - 4, f, -1))) drawn.add('frill');
-          } else {
-            for (let i = 4; i < back.length / 2 - 3; i += 3) {
-              const at = [back[2 * i], back[2 * i + 1]];
-              const strand = quad(at, [at[0] + 1.6 * f, at[1] - 0.2 * f], [at[0] + 2.2 * f, at[1] + 0.8 * f], 6);
-              if (b.add(strand)) drawn.add('frill');
-            }
-          }
-        });
+function ladder(parts, pen, textured) {
+  const d = drawer(pen);
+  const state = parts.map(() => ({ drawn: false, top: -1, hiders: [] }));
+  const hatched = [];
+  for (let rung = 0; rung < 3; ++rung) {
+    parts.forEach((p, i) => {
+      if (rung > 0 && !state[i].drawn) return;
+      if (rung === 2 && !textured) return;
+      if (rung === 0) {
+        // Recipes list parts front to back: what is drawn hides what follows.
+        for (let j = 0; j < i; ++j) if (state[j].drawn) state[i].hiders.push(...parts[j].solids);
       }
-    } else if (b.add(center)) {
-      // Too thin for two edges: the neck is one line, and the head, if it has
-      // room, a shape of its own on top of it.
-      drawn.add('neck');
-      const [tx, ty] = top;
-      if (fits(hh, pen) && fits(0.45 * hl, pen)) {
-        const head = smooth([
-          top, [tx + 0.05 * hl, ty - 0.85 * hh], [tx - 0.45 * hl, ty - 0.8 * hh], [tx - 0.92 * hl, ty - 0.45 * hh],
-          [tx - hl, ty - 0.1 * hh], [tx - 0.85 * hl, ty + 0.2 * hh], [tx - 0.45 * hl, ty + 0.3 * hh], top,
-        ], 5);
-        b.add(head);
-      } else {
-        b.add([tx, ty, tx - 0.12 * W, ty + 0.04 * W]);
+      for (const group of p.rungs[rung]) {
+        let g = group;
+        for (const ring of state[i].hiders) g = retag(group, subtractPolygon(g, ring).filter((s) => s.length >= 4));
+        let added = g.length > 0 && d.add(...g);
+        // A silhouette that crowds what is in front of it is broken where it
+        // passes behind, leaving paper between, rather than lost.
+        if (!added && rung === 0 && g.length) {
+          // Longest first; a piece that crowds another piece of it is left out.
+          const broken = trimClear(g, d.strokes, BREAK * pen).sort((a, b) => b.length - a.length);
+          const kept = [];
+          for (const piece of broken) if (clearOf([piece], d.strokes.concat(kept), pen)) kept.push(piece);
+          added = kept.length > 0 && d.add(...kept);
+          if (added) g = kept;
+        }
+        // A group may offer something smaller in its place (an eye's dot for its ring).
+        if (!added && group.fallback && group.fallback.length) {
+          let f = group.fallback;
+          for (const ring of state[i].hiders) f = subtractPolygon(f, ring).filter((s) => s.length >= 4);
+          added = f.length > 0 && d.add(...f);
+          if (added) g = f;
+        }
+        if (!added) continue;
+        if (rung === 0) state[i].drawn = true;
+        state[i].top = Math.max(state[i].top, rung);
+        if (group.hatch) hatched.push({ part: i, strokes: g });
       }
-    }
-  }
-
-  // A kraken with no neck shows the dome of its head between the arms.
-  let tentaclesFrom = neck ? neckX + 0.1 * W : -0.45 * W, tentaclesTo = humps ? 0.05 * W : 0.45 * W;
-  if (!neck && humps) { tentaclesFrom = 0.08 * W; tentaclesTo = 0.48 * W; }
-  if (tentacles && !neck && !humps) {
-    const dome = closeRing(quad([-0.14 * W, 0], [0, -0.55 * W], [0.14 * W, 0], 16));
-    if (b.add(dome)) details.push(() => {
-      const re = 0.025 * W;
-      if (!fits(2 * re, pen)) return;
-      for (const ex of [-0.06, 0.04]) if (b.add(circle(ex * W, -0.16 * W, re, 12))) drawn.add('eye');
     });
   }
-  if (tentacles) {
-    for (let i = 0; i < tentacleCount; ++i) {
-      const [ra, rb, rc, rd, re] = tentacleRandom[i];
-      const xs = tentaclesFrom + (tentaclesTo - tentaclesFrom) * (i + 0.5) / tentacleCount;
-      if (!neck && !humps && Math.abs(xs) < 0.16 * W) continue;
-      const ht = (0.3 + 0.35 * ra) * W, lean = (rb - 0.5) * 0.3 * W, curl = rc < 0.5 ? 1 : -1;
-      const tw = (0.04 + 0.04 * rd) * W;
-      const sway = (re - 0.5) * 0.25 * W;
-      const rise = cubic([xs, 0], [xs + sway, -0.35 * ht], [xs + lean - sway, -0.7 * ht], [xs + lean, -ht], 16);
-      const spiral = [];
-      const r0 = 0.07 * W;
-      // A full turn and more comes back within half its radius of itself: with
-      // no room for that the arm just hooks over, so the curl cannot blot.
-      const turns = fits(0.5 * r0, pen) ? 1.2 : 0.6;
-      const cx = xs + lean + curl * r0, cy = -ht;
-      for (let k = 1; k <= 14; ++k) {
-        // Turning on from the way the arm was going: up, then over and in.
-        const ang = (curl > 0 ? Math.PI : 0) + curl * (k / 14) * turns * 2 * Math.PI;
-        const rr = r0 * (1 - 0.6 * k / 14);
-        spiral.push(cx + rr * Math.cos(ang), cy + rr * Math.sin(ang));
-      }
-      const center = rise.concat(spiral);
-      let ok;
-      if (fits(tw, pen)) {
-        const [left, right] = edges(center, (t) => tw * (1 - t));
-        ok = b.add(closeRing(join(left, backwards(right))));
-        if (ok && suckers) details.push(() => {
-          // Suckers stand off the inside of the curl's rising arm.
-          const depth = 0.25 * tw;
-          const spacing = Math.hypot(left[8] - left[4], left[9] - left[5]);
-          if (!fits(depth, pen) || !fits(spacing, pen)) return;
-          const side = curl > 0 ? left : right;
-          if (b.add(scallop(side, 2, 11, 2, depth, curl > 0 ? 1 : -1))) drawn.add('suckers');
-        });
-      } else {
-        ok = b.add(center);
-      }
-      if (ok) drawn.add('tentacles');
-    }
-  }
-
-  for (const detail of details) detail();
-  const plan = MONSTER_PARTS.filter((p) => ({ humps, neck, tentacles })[p]);
-  return { plan, horns: neck && horns, drawn: [...drawn], facesRight, strokes: b.strokes };
+  return { strokes: d.strokes, state, hatched: hatched.flatMap((h) => h.strokes) };
 }
 
+// ---------------------------------------------------------------- monster
+
 /**
- * A sea monster for a seed, `size` mm across, drawn for a pen `pen` mm wide.
+ * A sea monster from its seed, `size` mm across, for a pen `pen` mm wide.
  *
- * @returns {{plan: string[], horns: boolean, drawn: string[], strokes: number[][]}}
- *   `plan` is the body plan the seed chose; `drawn` the parts that fitted the pen
+ * @param {number} seed
+ * @param {number} size - mm across, its surround included
+ * @param {number} [pen]
+ * @param {{surround?: string}} [options] - 'random' leaves it to the seed
+ * @returns {{recipe, facesRight, surround, drawn: Set<string>, rungs: Map<string, number>,
+ *   strokes: number[][], solids: number[][], bodyWidth: number, hatchCentre: [number, number] | null}}
+ *   `hatchCentre` is the way the hatching faces, out from the body: a unit
+ *   vector, null when none was drawn.
  */
-export function monsterStrokes(seed, size, pen = 0.3) {
-  const m = build(seed, size, pen);
-  return { plan: m.plan, horns: m.horns, drawn: m.drawn, strokes: m.facesRight ? mirror(m.strokes) : m.strokes };
+export function monsterStrokes(seed, size, pen = 0.3, { surround = 'random' } = {}) {
+  const r = rng(seed * 101 + 13);
+  // Every choice is drawn here, before the pen or the size decide anything.
+  const facesRight = r() < 0.5;
+  const recipe = pick(r, RECIPE_WEIGHTS);
+  const chosen = pick(r, SURROUND_WEIGHTS);
+  const R = Array.from({ length: 48 }, () => r());
+  const resolved = surround && surround !== 'random' && SPREAD[surround] ? surround : chosen;
+  const W = size / SPREAD[resolved];
+  // Built facing left; a right-facing monster is mirrored at the end, so its
+  // light, from the sheet's upper left, comes from the upper right as built.
+  const light = facesRight ? [1, -1] : [-1, -1];
+
+  const build = (f, dx) => {
+    let k = 0;
+    const c = {
+      at: (a, b) => [dx + f * a * W, -f * b * W],
+      scale: (v) => f * v * W,
+      make: (key, place) => PARTS[key](rng(seed * 101 + 7919 * ++k + 17), { ...place, light }, pen),
+    };
+    return RECIPE[recipe](c, R);
+  };
+  // Laid out once, then scaled and centred to fit its width and height.
+  let f = 1, dx = 0, parts = build(f, dx);
+  // The layout is linear in its scale but for a pen's choices, so two
+  // corrections bring it in.
+  for (let pass = 0; pass < 2; ++pass) {
+    const b = boundsOf(parts.flatMap((p) => p.rungs[0].flat()));
+    if (!Number.isFinite(b.x0)) break;
+    const width = b.x1 - b.x0, height = -Math.min(0, b.y0);
+    const k = Math.min(width > 0 ? W / width : 1, height > 0 ? (TALLEST * size) / height : 1);
+    const centre = (b.x0 + b.x1) / 2;
+    if (Math.abs(k - 1) < 0.01 && Math.abs(centre) < 0.01 * W) break;
+    f *= k;
+    dx = (dx - centre) * k;
+    parts = build(f, dx);
+  }
+
+  // Texture only once the body is wide enough for it to read as texture:
+  // smaller, scales and hatching only clot what the features already say.
+  const { strokes, state, hatched } = ladder(parts, pen, W >= TEXTURE * pen);
+  const drawn = new Set(), rungs = new Map();
+  parts.forEach((p, i) => {
+    if (!state[i].drawn) return;
+    drawn.add(p.name);
+    rungs.set(p.name, Math.max(rungs.get(p.name) ?? 0, state[i].top));
+  });
+  const solids = parts.filter((p, i) => state[i].drawn).flatMap((p) => p.solids);
+  const out = facesRight ? mirror(strokes) : strokes;
+  const hatch = facesRight ? mirror(hatched) : hatched;
+  // Each hatch stroke runs in from the edge it shades: the way they face, on
+  // average, is the side of the body the shading is on.
+  let shade = null;
+  if (hatch.length) {
+    let x = 0, y = 0;
+    for (const h of hatch) { x += h[0] - h[h.length - 2]; y += h[1] - h[h.length - 1]; }
+    const n = Math.hypot(x, y) || 1;
+    shade = [x / n, y / n];
+  }
+  const b = boundsOf(out);
+  return {
+    recipe,
+    facesRight,
+    surround: resolved,
+    drawn,
+    rungs,
+    strokes: out,
+    solids: facesRight ? mirror(solids) : solids,
+    bodyWidth: Number.isFinite(b.x0) ? b.x1 - b.x0 : 0,
+    hatchCentre: shade,
+  };
 }

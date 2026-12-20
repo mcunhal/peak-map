@@ -69,17 +69,49 @@ function catmull(input, per = 8, closed = false) {
   return out;
 }
 
-/** The side (1 left, -1 right) of a spine away from the light, at its middle. */
-function shadeOf(sp, light) {
-  const { normal } = sp.frame(0.5);
+/** The side (1 left, -1 right) of a spine away from the light, at t. */
+function shadeAt(sp, light, t) {
+  const { normal } = sp.frame(t);
   return normal[0] * light[0] + normal[1] * light[1] > 0 ? -1 : 1;
 }
 
+/**
+ * Hatching on the side of a spine away from the light, from `from` to `to`:
+ * where the spine turns (a loop, an S) the shaded side changes with it, so the
+ * span is cut where it does and each stretch hatched on its own side.
+ */
+function shade(sp, light, from, to, pen) {
+  const out = [];
+  const steps = Math.max(1, Math.ceil((to - from) / 0.02));
+  let start = from, side = shadeAt(sp, light, from);
+  for (let i = 1; i <= steps; ++i) {
+    const t = from + ((to - from) * i) / steps;
+    const here = i === steps ? null : shadeAt(sp, light, t);
+    if (here !== side) {
+      if (t - start > 0.02) out.push(...hatch(sp, { side, from: start, to: t, pen }));
+      start = t;
+      side = here;
+    }
+  }
+  return out;
+}
+
+/** A group's strokes replaced, its tags (a hatching's) kept. */
+export const retag = (from, strokes) => {
+  if (from.hatch) strokes.hatch = true;
+  if (from.fallback) strokes.fallback = from.fallback;
+  return strokes;
+};
+
 /** The strokes of a group above the water; empty groups dropped. */
-const aboveWater = (groups) => groups.map((g) => g.flatMap((s) => cutAtWater(s))).filter((g) => g.length);
+const aboveWater = (groups) => groups.map((g) => {
+  const out = retag(g, g.flatMap((s) => cutAtWater(s)));
+  if (g.fallback) out.fallback = g.fallback.flatMap((s) => cutAtWater(s));
+  return out;
+}).filter((g) => g.length);
 
 /** Cut every stroke of every group by a ring that hides it. */
-const hiddenBy = (groups, ring) => (ring ? groups.map((g) => subtractPolygon(g, ring).filter((s) => s.length >= 4)).filter((g) => g.length) : groups);
+export const hiddenBy = (groups, ring) => (ring ? groups.map((g) => retag(g, subtractPolygon(g, ring).filter((s) => s.length >= 4))).filter((g) => g.length) : groups);
 
 /** The finished part: strokes above the water, empty rungs kept as []. */
 function part(name, rungs, solids, front, anchors = {}) {
@@ -110,6 +142,21 @@ function alongLine(sp, u, t0, t1, n = 24) {
   const pts = [];
   for (let i = 0; i <= n; ++i) pts.push([t0 + ((t1 - t0) * i) / n, u]);
   return inFrame(sp, pts);
+}
+
+/**
+ * A line along a spine at u, kept to where it stays two pens from the edge
+ * it runs beside and from the centre side: on a taper it stops where the body
+ * grows too thin for it. None if no stretch from t0 is wide enough.
+ */
+function beltLine(sp, u, t0, t1, pen) {
+  const side = u > 0 ? 0 : 1;
+  const ok = (t) => (1 - Math.abs(u)) * sp.half(t)[side] >= 2 * pen && Math.abs(u) * sp.half(t)[side] >= 2 * pen;
+  let a = t0;
+  while (a < t1 && !ok(a)) a += 0.01;
+  let b = a;
+  while (b + 0.01 <= t1 && ok(b + 0.01)) b += 0.01;
+  return b - a >= 0.1 ? [[alongLine(sp, u, a, b)]] : [];
 }
 
 /** Plates across one edge: lines from the edge in to `u`, touching both. */
@@ -152,7 +199,7 @@ function onEdge(edge, f, side) {
 /** A neck rising from the water in a swan's S, the head's place at its top. */
 function neck(random, place, pen) {
   const back = between(random, 0.08, 0.3), lean = between(random, 0.05, 0.25), sway = between(random, 0.1, 0.3);
-  const bw = between(random, 0.2, 0.28), tw = between(random, 0.1, 0.14), rows = random() < 0.5 ? 2 : 3;
+  const bw = between(random, 0.3, 0.4), tw = between(random, 0.16, 0.22), rows = random() < 0.5 ? 2 : 3;
   const { P, F, s } = frameOf(place);
   const local = [];
   for (let i = 0; i <= 28; ++i) {
@@ -166,12 +213,13 @@ function neck(random, place, pen) {
   const top = sp.frame(1);
   // The throat is the forward side.
   const front = sp.frame(0.5).normal[0] * F[0] + sp.frame(0.5).normal[1] * F[1] > 0 ? 1 : -1;
-  const shade = shadeOf(sp, place.light || [-1, -1]);
-  const r1 = tb.lineOnly ? [] : [[alongLine(sp, front * 0.55, 0.08, 0.9)]];
+  const light = place.light || [-1, -1];
+  const r1 = tb.lineOnly ? [] : beltLine(sp, front * 0.55, 0.08, 0.9, pen);
+  // Belly plates only where they are long enough to be lines, not dots.
   const r2 = tb.lineOnly ? [] : [
-    ...plates(sp, front, 0.55, 0.1, 0.88, pen),
+    ...(fits(0.45 * Math.min(...sp.half(0.5)), pen) ? plates(sp, front, 0.55, 0.1, 0.88, pen) : []),
     ...scaleRows(sp, { from: 0.1, to: 0.85, rows, pen }),
-    ...hatch(sp, { side: shade, from: 0.05, to: 0.7, pen }),
+    ...shade(sp, light, 0.05, 0.7, pen),
   ];
   return part('neck', [tb.outline, r1, r2], [tb.ring], false, {
     head: { at: top.p, dir: place.dir || 0, width: width(1) },
@@ -182,7 +230,7 @@ function neck(random, place, pen) {
 
 /** A hump of a body breaking the water. */
 function hump(random, place, pen) {
-  const h = between(random, 0.3, 0.55), th = between(random, 0.2, 0.3), lean = between(random, -0.08, 0.08);
+  const h = between(random, 0.35, 0.6), th = between(random, 0.3, 0.42), lean = between(random, -0.08, 0.08);
   const rows = random() < 0.5 ? 2 : 3;
   const { P, s } = frameOf(place);
   const local = [];
@@ -199,10 +247,10 @@ function hump(random, place, pen) {
     return d / (e.length / 2);
   };
   const outer = mean(sp.left) > mean(sp.right) ? 1 : -1;
-  const shade = shadeOf(sp, place.light || [-1, -1]);
+  const light = place.light || [-1, -1];
   const r2 = tb.lineOnly ? [] : [
     ...scaleRows(sp, { from: 0.08, to: 0.92, rows, pen }),
-    ...hatch(sp, { side: shade, from: 0.1, to: 0.9, pen }),
+    ...shade(sp, light, 0.1, 0.9, pen),
   ];
   const crest = cutAtWater(outer > 0 ? sp.left : sp.right).sort((a, b) => b.length - a.length)[0] || [];
   return part('hump', [tb.outline, [], r2], [tb.ring], false, { crest, crestSide: outer });
@@ -214,12 +262,13 @@ function hump(random, place, pen) {
  */
 function coil(random, place, pen) {
   const flip = random() < 0.5 ? 1 : -1, k = between(random, 0.85, 1.1);
-  const bw = between(random, 0.13, 0.18), rows = random() < 0.5 ? 2 : 3;
+  const bw = between(random, 0.16, 0.22), rows = random() < 0.5 ? 2 : 3;
   const jitter = Array.from({ length: 14 }, () => [between(random, -0.015, 0.015), between(random, -0.015, 0.015)]);
   const { P, s } = frameOf(place);
   // The stem, then a loop on a circle over the back, coming down across the
   // stem and flicking forward.
-  const loop = [-20, 20, 60, 100, 140, 180, 220, 260].map((d) => [-0.17 + 0.17 * Math.cos((d * Math.PI) / 180), 0.5 + 0.17 * Math.sin((d * Math.PI) / 180)]);
+  const R0 = 0.19;
+  const loop = [-20, 20, 60, 100, 140, 180, 220, 260].map((d) => [-R0 + R0 * Math.cos((d * Math.PI) / 180), 0.3 + R0 + R0 * Math.sin((d * Math.PI) / 180)]);
   const shape = [[0, -0.12], [0, 0.12], [0, 0.3], ...loop, [-0.07, 0.31], [0.12, 0.34], [0.22, 0.45]];
   const local = catmull(shape.map(([a, b], i) => (i < 3 ? [a * flip, b] : [(a + jitter[i - 1][0]) * flip * k, 0.3 + (b - 0.3 + jitter[i - 1][1]) * k])), 6);
   const width = (t) => s * (bw * (1 - 0.75 * t) + 0.01);
@@ -227,7 +276,8 @@ function coil(random, place, pen) {
   const C = sp.center, n = C.length / 2;
   const tipFrame = sp.frame(1);
   const anchors = { tip: { at: tipFrame.p, dir: dirOf(tipFrame.tangent[0], tipFrame.tangent[1]), width: width(1) } };
-  if (!fits(width(0.5), pen)) return part('coil', [[[C]], [], []], [], false, anchors);
+  // Two edges only if the loop's hole stays open between them.
+  if (!fits(width(0.5), pen) || !fits(2 * R0 * s * k - width(0.45), pen)) return part('coil', [[[C]], [], []], [], false, anchors);
 
   // Where the tail comes back across the stem: from there on it is in front.
   const stemEnd = Math.floor(0.35 * n);
@@ -257,14 +307,14 @@ function coil(random, place, pen) {
     const back = subtractPolygon([slice(L, 0, kf), slice(R, 0, kf)], frontRing).filter((x) => x.length >= 4);
     r0 = [[frontStroke], ...back.map((x) => [x])];
   }
-  const shade = shadeOf(sp, place.light || [-1, -1]);
+  const light = place.light || [-1, -1];
   const behind = (groups, t1) => (t1 <= tf ? hiddenBy(groups, frontRing) : groups);
   const r1 = [
-    ...behind([[alongLine(sp, 0.5, 0.05, Math.min(0.95, tf - 0.02))]], 0),
-    ...(tf < 1 ? [[alongLine(sp, 0.5, tf + 0.03, 0.95)]] : []),
+    ...behind(beltLine(sp, 0.5, 0.05, Math.min(0.95, tf - 0.02), pen), 0),
+    ...(tf < 1 ? beltLine(sp, 0.5, tf + 0.03, 0.95, pen) : []),
   ];
   const r2 = [
-    ...hiddenBy([...scaleRows(sp, { from: 0.06, to: Math.min(0.9, tf), rows, pen }), ...hatch(sp, { side: shade, from: 0.05, to: Math.min(0.9, tf), pen })], frontRing),
+    ...hiddenBy([...scaleRows(sp, { from: 0.06, to: Math.min(0.9, tf), rows, pen }), ...shade(sp, light, 0.05, Math.min(0.9, tf), pen)], frontRing),
     ...(tf < 0.9 ? scaleRows(sp, { from: tf + 0.02, to: 0.9, rows, pen }) : []),
   ];
   return part('coil', [r0, r1, r2], [backRing, frontRing], false, anchors);
@@ -302,9 +352,9 @@ function tentacle(random, place, pen) {
   const { sp } = tb;
   // Visually a turn to the left winds round the left edge: suckers on the inside.
   const inside = curl > 0 ? 1 : -1;
-  const shade = shadeOf(sp, place.light || [-1, -1]);
+  const light = place.light || [-1, -1];
   const r1 = tb.lineOnly ? [] : suckers(sp, { side: inside, from: 0.25, to: 0.85, pen });
-  const r2 = tb.lineOnly ? [] : hatch(sp, { side: -inside === shade ? shade : -inside, from: 0.05, to: 0.6, pen });
+  const r2 = tb.lineOnly ? [] : shade(sp, light, 0.05, 0.6, pen);
   return part('tentacle', [tb.outline, r1, r2], [tb.ring], false);
 }
 
@@ -337,12 +387,13 @@ function fan(random, place, pen) {
     r0 = [[ring]];
   }
   const r1 = ring ? ribs(root, anchorsTip.slice(1, -1), pen) : [];
+  // The web's growth lines: arcs across the ribs at a share of their length,
+  // crossing them (a crossing is a join, not a blot).
   const r2 = [];
   if (ring) {
-    for (let i = 0; i + 1 < count; ++i) {
-      const [a0, b0] = tips[i], [a1, b1] = tips[i + 1];
-      const m = [(a0 + a1) / 2, (b0 + b1) / 2];
-      r2.push([[...P(m[0] * 0.4, m[1] * 0.4), ...P(m[0] * 0.75, m[1] * 0.75)]]);
+    for (const k of [0.45, 0.7]) {
+      const arc = catmull(tips.map(([a, b]) => [a * k, b * k]), 6).flatMap(([a, b]) => P(a, b));
+      r2.push([arc]);
     }
   }
   return part('fan', [r0, r1, r2], [ring], false);
@@ -473,7 +524,8 @@ function mane(random, place, pen) {
   const r0 = [], r1 = [], r2 = [];
   for (let i = 0; i < count; ++i) r0.push(strand((i + 0.5) / count, i, 1));
   for (let i = 0; i + 1 < count; ++i) r1.push(strand((i + 1) / count, i + 10, 0.75));
-  for (let i = 0; i < count; ++i) r2.push(strand((i + 0.75) / count, i + 20, 0.5));
+  // The short strands only where they are long enough to read as strands.
+  if (fits(0.3 * height, pen)) for (let i = 0; i < count; ++i) r2.push(strand((i + 0.75) / count, i + 20, 0.5));
   return part('mane', [r0, r1, r2], [], false);
 }
 
@@ -548,8 +600,8 @@ function flipper(random, place, pen) {
     const tip = [base[0] + dirX * len, -0.004 * s];
     r1.push([quad(base, [base[0] + dirX * len * 0.8, base[1] - 0.02 * s], tip, 8)]);
   }
-  const shade = shadeOf(arm.sp, place.light || [-1, -1]);
-  const r2 = arm.lineOnly ? [] : hatch(arm.sp, { side: shade, from: 0.15, to: 0.85, pen });
+  const light = place.light || [-1, -1];
+  const r2 = arm.lineOnly ? [] : shade(arm.sp, light, 0.15, 0.85, pen);
   const domeRing = [...dome, dome[0], dome[1]];
   return part('flipper', [r0, pawFits ? r1 : [], r2], [arm.ring, pawFits ? domeRing : null], true);
 }
@@ -572,16 +624,28 @@ function headFrom(name, random, place, pen, { profile, simple, upper, lower, eye
   // Too small for its mouth and features, a head is its plain shape with the
   // mouth shut; smaller still, the line of its brow and snout.
   const plain = !solid && fits(0.12 * s, pen) ? mapped(P, catmull(simple || profile, per, true)) : null;
-  const r0 = solid ? [[ring]] : plain ? [[plain]] : [[mapped(P, catmull(profile.slice(0, upper ? upper[0] + 1 : Math.ceil(profile.length / 2)), per))]];
+  // The line starts where the neck ends (the origin), so the two touch.
+  const r0 = solid ? [[ring]] : plain ? [[plain]] : [[mapped(P, catmull([[0, 0], ...profile.slice(1, upper ? upper[0] + 1 : Math.ceil(profile.length / 2))], per))]];
   const r1 = [];
   const r2 = [];
   if (solid) {
     const [ex, ey] = P(eye[0], eye[1]);
-    const re = eye[2] * s;
+    // The eye as big as it was drawn, or as its room inside the head allows,
+    // leaving two pens to the outline; a dot when no ring fits.
+    let room = Infinity;
+    for (let k = 2; k < ring.length; k += 2) {
+      const ax = ring[k - 2], ay = ring[k - 1], vx = ring[k] - ax, vy = ring[k + 1] - ay;
+      const t = Math.max(0, Math.min(1, ((ex - ax) * vx + (ey - ay) * vy) / (vx * vx + vy * vy || 1)));
+      room = Math.min(room, Math.hypot(ex - ax - t * vx, ey - ay - t * vy));
+    }
+    const re = Math.min(eye[2] * s, room - 2 * pen);
+    const dot = [[ex - 0.01, ey, ex + 0.01, ey]];
     if (fits(2 * re, pen)) {
-      r1.push([circle(ex, ey, re, 16)]);
+      const ringEye = [circle(ex, ey, re, 16)];
+      ringEye.fallback = dot;
+      r1.push(ringEye);
       if (fits(re, pen)) r2.push([[ex - 0.15 * re, ey, ex + 0.15 * re, ey]]);
-    } else r1.push([[ex - 0.01, ey, ex + 0.01, ey]]);
+    } else r1.push(dot);
     if (nostril) r1.push([mapped(P, catmull(nostril, 4))]);
     if (mouthLine) r1.push([mapped(P, catmull(mouthLine, 6))]);
     // Teeth along each jaw, pointing into the mouth, a zigzag on the jaw's edge.
@@ -616,7 +680,8 @@ function headFrom(name, random, place, pen, { profile, simple, upper, lower, eye
   }
   const crest = crestFrom ? mapped(P, ringLocal.slice(idx(crestFrom[0]), idx(crestFrom[1]) + 1)) : [];
   const head = { at: P(hornAt[0], hornAt[1]), dir: (place.dir || 0) + hornAt[2] };
-  return part(name, [r0, r1, r2], [solid ? ring : plain], true, { crest, crestSide: 1, horn: head, eye: P(eye[0], eye[1]) });
+  // Walking the profile over the top of the head towards the snout, outside is on the right.
+  return part(name, [r0, r1, r2], [solid ? ring : plain], true, { crest, crestSide: -1, horn: head, eye: P(eye[0], eye[1]) });
 }
 
 /** A serpent's or dragon's head: a long snout, a brow over the eye, jaws shut or gaping with teeth. */

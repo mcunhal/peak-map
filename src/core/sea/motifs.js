@@ -78,7 +78,7 @@ export function periscopeStrokes(size, pen = 0.3) {
 export function motifStrokes(kind, size, options = {}) {
   if (kind === 'boat') return shipStrokes(options.seed ?? 1, size, options.pen).strokes;
   if (kind === 'periscope') return periscopeStrokes(size, options.pen);
-  if (kind === 'monster') return monsterStrokes(options.seed ?? 1, size, options.pen).strokes;
+  if (kind === 'monster') return monsterStrokes(options.seed ?? 1, size, options.pen, { surround: options.surround }).strokes;
   const box = kind === 'whirlpool' ? whirlpoolBox(options) : (DRAWINGS[kind] || (() => []))();
   const k = size / 10;
   const water = WATERLINE[kind] ?? 8;
