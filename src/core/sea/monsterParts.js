@@ -22,7 +22,7 @@
  * rings above the water that hide the waves; `anchors` say where other parts
  * attach.
  */
-import { spine, cutAtWater, waterSolid } from './spine';
+import { spine, cutAtWater, waterSolid, selfCrossings } from './spine';
 import { scaleRows, suckers, hatch, ribs } from './texture';
 import { fits, between, quad, circle } from './draw';
 import { subtractPolygon } from '../clip';
@@ -333,21 +333,29 @@ function tentacle(random, place, pen) {
     const t = i / 20, u = 1 - t;
     local.push([0, 1].map((j) => u * u * u * c[0][j] + 3 * u * u * t * c[1][j] + 3 * u * t * t * c[2][j] + t * t * t * c[3][j]));
   }
-  // The curl: a spiral whose radius shrinks as it winds. Its turns must stay a
-  // pen apart, or the tip plots as a knot; if they would not, it hooks instead.
+  // The curl: a spiral whose radius shrinks as it winds. Its turns must keep
+  // a pen of paper between them, or the tip plots as a knot: the most turns
+  // (down to a hook) at which the tube, two pens wider, does not cross itself.
   const r0 = 0.13, width = (t) => s * (bw * Math.pow(1 - t, 0.9) + 0.012);
-  const gap = (turns) => s * r0 * 0.75 * (1 / turns) * (2 * Math.PI) / (2 * Math.PI) - width(0.95);
-  const turns = fits(gap(wantTurns), pen) ? wantTurns : Math.min(wantTurns, 0.7);
-  const [a1, b1] = local[local.length - 1], [a0, b0] = local[local.length - 2];
-  let h = Math.atan2(b1 - b0, a1 - a0), x = a1, y = b1;
-  const steps = 40, phiMax = turns * 2 * Math.PI;
-  for (let i = 1; i <= steps; ++i) {
-    const phi = (phiMax * i) / steps, rho = r0 * (1 - 0.75 * (phi / phiMax));
-    h += curl * (phiMax / steps);
-    x += rho * (phiMax / steps) * Math.cos(h);
-    y += rho * (phiMax / steps) * Math.sin(h);
-    local.push([x, y]);
-  }
+  const stem = local.slice();
+  const curled = (turns) => {
+    const out = stem.slice();
+    const [a1, b1] = stem[stem.length - 1], [a0, b0] = stem[stem.length - 2];
+    let h = Math.atan2(b1 - b0, a1 - a0), x = a1, y = b1;
+    const steps = 40, phiMax = turns * 2 * Math.PI;
+    for (let i = 1; i <= steps; ++i) {
+      const phi = (phiMax * i) / steps, rho = r0 * (1 - 0.75 * (phi / phiMax));
+      h += curl * (phiMax / steps);
+      x += rho * (phiMax / steps) * Math.cos(h);
+      y += rho * (phiMax / steps) * Math.sin(h);
+      out.push([x, y]);
+    }
+    return out;
+  };
+  let turns = wantTurns;
+  while (turns > 0.3 && selfCrossings(spine(mapped(P, curled(turns)), (t) => width(t) + 2 * pen, { caps: ['flat', 'point'] }).outline) > 0) turns -= 0.1;
+  local.length = 0;
+  local.push(...curled(Math.max(0.3, turns)));
   const tb = tube(mapped(P, local), width, pen, { caps: ['flat', 'point'], fitAt: 0.4 });
   const { sp } = tb;
   // Visually a turn to the left winds round the left edge: suckers on the inside.

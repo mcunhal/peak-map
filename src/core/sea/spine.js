@@ -211,3 +211,32 @@ export function waterSolid(outline) {
   out.push(out[0]);
   return out.flat();
 }
+
+/**
+ * How many times a stroke crosses itself: pairs of its segments, not
+ * neighbours, that cross. A closed stroke's last and first segments are
+ * neighbours. The blot check (blob.js) never compares a stroke with itself, so
+ * a tube that folds over its own curl is found here.
+ *
+ * @param {number[]} s - flat [x, y, ...] polyline
+ * @returns {number}
+ */
+export function selfCrossings(s) {
+  const k = s.length / 2;
+  const closed = k > 2 && Math.hypot(s[0] - s[s.length - 2], s[1] - s[s.length - 1]) < 1e-9;
+  const side = (ax, ay, bx, by, px, py) => (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+  let n = 0;
+  for (let i = 1; i < k; ++i) {
+    const ax = s[2 * i - 2], ay = s[2 * i - 1], bx = s[2 * i], by = s[2 * i + 1];
+    const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+    for (let j = i + 2; j < k; ++j) {
+      if (closed && i === 1 && j === k - 1) continue;
+      const cx = s[2 * j - 2], cy = s[2 * j - 1], dx = s[2 * j], dy = s[2 * j + 1];
+      if (Math.max(cx, dx) < x0 || Math.min(cx, dx) > x1 || Math.max(cy, dy) < y0 || Math.min(cy, dy) > y1) continue;
+      const d1 = side(cx, cy, dx, dy, ax, ay), d2 = side(cx, cy, dx, dy, bx, by);
+      const d3 = side(ax, ay, bx, by, cx, cy), d4 = side(ax, ay, bx, by, dx, dy);
+      if (d1 * d2 < 0 && d3 * d4 < 0) ++n;
+    }
+  }
+  return n;
+}

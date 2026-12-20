@@ -80,4 +80,38 @@ describe('monster parts', () => {
       for (const p of xy) expect(Math.abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux)).toBeLessThan(0.05 * scale);
     }
   });
+
+  it('no outline crosses itself', () => {
+    // The blot check never compares a stroke with itself, so a tube folding
+    // over its own curl is caught here. A line-only coil crosses its stem on
+    // purpose, and is left out.
+    const crossings = (s) => {
+      let n = 0;
+      const k = s.length / 2;
+      const closed = Math.hypot(s[0] - s[s.length - 2], s[1] - s[s.length - 1]) < 1e-9;
+      const side = (ax, ay, bx, by, px, py) => (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+      for (let i = 1; i < k; ++i) {
+        for (let j = i + 2; j < k; ++j) {
+          if (closed && i === 1 && j === k - 1) continue;
+          const [ax, ay, bx, by] = [s[2 * i - 2], s[2 * i - 1], s[2 * i], s[2 * i + 1]];
+          const [cx, cy, dx, dy] = [s[2 * j - 2], s[2 * j - 1], s[2 * j], s[2 * j + 1]];
+          const d1 = side(cx, cy, dx, dy, ax, ay), d2 = side(cx, cy, dx, dy, bx, by);
+          const d3 = side(ax, ay, bx, by, cx, cy), d4 = side(ax, ay, bx, by, dx, dy);
+          if (d1 * d2 < 0 && d3 * d4 < 0) ++n;
+        }
+      }
+      return n;
+    };
+    for (const name of NAMES.filter((n) => n !== 'body.coil')) {
+      for (const pen of [0.3, 0.5]) {
+        for (const scale of [10, 20, 30]) {
+          for (let seed = 1; seed <= 40; ++seed) {
+            for (const group of build(name, seed, scale, pen).rungs[0]) {
+              for (const s of group) expect(crossings(s), `${name}, seed ${seed}, scale ${scale}, pen ${pen}`).toBe(0);
+            }
+          }
+        }
+      }
+    }
+  });
 });
