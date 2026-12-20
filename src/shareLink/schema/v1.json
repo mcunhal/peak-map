@@ -376,7 +376,15 @@
         "seaWhirlOpenness",
         "seaWhales",
         "seaWhaleSize",
-        "seaSeed"
+        "seaSeed",
+        "seaBoats",
+        "seaBoatSize",
+        "seaBoatSeeds",
+        "seaPeriscopes",
+        "seaPeriscopeSize",
+        "seaMonsters",
+        "seaMonsterSize",
+        "seaMonsterSeeds"
       ],
       "optionDefaults": {
         "seaWaveStyle": 0.3,
@@ -400,7 +408,15 @@
         "seaWhirlOpenness": 1.4,
         "seaWhales": 0,
         "seaWhaleSize": 8,
-        "seaSeed": 1
+        "seaSeed": 1,
+        "seaBoats": 3,
+        "seaBoatSize": 10,
+        "seaBoatSeeds": "",
+        "seaPeriscopes": 0,
+        "seaPeriscopeSize": 5,
+        "seaMonsters": 0,
+        "seaMonsterSize": 12,
+        "seaMonsterSeeds": ""
       }
     },
     {
