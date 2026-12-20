@@ -165,6 +165,29 @@ describe('the sea layer, the review cases', () => {
     }
   });
 
+  it('draws the boats for the Motifs pen it is given', () => {
+    const w = 220, h = 140;
+    const data = new Float32Array(w * h);
+    for (let y = 0; y < h; ++y) for (let x = 0; x < w; ++x) data[y * w + x] = x > 200 ? 100 : NODATA;
+    const field = createHeightField({ width: w, height: h, data });
+    const mapper = createPageMapper(page, field);
+    const motifPoints = (width) => {
+      const layers = buildTerrainLayers({
+        field, mapper, sheetOptions: { oceanLevel: 0 },
+        layers: [{
+          id: 'L1', technique: 'sea', enabled: true, mask: null,
+          options: { oceanLevel: 0, seaWaveStyle: 0, seaBoats: 4, seaBoatSize: 15, seaBoatSeeds: '8, 11', seaSharks: 0, seaWhirlpools: 0 },
+          pens: { sea: { color: '#111', width: 0.3 }, 'sea-beads': { color: '#111', width: 0.3 }, 'sea-motifs': { color: '#111', width } },
+        }],
+      });
+      const motifs = layers.find((l) => l.id.includes('sea-motifs'));
+      return motifs ? motifs.polylines.reduce((n, s) => n + s.length / 2, 0) : 0;
+    };
+    const thin = motifPoints(0.3);
+    expect(thin).toBeGreaterThan(0);
+    expect(motifPoints(1)).toBeLessThan(thin);
+  });
+
   it('keeps boats on the sheet, not in the over-plot below it', () => {
     const lines = Array.from({ length: 30 }, (_, i) => {
       const out = [];

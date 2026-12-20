@@ -21,6 +21,7 @@
  */
 import { renderRidgelineScene } from './scene';
 import { renderTerrain, getAlgorithm } from './algorithms/index';
+import { seaPenOptions } from './algorithms/sea';
 import { buildLayers } from './layers';
 import { sheetRows, cutSea } from './heightField';
 import { heightAt } from './variables';
@@ -387,8 +388,10 @@ export function buildTerrainLayers({
     if (layer.technique === 'sea' && reliefLayer) {
       options.seaRidgeRows = optionsFromBag(reliefLayer.technique, reliefLayer.options).rowCount;
     }
-    // And the sheet on paper, to keep its boats off the over-plot below it.
+    // And the sheet on paper, to keep its boats off the over-plot below it, and
+    // its pens' widths, which its motifs are drawn and cleared for.
     if (layer.technique === 'sea') {
+      Object.assign(options, seaPenOptions(layer));
       options.seaBounds = {
         x0: mapper.offsetX, y0: mapper.offsetY,
         x1: mapper.offsetX + field.width * mapper.scale,

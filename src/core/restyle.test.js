@@ -24,6 +24,18 @@ function pensFor(variant) {
   return { terrain: pen(8, 0.1), algorithmPens, tracks: [] };
 }
 
+/**
+ * Pens `to` with the widths of `from`. A sea's pen widths are geometry (its
+ * boats are drawn for the Motifs pen, see layerKey.js), so a new width there
+ * re-renders rather than restyles; only its colours are a restyle.
+ */
+function widthsOf(to, from) {
+  const out = structuredClone(to);
+  out.terrain.width = from.terrain.width;
+  for (const k of Object.keys(out.algorithmPens)) out.algorithmPens[k].width = from.algorithmPens[k].width;
+  return out;
+}
+
 function hills(w, h, region) {
   const data = new Float32Array(w * h);
   for (let r = 0; r < h; r++) {
@@ -74,7 +86,8 @@ describe('restyling equals re-rendering', () => {
           buildTerrainLayers({ field: flatField, mapper, algorithmIds: [id], algorithmOptions: { count: 8, rowCount: 20, separation: 3, spacing: 2, ...(id === 'sea' ? seaFor(id) : {}) }, pens, drape, weightMode });
         const a = run(A);
         expect(a.length).toBeGreaterThan(0);
-        expect(same(applyPens(a, B))).toEqual(same(run(B)));
+        const to = id === 'sea' ? widthsOf(B, A) : B;
+        expect(same(applyPens(a, to))).toEqual(same(run(to)));
       });
     }
 
@@ -84,7 +97,8 @@ describe('restyling equals re-rendering', () => {
         buildHorizonLayers({ field, region, page, algorithmIds: [id], algorithmOptions: { riverCatchment: 0.3, ...seaFor(id) }, camera, pens, tracks: [], weightMode }).layers;
       const a = run(A);
       expect(a.length).toBeGreaterThan(0);
-      expect(same(applyPens(a, B))).toEqual(same(run(B)));
+      const to = id === 'sea' ? widthsOf(B, A) : B;
+      expect(same(applyPens(a, to))).toEqual(same(run(to)));
     });
   }
 

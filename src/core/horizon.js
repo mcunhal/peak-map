@@ -40,6 +40,7 @@ import { contourLevels, chooseLevels, smoothedShadeClasses } from './algorithms/
 import { blurGrid, chaikin } from './smooth';
 import { stipple, dotsAsPolylines } from './algorithms/tone';
 import { renderTerrain, getAlgorithm } from './algorithms/index';
+import { seaPenOptions } from './algorithms/sea';
 import { splitByVisibility } from './scene';
 import { heightAt } from './variables';
 import { buildLayers } from './layers';
@@ -1335,7 +1336,9 @@ export function buildHorizonLayers({
       });
       const { drawable } = page;
       const seaBounds = { x0: drawable.x, y0: drawable.y, x1: drawable.x + drawable.width, y1: drawable.y + drawable.height };
-      for (const group of definition.finish(placed, { ...options, seaBounds })) {
+      // The sea's motifs are drawn for its pens, as in the map view.
+      const pens = layer.technique === 'sea' ? seaPenOptions(layer) : {};
+      for (const group of definition.finish(placed, { ...options, seaBounds, ...pens })) {
         drawn.push({
           base: group.name, bands: [group.polylines], dots: Boolean(group.dots),
           ...(group.slot ? { slot: group.slot } : {}),

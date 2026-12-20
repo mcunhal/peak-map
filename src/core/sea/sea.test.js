@@ -118,6 +118,25 @@ describe('motifs', () => {
     }
   });
 
+  it('clears by the real pens: the gap plus half of each pen', () => {
+    const placed = placeMotifs(sheet(), [{ kind: 'shark', count: 1, size: 8 }], { seed: 1 });
+    const [m] = placed;
+    const strokes = motifStrokes(m.kind, m.size).map((s) => s.map((v, i) => v + (i % 2 ? m.y : m.x)));
+    const kept = clearMotifs(sheet(), strokes, { motifPen: 1, wavePen: 0.5 });
+    const clear = MOTIF_GAP + (1 + 0.5) / 2;
+    let nearest = Infinity;
+    for (const l of kept) for (let i = 0; i < l.length; i += 2) for (const s of strokes) {
+      for (let j = 0; j + 3 < s.length; j += 2) {
+        const [ax, ay, bx, by] = [s[j], s[j + 1], s[j + 2], s[j + 3]];
+        const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((l[i] - ax) * dx + (l[i + 1] - ay) * dy) / L));
+        nearest = Math.min(nearest, Math.hypot(l[i] - ax - t * dx, l[i + 1] - ay - t * dy));
+      }
+    }
+    expect(nearest).toBeGreaterThan(clear - 0.01);
+    expect(nearest).toBeLessThan(clear + 1);
+  });
+
   it('clears the waves round the drawing, not its box', () => {
     const placed = placeMotifs(sheet(), [{ kind: 'shark', count: 1, size: 8 }], { seed: 1 });
     const [m] = placed;

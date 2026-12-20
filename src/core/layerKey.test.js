@@ -27,6 +27,17 @@ describe('layerGeometryKey', () => {
     expect(layerGeometryKey(wider, { penWidths: true })).not.toBe(withWidths);
     expect(layerGeometryKey(wider)).toBe(key);
   });
+  it('keeps a sea layer\'s pen widths in the key: its motifs are drawn for them', () => {
+    const sea = (width) => [{ id: 'L3', technique: 'sea', enabled: true, options: {}, mask: null, pens: { sea: { color: '#111', width: 0.3 }, 'sea-motifs': { color: '#111', width } } }];
+    expect(layerGeometryKey(sea(1))).not.toBe(layerGeometryKey(sea(0.3)));
+    const recoloured = sea(0.3);
+    recoloured[0].pens['sea-motifs'].color = '#f00';
+    expect(layerGeometryKey(recoloured)).toBe(layerGeometryKey(sea(0.3)));
+    // Other layers still ignore their pens without lettering.
+    const wider = base();
+    wider[0].pens.contours.width = 0.8;
+    expect(layerGeometryKey(wider)).toBe(key);
+  });
   it('is stable under key order, nested too', () => {
     const l = base().map((x) => Object.fromEntries(Object.entries(x).reverse()));
     l[0].options = { a: 1, interval: 10 };

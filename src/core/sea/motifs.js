@@ -245,11 +245,13 @@ export const MOTIF_GAP = 0.5;
  * @param {object} [options]
  * @param {number[][]} [options.solids] - closed rings whose inside is cleared, mm
  * @param {number} [options.gap] - mm between ink
- * @param {number} [options.penWidth] - mm, of both pens
+ * @param {number} [options.motifPen] - mm, the Motifs pen's width
+ * @param {number} [options.wavePen] - mm, the width of the pen the lines are drawn with
  */
-export function clearMotifs(lines, strokes, { solids = [], gap = MOTIF_GAP, penWidth = 0.3, minPiece = 1.5 } = {}) {
+export function clearMotifs(lines, strokes, { solids = [], gap = MOTIF_GAP, motifPen = 0.3, wavePen = 0.3, minPiece = 1.5 } = {}) {
   if (!strokes.length || !lines.length) return lines;
-  let out = clearAroundStrokes(lines, strokes, gap + penWidth, { minPiece });
+  // Centre line to centre line: the gap between the inks, and half of each ink.
+  let out = clearAroundStrokes(lines, strokes, gap + (motifPen + wavePen) / 2, { minPiece });
   for (const ring of solids) out = subtractPolygon(out, ring);
   return out;
 }

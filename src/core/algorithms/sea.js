@@ -97,6 +97,8 @@ export function seaBaseLines(field, options = {}) {
 }
 
 const MIN_PIECE_MM = 1.5;
+/** A pen width in mm, or the usual 0.3 when none is known. */
+const widthOf = (w) => (Number(w) > 0 ? Number(w) : 0.3);
 function lengthOf(line) {
   let n = 0;
   for (let i = 2; i < line.length; i += 2) n += Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]);
@@ -157,6 +159,21 @@ export function migrateSeaOptions(bag) {
   return out;
 }
 
+/**
+ * The widths of a sea layer's three pens, as the options `finishSea` reads:
+ * the motifs are drawn for theirs, and cleared out of the waves and beads by
+ * the gap between the inks.
+ *
+ * @param {{penFor: (slot: string) => {width}}} layer
+ */
+export function seaPenOptions(layer) {
+  const width = (slot) => {
+    const w = Number(layer.penFor(slot).width);
+    return w > 0 ? w : 0.3;
+  };
+  return { seaMotifPen: width('sea-motifs'), seaWavePen: width('sea'), seaBeadPen: width('sea-beads') };
+}
+
 /** The box a drawn motif needs clear about its anchor, from its strokes; a little water below it at least. */
 function boxOfStrokes(strokes, size) {
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
@@ -183,7 +200,7 @@ export function finishSea(groups, options = {}) {
   const seed = Number.isFinite(options.seaSeed) ? options.seaSeed : 1;
 
   // The Motifs pen: a generated motif leaves out what that pen cannot draw.
-  const pen = Number(options.seaMotifPen) > 0 ? Number(options.seaMotifPen) : 0.3;
+  const pen = widthOf(options.seaMotifPen);
   const requests = [];
   for (const { kind, count: countKey, size: sizeKey, seeds, k } of SEA_MOTIF_OPTIONS) {
     const count = Math.min(MAX_PER_KIND, Math.max(0, Math.round(Number(options[countKey]) || 0)));
@@ -238,8 +255,8 @@ export function finishSea(groups, options = {}) {
   });
 
   return [
-    { name: 'sea', slot: 'sea', thin: false, polylines: clearMotifs(waves, motifs, { solids }) },
-    { name: 'sea-beads', slot: 'sea-beads', thin: false, dots: true, polylines: clearMotifs(beads, motifs, { solids, minPiece: 0 }) },
+    { name: 'sea', slot: 'sea', thin: false, polylines: clearMotifs(waves, motifs, { solids, motifPen: pen, wavePen: widthOf(options.seaWavePen) }) },
+    { name: 'sea-beads', slot: 'sea-beads', thin: false, dots: true, polylines: clearMotifs(beads, motifs, { solids, minPiece: 0, motifPen: pen, wavePen: widthOf(options.seaBeadPen) }) },
     { name: 'sea-motifs', slot: 'sea-motifs', thin: false, polylines: motifs, shapeOf },
   ];
 }
