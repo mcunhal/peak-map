@@ -8,6 +8,10 @@
                 @change='setOption(option, $event.target.value)'>
           <option v-for='c in option.choices' :value='c' :key='c'>{{choiceLabel(c)}}</option>
         </select>
+        <input v-else-if="option.kind === 'text'" type='text' class='option-text'
+               :value='layer.options[option.key]' :aria-label='labelOf(option)'
+               placeholder='empty: a new one each'
+               @change='setOption(option, parseText(option, $event.target.value))'>
         <label v-else-if="option.kind === 'bool'">
           <input type='checkbox' :checked='!!layer.options[option.key]' @change='setOption(option, $event.target.checked)'>
         </label>
@@ -269,6 +273,9 @@ export default {
       this.$delete(this.live, option.key);
       this.setOption(option, Number(raw));
     },
+    parseText(option, raw) {
+      return parseOptionInput(option, raw);
+    },
     onNumber(option, raw) {
       const value = parseOptionInput(option, raw);
       if (value !== undefined) this.setOption(option, value);
@@ -326,4 +333,7 @@ export default {
   margin-right 6px
 .layer-editor .option-number
   width 4.5em
+.layer-editor .option-text
+  width 100%
+  box-sizing border-box
 </style>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { seaBaseLines, finishSea } from './sea';
+import { seaBaseLines, finishSea, dealSeeds, migrateSeaOptions } from './sea';
 import { placeMotifs } from '../sea/motifs';
 import { withoutShapesUnder } from '../compass';
 import { createRowIterator } from './ridgeline';
@@ -172,7 +172,7 @@ describe('the sea layer, the review cases', () => {
       return out;
     });
     const bounds = { x0: 0, y0: 0, x1: 100, y1: 60 };
-    const placed = placeMotifs(lines, [{ kind: 'sailboat', count: 20, size: 8 }], { seed: 3, bounds });
+    const placed = placeMotifs(lines, [{ kind: 'shark', count: 20, size: 8 }], { seed: 3, bounds });
     expect(placed.length).toBeGreaterThan(0);
     for (const m of placed) {
       expect(Math.max(m.footprint[5], m.footprint[7])).toBeLessThanOrEqual(60);
@@ -186,7 +186,7 @@ describe('the sea layer, the review cases', () => {
         for (let x = 0; x <= 150; x += 0.5) out.push(x, 10 + i * gap);
         return out;
       });
-      const placed = placeMotifs(lines, [{ kind: 'sailboat', count: 2, size: 8 }, { kind: 'whirlpool', count: 2, size: 10 }], { seed: 1 });
+      const placed = placeMotifs(lines, [{ kind: 'shark', count: 2, size: 8 }, { kind: 'whirlpool', count: 2, size: 10 }], { seed: 1 });
       expect(placed.length, `gap ${gap}`).toBeGreaterThanOrEqual(3);
     }
   });
@@ -198,7 +198,7 @@ describe('the sea layer, the review cases', () => {
       return out;
     });
     const crests = (count) => {
-      const groups = finishSea([{ name: 'sea', polylines: lines }], { seaWaveStyle: 0.6, seaSailboats: count, seaRowboats: 0, seaSharks: 0, seaWhirlpools: 0 });
+      const groups = finishSea([{ name: 'sea', polylines: lines }], { seaWaveStyle: 0.6, seaBoats: count, seaSharks: 0, seaWhirlpools: 0 });
       // The crests on the nearest line, which no boat is on.
       return groups[0].polylines.filter((l) => l[1] > 66).map((l) => l[0].toFixed(3));
     };
@@ -208,7 +208,7 @@ describe('the sea layer, the review cases', () => {
   it('takes whole boats away under the compass, never part of one', () => {
     const groups = finishSea(
       [{ name: 'sea', polylines: Array.from({ length: 20 }, (_, i) => { const o = []; for (let x = 0; x <= 100; x += 0.5) o.push(x, 10 + i * 3); return o; }) }],
-      { seaSailboats: 3, seaRowboats: 0, seaSharks: 0, seaWhirlpools: 0 },
+      { seaBoats: 3, seaSharks: 0, seaWhirlpools: 0 },
     );
     const motifs = groups.find((g) => g.name === 'sea-motifs');
     expect(motifs.shapeOf.length).toBe(motifs.polylines.length);
@@ -220,5 +220,51 @@ describe('the sea layer, the review cases', () => {
     const first = motifs.shapeOf[0];
     expect(out.shapeOf.includes(first)).toBe(false);
     expect(out.polylines.length).toBe(motifs.shapeOf.filter((s) => s !== first).length);
+  });
+});
+
+describe('boat and monster seeds', () => {
+  it('deals the count round the seeds', () => {
+    expect(dealSeeds('3,8', 4, 1, 1)).toEqual([3, 8, 3, 8]);
+    const five = dealSeeds('3,8', 5, 1, 1);
+    expect(five.filter((s) => s === 3).length).toBe(3);
+    expect(five.filter((s) => s === 8).length).toBe(2);
+  });
+
+  it('reads messy lists and names', () => {
+    expect(dealSeeds(' 12,, 7, ', 2, 1, 1)).toEqual([12, 7]);
+    const named = dealSeeds('Victory', 2, 1, 1);
+    expect(named[0]).toBe(named[1]);
+    expect(Number.isFinite(named[0])).toBe(true);
+  });
+
+  it('gives every motif its own seed when the list is empty', () => {
+    const seeds = dealSeeds('', 3, 5, 1);
+    expect(new Set(seeds).size).toBe(3);
+    expect(dealSeeds('', 3, 5, 1)).toEqual(seeds);
+    expect(dealSeeds('', 3, 6, 1)).not.toEqual(seeds);
+    expect(dealSeeds('', 3, 5, 2)).not.toEqual(seeds);
+  });
+
+  it('migrates the old boat settings, and leaves new ones alone', () => {
+    const old = migrateSeaOptions({ seaSailboats: 2, seaSteamships: 1, seaSailboatSize: 8, seaSteamshipSize: 12, seaSharks: 2 });
+    expect(old).toEqual({ seaBoats: 3, seaBoatSize: 12, seaSharks: 2 });
+    const current = { seaBoats: 4, seaSharks: 1 };
+    expect(migrateSeaOptions(current)).toEqual(current);
+  });
+
+  it('draws two boats of one seed alike', () => {
+    const lines = Array.from({ length: 24 }, (_, i) => {
+      const out = [];
+      for (let x = 0; x <= 160; x += 0.5) out.push(x, 10 + i * 3);
+      return out;
+    });
+    const groups = finishSea([{ name: 'sea', polylines: lines }], { seaBoats: 2, seaBoatSeeds: '4', seaSharks: 0, seaWhirlpools: 0, seaBoatSize: 10 });
+    const motifs = groups.find((g) => g.name === 'sea-motifs');
+    const byShape = [0, 1].map((k) => motifs.polylines.filter((_, i) => motifs.shapeOf[i] === k));
+    expect(byShape[0].length).toBeGreaterThan(0);
+    // Relative to each boat's first point, the two drawings are the same.
+    const rel = (strokes) => strokes.map((s) => s.map((v, i) => +(v - strokes[0][i % 2]).toFixed(6)));
+    expect(rel(byShape[1])).toEqual(rel(byShape[0]));
   });
 });

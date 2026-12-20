@@ -148,8 +148,8 @@ export const ALGORITHM_OPTION_KEYS = {
   sea: [
     'oceanLevel', 'seaJoin', 'seaJoinEvery', 'seaRidgeRows', 'seaSpacing', 'seaCoastGap',
     'seaWaveStyle', 'seaWaveSize', 'seaSeed',
-    'seaSailboats', 'seaRowboats', 'seaSteamships', 'seaSharks', 'seaWhirlpools', 'seaWhales',
-    'seaSailboatSize', 'seaRowboatSize', 'seaSteamshipSize', 'seaSharkSize', 'seaWhirlpoolSize', 'seaWhaleSize',
+    'seaBoats', 'seaBoatSize', 'seaBoatSeeds', 'seaPeriscopes', 'seaPeriscopeSize', 'seaMonsters', 'seaMonsterSize', 'seaMonsterSeeds',
+    'seaSharks', 'seaWhirlpools', 'seaWhales', 'seaSharkSize', 'seaWhirlpoolSize', 'seaWhaleSize',
     'seaWhirlTurns', 'seaWhirlArms', 'seaWhirlOpenness',
   ],
   drainage: ['riverCatchment', 'majorFactor', 'lakes', 'minLakeShare', 'flatTolerance', 'minRiverLength', 'smoothing'],

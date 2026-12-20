@@ -474,26 +474,64 @@ export const PARAM_INFO = {
       "For the sea, when not joined: how far the wave lines stop short of the land, so they do not run into the coastline. Joined lines always touch the shore.",
     related: ['seaSpacing'],
   },
-  seaSailboats: {
-    label: "Sailboats",
+
+
+
+  seaBoats: {
+    label: "Boats",
     units: "count",
     what:
-      "For the sea: how many sailboats to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
-    related: ['seaSailboatSize', 'seaSeed'],
+      "For the sea: how many boats to scatter over the water. Each is generated from a seed, which decides everything about it: what it is (a rowing boat, a sloop, a schooner, a brig, a full-rigged ship, a galleon, a steamer, a tug, a paddle steamer or a surfaced submarine), its proportions, its rig and which way it faces. They are placed only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cleared round them. If the sea is too small for them all, as many as fit are drawn.",
+    related: ['seaBoatSeeds', 'seaBoatSize'],
   },
-  seaRowboats: {
-    label: "Rowing boats",
-    units: "count",
+  seaBoatSize: {
+    label: "Boat size",
+    units: "mm across",
     what:
-      "For the sea: how many rowing boats to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
-    related: ['seaRowboatSize', 'seaSeed'],
+      "For the sea: how wide each boat is on the paper, bowsprit included. A bigger boat gets more detail, as far as the Motifs pen allows: every part is drawn only if it leaves a pen width of clear paper to the strokes beside it, so with a thick pen portholes and sail seams go first, then sails, and a small boat with a thick pen becomes a simpler one (a ship a brig, a brig a sloop).",
+    related: ['seaBoats'],
   },
-  seaSteamships: {
-    label: "Steamships",
+  seaBoatSeeds: {
+    label: "Boat seeds",
+    units: null,
+    what:
+      "For the sea: the boats to draw, as seeds separated by commas: numbers, or words (a ship's name works). The boats are dealt round them, so 4 boats from \"3, 8\" are two of boat 3 and two of boat 8, alike. Leave it empty for a different boat each time, from the sea's seed.",
+    related: ['seaBoats', 'seaSeed'],
+  },
+  seaPeriscopes: {
+    label: "Periscopes",
     units: "count",
     what:
-      "For the sea: how many steamships to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
-    related: ['seaSteamshipSize', 'seaSeed'],
+      "For the sea: how many periscopes to scatter over the water, each with a little foam where it cuts the water. Placed like the boats.",
+    related: ['seaPeriscopeSize'],
+  },
+  seaPeriscopeSize: {
+    label: "Periscope size",
+    units: "mm tall",
+    what:
+      "For the sea: how tall each periscope stands above the water. Too thin for the Motifs pen to draw two lines, the tube is drawn as one.",
+    related: ['seaPeriscopes'],
+  },
+  seaMonsters: {
+    label: "Sea monsters",
+    units: "count",
+    what:
+      "For the sea: how many sea monsters to scatter over the water. Each is generated from a seed: humps of a serpent's body breaking the water, a long neck and head, tentacles, or several at once, with an eye, a jaw, maybe horns, a crest of spikes or hair, scales on the humps and suckers on the arms. Placed like the boats.",
+    related: ['seaMonsterSeeds', 'seaMonsterSize'],
+  },
+  seaMonsterSize: {
+    label: "Sea monster size",
+    units: "mm across",
+    what:
+      "For the sea: how wide each sea monster is on the paper. As with the boats, the Motifs pen decides how much of it is drawn: scales and suckers go first with a thick pen, then the head's details, and the body last.",
+    related: ['seaMonsters'],
+  },
+  seaMonsterSeeds: {
+    label: "Sea monster seeds",
+    units: null,
+    what:
+      "For the sea: the sea monsters to draw, as seeds separated by commas, dealt round as the boat seeds are. Leave it empty for a different monster each time.",
+    related: ['seaMonsters', 'seaSeed'],
   },
   seaSharks: {
     label: "Shark fins",
@@ -516,27 +554,9 @@ export const PARAM_INFO = {
       "For the sea: how many whales to scatter over the water. They are placed at random from the seed, only on open water (clear of the coast, the sheet edge and land in front), apart from each other, with the waves cut away beneath. If the sea is too small for them all, as many as fit are drawn.",
     related: ['seaWhaleSize', 'seaSeed'],
   },
-  seaSailboatSize: {
-    label: "Sailboat size",
-    units: "mm across",
-    what:
-      "For the sea: how wide each of these is on the paper. Each kind has its own size, so boats can be small and whirlpools large on one sheet.",
-    related: ['seaSailboats'],
-  },
-  seaRowboatSize: {
-    label: "Rowing boat size",
-    units: "mm across",
-    what:
-      "For the sea: how wide each of these is on the paper. Each kind has its own size, so boats can be small and whirlpools large on one sheet.",
-    related: ['seaRowboats'],
-  },
-  seaSteamshipSize: {
-    label: "Steamship size",
-    units: "mm across",
-    what:
-      "For the sea: how wide each of these is on the paper. Each kind has its own size, so boats can be small and whirlpools large on one sheet.",
-    related: ['seaSteamships'],
-  },
+
+
+
   seaSharkSize: {
     label: "Shark fin size",
     units: "mm across",

@@ -13,7 +13,7 @@ const PARAM_INFO_EXCEPTIONS = [
 ];
 
 const FAMILIES = ['lines', 'shading', 'water', 'rock', 'accents'];
-const KINDS = ['number', 'choice', 'bool', 'blankable'];
+const KINDS = ['number', 'choice', 'bool', 'blankable', 'text'];
 
 describe('technique metadata', () => {
   for (const [id, algorithm] of Object.entries(ALGORITHMS)) {

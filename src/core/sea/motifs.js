@@ -1,53 +1,28 @@
 /**
  * Nautical motifs for the sea layer, in paper millimetres. Pure.
  *
- * Each drawing is made in a 10-unit box and scaled to its size, with the anchor
- * (0, 0) on the waterline, so a boat sits on the wave line it was placed on.
- * The whirlpool is generated rather than drawn: arms, turns and openness shape
- * it, and the seed makes each one a little different.
+ * Every motif has its anchor (0, 0) on the waterline, so it sits on the wave
+ * line it was placed on. Boats and sea monsters are generated from a seed
+ * (ships.js, monsters.js), and so is the periscope, from its size; all three
+ * leave out what the Motifs pen is too thick to draw. The shark fin and the
+ * whale are drawings made in a 10-unit box and scaled to their size; the
+ * whirlpool is generated from its arms, turns and openness.
  */
 import { subtractPolygon } from '../clip';
 import { clearAroundStrokes } from '../wrap';
 import { quad, cubic, circle, join, rng, fits } from './draw';
 import { drawer } from './blob';
 import { monsterStrokes } from './monsters';
+import { shipStrokes } from './ships';
 
-export const MOTIF_KINDS = ['sailboat', 'rowboat', 'steamship', 'shark', 'whirlpool', 'whale'];
+export const MOTIF_KINDS = ['boat', 'periscope', 'monster', 'shark', 'whirlpool', 'whale'];
 
 const line = (...pts) => pts.flat();
 
 // Waterline of each drawing in its box.
-const WATERLINE = { sailboat: 8.3, rowboat: 7.6, steamship: 7.9, shark: 8, whirlpool: 5.5, whale: 8 };
+const WATERLINE = { shark: 8, whirlpool: 5.5, whale: 8 };
 
 const DRAWINGS = {
-  sailboat: () => [
-    line([0.8, 7.4], [9.2, 7.4], [7.9, 8.9], [2.1, 8.9], [0.8, 7.4]),
-    line([5, 7.4], [5, 0.9], [6.1, 1.2], [5, 1.5]),
-    join(quad([5.2, 1.6], [7.4, 4.2], [8.3, 7]), line([8.3, 7], [5.2, 7], [5.2, 1.6])),
-    line([4.8, 2.2], [4.8, 7], [1.9, 7], [4.8, 2.2]),
-    quad([0.2, 9.4], [1.2, 9.0], [2.2, 9.3]),
-    quad([7.8, 9.3], [8.8, 9.0], [9.8, 9.4]),
-  ],
-  rowboat: () => [
-    join(line([1.2, 6.6], [8.8, 6.6]), quad([8.8, 6.6], [8.4, 8.7], [5, 8.8]), quad([5, 8.8], [1.6, 8.7], [1.2, 6.6])),
-    circle(5, 3.4, 0.6),
-    line([5, 4], [5, 6.6]),
-    // Arms to the oarlocks on the gunwale, and the oars out into the water.
-    line([5, 4.9], [1.4, 6.6], [0.3, 8.5]),
-    line([5, 4.9], [8.6, 6.6], [9.7, 8.5]),
-    line([0, 8.2], [0.6, 8.8]),
-    line([10, 8.2], [9.4, 8.8]),
-  ],
-  steamship: () => [
-    line([0.5, 6.8], [9.5, 6.8], [8.6, 8.6], [1.6, 8.6], [0.5, 6.8]),
-    line([2.5, 6.8], [2.5, 5.6], [7, 5.6], [7, 6.8]),
-    line([4.2, 5.6], [4.4, 3.4], [5.6, 3.4], [5.8, 5.6]),
-    join(quad([5, 3.0], [4.2, 2.2], [5.2, 1.6]), quad([5.2, 1.6], [6.4, 1.0], [7.4, 1.4]), quad([7.4, 1.4], [8.4, 1.8], [9.2, 1.2])),
-    circle(2.2, 7.6, 0.25, 10),
-    circle(3.7, 7.6, 0.25, 10),
-    circle(5.2, 7.6, 0.25, 10),
-    circle(6.7, 7.6, 0.25, 10),
-  ],
   // Dorsal fin in side profile, swimming left: a strongly convex leading edge
   // up and back to a tip that points aft, then a near-straight, slightly
   // hollow trailing edge down to the water.
@@ -114,8 +89,8 @@ export function periscopeStrokes(size, pen = 0.3) {
   }
   // The lens: a tick across the front of the head.
   if (fits(0.5 * hh, pen)) b.add([-hl - 0.04 * size, -h - 0.8 * hh, -hl - 0.04 * size, -h - 0.2 * hh]);
-  b.add(quad([tw, 0], [0.3 * size, -0.09 * size], [0.55 * size, 0], 8));
-  b.add(quad([0.6 * size, 0], [0.75 * size, -0.05 * size], [0.9 * size, 0], 6));
+  b.add(quad([tw, 0], [0.25 * size, -0.08 * size], [0.45 * size, 0], 8));
+  b.add(quad([0.5 * size, 0], [0.56 * size, -0.04 * size], [0.62 * size, 0], 6));
   return b.strokes;
 }
 
@@ -127,6 +102,7 @@ export function periscopeStrokes(size, pen = 0.3) {
  * @param {object} [options] - the whirlpool's turns, arms, openness and seed
  */
 export function motifStrokes(kind, size, options = {}) {
+  if (kind === 'boat') return shipStrokes(options.seed ?? 1, size, options.pen).strokes;
   if (kind === 'periscope') return periscopeStrokes(size, options.pen);
   if (kind === 'monster') return monsterStrokes(options.seed ?? 1, size, options.pen).strokes;
   const box = kind === 'whirlpool' ? whirlpoolBox(options) : (DRAWINGS[kind] || (() => []))();
@@ -164,7 +140,9 @@ export const MAX_PER_KIND = 50;
  * spacing, so sparse lines still carry boats.
  *
  * @param {number[][]} lines - placed sea lines, millimetres
- * @param {Array<{kind, count, size}>} requests
+ * @param {Array<{kind, count, size, box?, strokes?}>} requests - a request with
+ *   its own `box` (left, right, top, bottom about the anchor) is placed by it
+ *   rather than by its kind's, and its `strokes` ride along to the placed motif
  * @param {object} [options]
  * @param {{x0, y0, x1, y1}} [options.bounds] - the sheet: boxes must lie inside it,
  *   so nothing is put in the over-plot below the bottom edge and cut in half there
@@ -222,8 +200,8 @@ export function placeMotifs(lines, requests, { seed = 1, margin = 0.8, spacing =
 
   const placed = [];
   const boxes = [];
-  for (const { kind, count, size } of requests) {
-    const b = boxOf(kind, size);
+  for (const { kind, count, size, box: drawnBox, strokes } of requests) {
+    const b = drawnBox || boxOf(kind, size);
     for (let n = 0; n < Math.min(count, MAX_PER_KIND); ++n) {
       let found = false;
       for (let attempt = 0; attempt < ATTEMPTS && !found; ++attempt) {
@@ -239,7 +217,7 @@ export function placeMotifs(lines, requests, { seed = 1, margin = 0.8, spacing =
         if (!crossed(box.x0, box.x1, box.y1 - h * 0.3, box.y1 + h * 1.5)) continue;
         boxes.push(box);
         placed.push({
-          kind, x, y, size,
+          kind, x, y, size, ...(strokes ? { strokes } : {}),
           footprint: [box.x0, box.y0, box.x1, box.y0, box.x1, box.y1, box.x0, box.y1],
         });
         found = true;

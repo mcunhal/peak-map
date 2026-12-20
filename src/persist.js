@@ -16,6 +16,7 @@
 import { GEOMETRY_INPUTS, MIXED_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS, NOT_INPUTS } from './renderInputs';
 import { ALGORITHMS } from './core/algorithms/index';
 import { defaultLayerOptions } from './core/layerOptions';
+import { migrateSeaOptions } from './core/algorithms/sea';
 import { reserveTrackIds } from './gpx/trackFiles';
 
 const STORAGE_KEY = 'peak-map.settings.v1';
@@ -87,7 +88,8 @@ function readLayers(saved) {
       }
       return {
         ...l,
-        options: { ...defaultLayerOptions(l.technique), ...(isObject(l.options) ? l.options : {}) },
+        // An old sea layer's boats are brought up to date before the defaults fill in.
+        options: { ...defaultLayerOptions(l.technique), ...(isObject(l.options) ? (l.technique === 'sea' ? migrateSeaOptions(l.options) : l.options) : {}) },
         pens,
         mask: isObject(l.mask) ? l.mask : null,
       };

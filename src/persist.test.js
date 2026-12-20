@@ -99,6 +99,20 @@ describe('persisted settings', () => {
     expect(b.layers).toEqual(appState.layers);
   });
 
+  it('turns an old sea layer\'s sailboats, rowing boats and steamships into boats', () => {
+    const b = fresh();
+    const sea = {
+      id: 'L4', technique: 'sea', name: 'Sea', pens: {},
+      options: { seaSailboats: 2, seaRowboats: 0, seaSteamships: 1, seaSailboatSize: 8, seaSteamshipSize: 12 },
+    };
+    restoreSettings(b, { version: VERSION, settings: { layers: [sea] } });
+    const options = b.layers[0].options;
+    expect(options.seaBoats).toBe(3);
+    expect(options.seaBoatSize).toBe(12);
+    expect('seaSailboats' in options).toBe(false);
+    expect('seaSteamshipSize' in options).toBe(false);
+  });
+
   it('carries the id counters on above the restored ids', () => {
     const b = fresh();
     const layers = [{ ...b.layers[0], id: 'L5' }, { ...b.layers[0], id: 'L8' }];

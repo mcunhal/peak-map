@@ -54,12 +54,17 @@ describe('shapeWaves', () => {
 
 describe('motifs', () => {
   it('draws every kind within its size', () => {
+    // A size is how wide a motif is; a tall ship or a long neck may stand
+    // higher than that, the fixed drawings never do.
+    const tall = { boat: 1.4, monster: 1.4 };
     for (const kind of MOTIF_KINDS) {
-      const strokes = motifStrokes(kind, 8, {});
-      expect(strokes.length, kind).toBeGreaterThan(0);
-      const { w, h } = extent(strokes);
-      expect(w, kind).toBeLessThanOrEqual(8.01);
-      expect(h, kind).toBeLessThanOrEqual(8.01);
+      for (let seed = 1; seed <= 20; ++seed) {
+        const strokes = motifStrokes(kind, 8, { seed });
+        expect(strokes.length, kind).toBeGreaterThan(0);
+        const { w, h } = extent(strokes);
+        expect(w, kind).toBeLessThanOrEqual(8.01);
+        expect(h, kind).toBeLessThanOrEqual(8 * (tall[kind] || 1) + 0.01);
+      }
     }
   });
 
@@ -79,7 +84,7 @@ describe('motifs', () => {
       if (i >= 6 && i <= 12) { lines.push(straight(y, 0, 40), straight(y, 60, 100)); } else lines.push(straight(y));
     }
     const ends = lines.flatMap((l) => [[l[0], l[1]], [l[l.length - 2], l[l.length - 1]]]);
-    const placed = placeMotifs(lines, [{ kind: 'sailboat', count: 3, size: 8 }, { kind: 'whirlpool', count: 2, size: 10 }], { seed: 2 });
+    const placed = placeMotifs(lines, [{ kind: 'shark', count: 3, size: 8 }, { kind: 'whirlpool', count: 2, size: 10 }], { seed: 2 });
     expect(placed.length).toBe(5);
     const box = (m) => {
       const f = m.footprint;
@@ -104,7 +109,7 @@ describe('motifs', () => {
   });
 
   it('cuts the lines away under each motif', () => {
-    const placed = placeMotifs(sheet(), [{ kind: 'sailboat', count: 1, size: 8 }], { seed: 1 });
+    const placed = placeMotifs(sheet(), [{ kind: 'shark', count: 1, size: 8 }], { seed: 1 });
     const [m] = placed;
     const f = m.footprint;
     const inside = (x, y) => x > f[0] + 0.01 && x < f[2] - 0.01 && y > f[1] + 0.01 && y < f[5] - 0.01;
@@ -114,7 +119,7 @@ describe('motifs', () => {
   });
 
   it('clears the waves round the drawing, not its box', () => {
-    const placed = placeMotifs(sheet(), [{ kind: 'sailboat', count: 1, size: 8 }], { seed: 1 });
+    const placed = placeMotifs(sheet(), [{ kind: 'shark', count: 1, size: 8 }], { seed: 1 });
     const [m] = placed;
     const strokes = motifStrokes(m.kind, m.size).map((s) => s.map((v, i) => v + (i % 2 ? m.y : m.x)));
     const kept = clearMotifs(sheet(), strokes);

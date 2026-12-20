@@ -88,6 +88,8 @@ export function deleteLayerAt(state, index) {
  */
 export function parseOptionInput(option, raw) {
   const text = String(raw === null || raw === undefined ? '' : raw).trim();
+  // Text (a list of seeds) is kept as typed, trimmed; empty is a value too.
+  if (option.kind === 'text') return text;
   if (text === '') return option.kind === 'blankable' ? '' : undefined;
   const value = Number(text);
   return Number.isFinite(value) ? value : undefined;

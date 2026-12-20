@@ -267,7 +267,7 @@ function buildSail(kind, r, b, H, L, bsFrac, pen, details) {
   if (kind === 'galleon') {
     const c = castle * H.fb;
     const xa = 0.22 * L;
-    b.add(line([xa, yOn(H.deck, xa)], [xa, yOn(H.deck, xa) - c], [H.S[0] + 0.02 * L, H.S[1] - c], H.S));
+    b.add(line([xa, yOn(H.deck, xa)], [xa, yOn(H.deck, xa) - c], [H.S[0], H.S[1] - c], H.S));
     const xf = -0.3 * L, xb = H.B[0] + 0.06 * L;
     b.add(line([xf, yOn(H.deck, xf)], [xf, yOn(H.deck, xf) - 0.5 * c], [xb, yOn(H.deck, xb) - 0.5 * c], [xb, yOn(H.deck, xb)]));
     details.push(() => {
@@ -300,7 +300,8 @@ function buildSail(kind, r, b, H, L, bsFrac, pen, details) {
     if (SQUARE[kind] && !mizzen) {
       if (squareSails(rig, mast, Math.min(squareWidth * L, 1.15 * room), levels, pen, details) > 0) core = true;
     } else {
-      const aft = masts[i + 1] ? masts[i + 1].x - mast.x : L / 2 + 0.05 * L - mast.x;
+      // Never past the stern (the leech bellies a little beyond the clew), so the boat is its size across.
+      const aft = masts[i + 1] ? masts[i + 1].x - mast.x : (L / 2 - mast.x) / 1.06;
       if (foreAftSail(rig, H, mast, Math.min(boomDesign * L, aft), gaff && !mizzen, pen, details)) core = true;
     }
   });

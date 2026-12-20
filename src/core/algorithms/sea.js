@@ -20,7 +20,8 @@
 import { isNoData } from '../heightField';
 import { createRowIterator } from './ridgeline';
 import { shapeWaves } from '../sea/waves';
-import { placeMotifs, clearMotifs, solidsOf, motifStrokes } from '../sea/motifs';
+import { placeMotifs, clearMotifs, solidsOf, motifStrokes, MAX_PER_KIND } from '../sea/motifs';
+import { seedOf } from '../sea/draw';
 
 /**
  * @param {object} field
@@ -102,14 +103,69 @@ function lengthOf(line) {
   return n;
 }
 
+/**
+ * The motifs the layer scatters, in the order they are placed. Boats and
+ * monsters are generated, one drawing per seed (see dealSeeds); `k` keeps the
+ * two from drawing the same numbers when no seeds are given.
+ */
 export const SEA_MOTIF_OPTIONS = [
-  { kind: 'sailboat', count: 'seaSailboats', size: 'seaSailboatSize' },
-  { kind: 'rowboat', count: 'seaRowboats', size: 'seaRowboatSize' },
-  { kind: 'steamship', count: 'seaSteamships', size: 'seaSteamshipSize' },
+  { kind: 'boat', count: 'seaBoats', size: 'seaBoatSize', seeds: 'seaBoatSeeds', k: 1 },
+  { kind: 'periscope', count: 'seaPeriscopes', size: 'seaPeriscopeSize' },
+  { kind: 'monster', count: 'seaMonsters', size: 'seaMonsterSize', seeds: 'seaMonsterSeeds', k: 2 },
   { kind: 'shark', count: 'seaSharks', size: 'seaSharkSize' },
   { kind: 'whirlpool', count: 'seaWhirlpools', size: 'seaWhirlpoolSize' },
   { kind: 'whale', count: 'seaWhales', size: 'seaWhaleSize' },
 ];
+
+/**
+ * The seed of each of `count` boats (or monsters) from what the user typed: a
+ * comma-separated list, dealt round, so 4 boats from `3, 8` are two of each.
+ * Blanks between commas are skipped and a word is hashed (see seedOf). With no
+ * seeds at all, each gets its own from the sea's seed, its place and `k`.
+ *
+ * @param {string} text
+ * @param {number} count
+ * @param {number} base - the sea's seed
+ * @param {number} k - a constant per kind of motif
+ * @returns {number[]}
+ */
+export function dealSeeds(text, count, base, k) {
+  const seeds = String(text ?? '').split(',').map((t) => t.trim()).filter(Boolean).map(seedOf);
+  return Array.from({ length: count }, (_, i) => (seeds.length ? seeds[i % seeds.length] : base * 7919 + i * 31 + k));
+}
+
+/** The boat settings of the layer before boats were generated: [count, size]. */
+const LEGACY_BOATS = [['seaSailboats', 'seaSailboatSize'], ['seaRowboats', 'seaRowboatSize'], ['seaSteamships', 'seaSteamshipSize']];
+
+/**
+ * A saved sea layer's options brought up to date: its sailboats, rowing boats
+ * and steamships become that many boats, at the largest of their sizes. A
+ * layer that already has boats is left as it is.
+ */
+export function migrateSeaOptions(bag) {
+  if (!bag || bag.seaBoats !== undefined || !LEGACY_BOATS.some(([count]) => count in bag)) return bag;
+  const out = { ...bag };
+  let boats = 0, size = 0;
+  for (const [count, sized] of LEGACY_BOATS) {
+    if (count in out) boats += Math.max(0, Math.round(Number(out[count]) || 0));
+    if (sized in out && Number(out[sized]) > size) size = Number(out[sized]);
+    delete out[count];
+    delete out[sized];
+  }
+  out.seaBoats = boats;
+  if (size > 0) out.seaBoatSize = size;
+  return out;
+}
+
+/** The box a drawn motif needs clear about its anchor, from its strokes; a little water below it at least. */
+function boxOfStrokes(strokes, size) {
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const s of strokes) for (let i = 0; i < s.length; i += 2) {
+    left = Math.min(left, s[i]); right = Math.max(right, s[i]);
+    top = Math.min(top, s[i + 1]); bottom = Math.max(bottom, s[i + 1]);
+  }
+  return { left, right, top, bottom: Math.max(bottom, 0.08 * size) };
+}
 
 /**
  * Shape the placed base lines into the sea, in paper millimetres.
@@ -126,11 +182,23 @@ export function finishSea(groups, options = {}) {
   const lines = (base ? base.polylines : []).filter((line) => lengthOf(line) >= MIN_PIECE_MM);
   const seed = Number.isFinite(options.seaSeed) ? options.seaSeed : 1;
 
-  const requests = SEA_MOTIF_OPTIONS.map(({ kind, count, size }) => ({
-    kind,
-    count: Math.max(0, Math.round(Number(options[count]) || 0)),
-    size: Math.max(1, Number(options[size]) || 8),
-  })).filter((request) => request.count > 0);
+  // The Motifs pen: a generated motif leaves out what that pen cannot draw.
+  const pen = Number(options.seaMotifPen) > 0 ? Number(options.seaMotifPen) : 0.3;
+  const requests = [];
+  for (const { kind, count: countKey, size: sizeKey, seeds, k } of SEA_MOTIF_OPTIONS) {
+    const count = Math.min(MAX_PER_KIND, Math.max(0, Math.round(Number(options[countKey]) || 0)));
+    const size = Math.max(1, Number(options[sizeKey]) || 8);
+    if (!count) continue;
+    if (!seeds) {
+      requests.push({ kind, count, size });
+      continue;
+    }
+    // Drawn first, so each is placed by its own outline: a tall ship needs more sky than a rowing boat.
+    for (const motifSeed of dealSeeds(options[seeds], count, seed, k)) {
+      const strokes = motifStrokes(kind, size, { seed: motifSeed, pen });
+      if (strokes.length) requests.push({ kind, count: 1, size, strokes, box: boxOfStrokes(strokes, size) });
+    }
+  }
 
   const placed = placeMotifs(lines, requests, { seed, bounds: options.seaBounds || null });
 
@@ -156,7 +224,7 @@ export function finishSea(groups, options = {}) {
   const solids = [];
   const moved = (stroke, motif) => stroke.map((v, j) => v + (j % 2 ? motif.y : motif.x));
   placed.forEach((motif, i) => {
-    const strokes = motifStrokes(motif.kind, motif.size, { ...whirl, seed: seed * 31 + i });
+    const strokes = motif.strokes || motifStrokes(motif.kind, motif.size, { ...whirl, seed: seed * 31 + i, pen });
     for (const ring of solidsOf(strokes, motif.size)) solids.push(moved(ring, motif));
     for (const stroke of strokes) {
       shapeOf.push(i);
