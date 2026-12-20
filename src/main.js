@@ -18,6 +18,7 @@ import { createPage, pointOnSheet } from './core/page';
 import { getAlgorithm } from './core/algorithms/index';
 import { sheetFootprint, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { writeSvg } from './core/svgWriter';
+import { normalizeLegacyHash, readHash, pitchFromHash } from './shareLink/hash';
 import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
 import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
@@ -105,8 +106,13 @@ appState.flyGround = () => (flyGround ? flyGround.value : null);
 function init() {
   updateSizes();
 
+  // Links from before the hash was named are bare MapLibre ones; name them so the
+  // map and the share parameters can live in one fragment.
+  const fixed = normalizeLegacyHash(location.hash);
+  if (fixed !== location.hash) history.replaceState(null, '', fixed);
+
   // A link's hash says where; without one, the place the map was left at.
-  const saved = location.hash.length > 1 ? null : loadView();
+  const saved = readHash(location.hash).map ? null : loadView();
   window.map = map = new maplibregl.Map({
     trackResize: false,
     container: 'map',
@@ -116,7 +122,7 @@ function init() {
     zoom: saved ? saved.zoom : 10.2,
     bearing: saved ? saved.bearing : 0,
     pitch: saved ? saved.pitch : 0,
-    hash: true,
+    hash: 'map',
     // The map's tilt previews the camera's look-down angle, 90 - pitch, and a
     // steep look down is a shallow pitch; 85 is as far as the map will lean.
     maxPitch: 85,
@@ -148,8 +154,9 @@ function init() {
   //
   // Read from the link itself, not from the map: whether the map has applied the
   // hash's pitch by the time it fires 'load' is a race, and losing it put the
-  // look-down back to 90 with the map tilted to 76.
-  const linkPitch = Number((location.hash.match(/^#[^/]+\/[^/]+\/[^/]+\/[^/]+\/([\d.]+)/) || [])[1]) || 0;
+  // look-down back to 90 with the map tilted to 76. The pitch is the fifth field of
+  // the named `map=` parameter, which the legacy rewrite above has already put there.
+  const linkPitch = pitchFromHash(location.hash);
   map.once('load', () => {
     if (linkPitch > 0.05) {
       const lookDown = Math.round((90 - Math.min(85, linkPitch)) * 2) / 2;
