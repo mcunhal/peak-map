@@ -348,6 +348,48 @@ Spec "Phase 4b"; plan `docs/superpowers/plans/2026-12-15-fly-camera.md`.
   latitude's metres per degree puts it tens of km off. `fitBounds` gets the
   map's bearing, or it turns the map north up under a camera that did not turn.
 
+## Share links are a format
+
+A link (`#map=…&v=<n>&b=<build>&s=<payload>`) is read years after it is made, so
+treat its encoding like a file format. Spec:
+`docs/superpowers/specs/2026-12-20-share-link-qr-design.md`.
+
+| Module | Job |
+|---|---|
+| `shareLink/hash.js` | The page address: named `map=` hash, `v`, `b`, `s`, old bare hashes |
+| `shareLink/linkKeys.js` | `LINK_EXCLUDED` (`trackFiles`, panel state, `nextLayerId`, `presetId`, `selectedBoundShortName`) and `linkKeysOf` |
+| `shareLink/codec.js` | Diff against the version's frozen defaults, positional keys, `fflate` (sync: the link is restored before the first render) |
+| `shareLink/migrations.js` | One step per version bump, shared by links and saved settings |
+| `shareLink/index.js` | `linkFor`, `openLink`, the notices, boundary lookup guard (`lookupStillCurrent`) |
+| `shareLink/schema/v<n>.json` | Frozen keys, `optionKeys` and defaults of that version |
+| `shareLink/__fixtures__/` | Frozen real links; `scripts/writeLinkFixtures.mjs` writes them and refuses to overwrite |
+| `buildId.js`, `scripts/treeState.mjs` | Build ID: git short hash, `-dirty` exactly when `requireCleanTree.mjs` would block |
+
+- **A link stores only differences from that schema version's frozen defaults**
+  (`schema/v<n>.json`), never the app's current ones, so changing an app default
+  never changes an old link. Layer `optionKeys` include the sheet pen-default keys
+  (spacing, dotSpacing, dotLength) but `optionDefaults` omits them: absent means
+  inherit the sheet value.
+- **A new setting or option** means `node_modules/.bin/vite-node
+  scripts/freezeLinkSchema.mjs --append`. The schema test tells you.
+- **A new schema version** (copy the file to `v<n+1>.json`, add the migration, bump
+  `CURRENT_SCHEMA`, add fixtures) is needed to rename or remove a key, change a
+  value's meaning or units, or rename or merge a technique.
+- **Released schema files, fixtures and migrations are never edited.**
+- **The size test is a budget.** Presets must fit QR v11 (251 characters at
+  `maps.ai-forged.uk`, ECC M; measured 181 to 214), "busy" v15 (412). A failure is
+  discussed, never fixed by dropping settings.
+- **Boundaries travel as `{osm: 'R…'}`**, re-fetched from Nominatim lookup without
+  moving the view; a stale lookup never overrides a newer pick.
+- **`restoreSettings` migrates saved versions 1..`CURRENT_SCHEMA`**, returns false
+  for newer or invalid ones, and never throws. `mapName` and
+  `selectedBoundShortName` (null or string) are restored via `NULL_OR_STRING`.
+- **The notices bar sits in the left column's flow** under the control row, because
+  a link opens with the settings panel closed; the place search is offset by
+  `--notice-h`.
+- **`npm run deploy` refuses a dirty tree.** The dirty rule ignores untracked
+  `.claude/`, `review-out/`, `.superpowers/` and `vite.config.js.timestamp-*.mjs`.
+
 ## Layout
 
 | Path | What lives there |
