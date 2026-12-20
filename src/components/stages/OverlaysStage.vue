@@ -12,6 +12,42 @@
       </div>
     </div>
 
+    <h3>QR code</h3>
+    <div class='row'>
+      <div class='col'>QR code linking to this map<param-info k='showQr'></param-info></div>
+      <div class='col c-2'>
+        <input type='checkbox' v-model='showQr'>
+        <select v-model='qrCorner' :disabled='!showQr'>
+          <option v-for='c in compassCorners' :value='c' :key='c' :disabled='showCompass && c === compassCorner'>{{c}}</option>
+        </select>
+        <input type='number' step='1' min='10' v-model.number='qrSize' :disabled='!showQr' title='Side in mm, quiet zone included'> mm
+      </div>
+    </div>
+    <div class='row'>
+      <div class='col'>Pen and caption</div>
+      <div class='col c-2'>
+        <input type='color' v-model='qrColor' :disabled='!showQr'>
+        <input type='number' step='0.05' min='0.05' v-model.number='qrPenWidth' :disabled='!showQr'> mm
+        <label><input type='checkbox' v-model='qrCaption' :disabled='!showQr'> "scan to open"</label>
+      </div>
+    </div>
+    <div class='row qr-note' v-if='showQr && qrInfo'>
+      <div class='hint qr-hint'>
+        <template v-if='qrInfo.tooBig'>
+          <span class='qr-warn'>Not drawn: the link needs a version {{qrInfo.version}} code, above the 15 a plotter can draw reliably.</span>
+        </template>
+        <template v-else>
+          Version {{qrInfo.version}}, {{qrInfo.modules}}×{{qrInfo.modules}} modules of {{qrInfo.module.toFixed(2)}} mm.
+          <span class='qr-warn' v-if='qrInfo.module < qrPenWidth'>The pen is wider than a module, so the code will not scan: make it bigger or use a finer pen.</span>
+          <span class='qr-warn' v-else-if='qrInfo.version > 11'>A dense code: a bigger one scans more easily.</span>
+        </template>
+        <span v-if='qrInfo.room.length'>Taking the room: {{qrRoom}}.</span>
+      </div>
+    </div>
+    <div class='row qr-note'>
+      <div class='hint qr-hint'>The link holds the map's name, lettering and settings, not your GPX tracks.</div>
+    </div>
+
     <h3>GPX routes</h3>
     <div class='row'>
       <div class='col'>Add files<param-info k='trackFiles'></param-info></div>
@@ -184,6 +220,10 @@ export default {
     },
     textAnchors() {
       return TEXT_ANCHORS;
+    },
+    /** What makes the link long, for when the code is crowded. */
+    qrRoom() {
+      return this.qrInfo.room.map((part) => `${part.name} ${part.chars} characters`).join(', ');
     },
     lineStyles() {
       return LINE_STYLE_IDS;

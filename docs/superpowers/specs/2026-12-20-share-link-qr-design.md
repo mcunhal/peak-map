@@ -257,18 +257,31 @@ settings, and its own settings only decide where it goes.
 
 ### Drawing
 
-- **Encoder:** vendor Nayuki's `qrcodegen` (MIT, single file, no
-  dependencies) into `src/lib/qrcodegen.js`. It takes a minimum/maximum
-  version, a fixed ECC level (M) and gives a module matrix. Picked over the
-  `qrcode` npm package, which brings canvas/PNG code we don't need.
+- **Encoder (as built):** the `qrcode` npm package (MIT), whose
+  `QRCode.create(url, {errorCorrectionLevel: 'M'})` gives the module matrix
+  and the smallest version; `shareLink/qrCode.js` wraps it. Nayuki's
+  `qrcodegen` was the plan, but it isn't published on npm and vendoring it
+  meant downloading a file by hand; `qrcode` is only used in the main thread.
+  `jsqr` (dev only) reads the plotted strokes back in the tests.
 - **Always flat on the page.** It's never projected onto the ground (unlike
   `compassOnGround`); a code in perspective won't scan.
 - **Quiet zone:** 4 modules, cleared of terrain lines with the same cutout
   mechanism as the compass, with the paper margin (`letteringGap`) around it.
 - **Filling modules:** for each module row, merge runs of consecutive dark
-  modules and draw each run as `ceil(module / penWidth)` parallel strokes,
-  alternating direction (serpentine). A 57×57 code is under 2,000 strokes,
-  with no finder-pattern special case.
+  modules and draw each run as `ceil(module / penWidth)` parallel passes,
+  joined end to end in a zigzag, so a run is one stroke with no pen lifts.
+  Every pass is inset by half the pen, so the ink stays inside the module.
+  `qrSize` is the side **with** the quiet zone (the paper the code takes),
+  flush with the drawable corner. A pen wider than a module can't draw the
+  code (the ink fills the light modules); the panel says so.
+- **Corner:** the compass's corner is disabled in the picker; a saved clash
+  gives way to the compass (`qrCornerOf`).
+- **Caption:** "scan to open", centred in the bottom of the quiet zone, cap
+  height a sixteenth of the side, inside the cut-out.
+- **Redraws:** while the code is on, App.vue watches the link's settings
+  (`linkSettingsKey`), so a pen colour, which normally only restyles, redraws
+  the code too. The view in the code is worked out from the map
+  (`mapParamOf`), not read from the address bar, which lags by a throttle.
 - **Plotter hints:** its own SVG layer, with `layer.dots` (never merge,
   retrace or drop as short) and `noMerge`. Without `dots`, a preset's
   `minStrokeLength: 1` would delete every single-module stroke shorter than

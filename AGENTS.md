@@ -395,6 +395,10 @@ treat its encoding like a file format. Spec:
   only for what can never be part of a drawing (non-finite numbers, non-hex
   colours, mis-shaped list elements). **Never bound an amount** there: a link
   carries whatever was printed, past the slider or not.
+- **The plotted QR code** (`core/qr.js`, `shareLink/qrCode.js`) is a `dots` +
+  `noMerge` layer, always flat on the page. Its test plots it, rasterises the
+  strokes and reads them back with `jsqr`: a change to how modules are filled
+  must keep that passing, at every size it tests.
 - **The size test is a budget.** Presets must fit QR v11 (251 characters at
   `maps.ai-forged.uk`, ECC M; measured 181 to 214), "busy" v15 (412). A failure is
   discussed, never fixed by dropping settings.

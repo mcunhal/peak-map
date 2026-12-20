@@ -14,6 +14,7 @@ import { buildTerrainLayers } from './composite';
 import { createPage, createPageMapper } from './page';
 import { settleShortStrokes } from './optimize';
 import { addCompassToLayers, viewProjection } from './compass';
+import { addQrToLayers } from './qr';
 import { clipToBounds } from './clip';
 import { addMarkersToLayers } from './markers';
 import { fillVariables, mapViewValues, cameraViewValues } from './variables';
@@ -187,6 +188,8 @@ export function composeMapView(request, plan, field, range, { cache } = {}) {
 
     layers = addCompassToLayers(layers, page, compass, project);
   }
+  // Flat on the page whatever the view: a code in perspective does not scan.
+  layers = addQrToLayers(layers, page, request.qr);
 
   // Cut the over-plot off at the near edge of the sheet.
   //
@@ -364,6 +367,7 @@ export function composeCameraView(request, plan, field, range, { cache } = {}) {
     cache,
   });
   layers = addCompassToLayers(layers, page, compass, viewProjection(camera.heading || 0, camera.pitch));
+  layers = addQrToLayers(layers, page, request.qr);
   layers = layers.filter((layer) => layer.polylines.length > 0);
   const values = {
     ...cameraViewValues({ camera, region, field, page, range }),

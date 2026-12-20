@@ -28,6 +28,11 @@ export function schemaFor(version) {
   return schema;
 }
 
+/** The settings part of a link alone: equal for two states exactly when their links' settings are. */
+export function linkSettingsKey(settings) {
+  return encodeSettings(settings, schemaFor(CURRENT_SCHEMA));
+}
+
 /** The full URL that opens this map: place and view, then the settings written at the current schema. */
 export function linkFor({ origin, mapParam, settings, buildId }) {
   const hash = writeHash({

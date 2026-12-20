@@ -756,6 +756,13 @@ export const PARAM_INFO = {
       'A compass rose drawn as strokes in one corner, on its own layer. It turns with the map so its N points to where north falls on the sheet, and the map is cut away beneath it, since a plotter cannot fill a disc. In a tilted view it is flattened as the ground is (no flatter than about a third, so the N stays readable) and shows the direction you are looking; far ground to the sides of a wide lens lies at other angles.',
     related: ['margin'],
   },
+  showQr: {
+    label: 'QR code',
+    units: 'on/off, corner, side in mm with its quiet zone, pen',
+    what:
+      'A QR code drawn in one corner that opens this map as it was rendered: the place, the view and every setting, with nothing kept on a server. It is always square on the sheet, never tilted with the view, since a code in perspective will not scan, and the drawing is cleared from under it. The panel shows the code\'s version and module size. A module must be wider than the pen, or the ink fills the gaps and the code will not scan. Long lettering and many layers make the link longer and the code denser; above version 15 it is not drawn, and the panel says what is taking the room. GPX tracks are not in the link.',
+    related: ['showCompass', 'letteringGap'],
+  },
   markers: {
     label: 'Symbols',
     units: 'a place, a symbol, size in mm, pen',

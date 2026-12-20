@@ -12,6 +12,35 @@ import { draftDetail } from './renderPolicy';
 import { getAlgorithm } from './core/algorithms/index';
 import { optionsForLayer } from './core/layerOptions';
 import { maskForRequest } from './core/mask';
+import { qrFor } from './shareLink/qrCode';
+
+const CORNERS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
+
+/** The QR code's corner: the one asked for, unless the compass is there. */
+export function qrCornerOf(state) {
+  if (!state.showCompass || state.compassCorner !== state.qrCorner) return state.qrCorner;
+  return CORNERS.find((corner) => corner !== state.compassCorner);
+}
+
+/**
+ * The QR code's part of the request, or null when there is none to draw.
+ * `link` is the URL the code opens, built from the same view as the render.
+ */
+export function qrRequest(state, link) {
+  if (!state.showQr || !link) return null;
+  const code = qrFor(link);
+  return {
+    show: !code.tooBig,
+    matrix: code.tooBig ? null : { size: code.size, bits: code.bits },
+    version: code.version,
+    corner: qrCornerOf(state),
+    size: Number(state.qrSize),
+    color: state.qrColor,
+    width: Number(state.qrPenWidth),
+    caption: Boolean(state.qrCaption),
+    gap: Number(state.letteringGap),
+  };
+}
 
 export function pageSettings(state) {
   return {
@@ -157,7 +186,7 @@ function ridgeSpacingOf(options) {
  * the sheet, and the region with how much of it is below the sheet.
  */
 export function buildRenderRequest(state, view, { draft = false } = {}) {
-  const { camera, bearing, horizon, corners, overplot } = view;
+  const { camera, bearing, horizon, corners, overplot, link = null } = view;
   // Files carry the styling; the worker takes a flat list and a pen per entry.
   const { tracks: trackList, pens: trackPens } = flattenForRequest(state.trackFiles);
 
@@ -166,6 +195,8 @@ export function buildRenderRequest(state, view, { draft = false } = {}) {
   const sheetOptions = sheetOptionsFor(state, bearing);
 
   const detail = draft ? draftDetail(Number(state.detail)) : Number(state.detail);
+
+  const qr = qrRequest(state, link);
 
   return {
     // Whether this render is a reduced-detail draft; the worker passes it back.
@@ -215,6 +246,8 @@ export function buildRenderRequest(state, view, { draft = false } = {}) {
     // Each carries the paper to leave between its ink and the drawing round it.
     text: state.textItems.map((t) => ({ ...t, gap: Number(state.letteringGap) })),
     markers: placedMarkers(state).map((m) => ({ ...m, gap: Number(state.letteringGap) })),
+    // Only when on, so a sheet without a code makes the request it always did.
+    ...(qr ? { qr } : {}),
   };
 }
 
