@@ -104,7 +104,8 @@ export default {
 .map-search {
   position: absolute;
   z-index: 5;
-  top: 62px;
+  /* Steps down by the share-link notices, which push the column's content down. */
+  top: calc(62px + var(--notice-h, 0px));
   left: 8px;
   width: 240px;
   max-width: calc(100% - 16px);
@@ -182,7 +183,7 @@ export default {
   /* Under the mode bar, which sits below the control bar on a phone. */
   .map-search,
   .map-search.docked {
-    top: 90px;
+    top: calc(90px + var(--notice-h, 0px));
     left: 8px;
   }
 }

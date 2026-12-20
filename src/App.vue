@@ -34,7 +34,7 @@
         <a href="#" class='draw peaks' :title='mainActionTitle' @click.prevent='onMainActionClick'>{{mainActionText}}</a>
       </div>
       <!-- Outside the settings panel: a link opens with the panel closed, and a notice nobody sees is no notice. -->
-      <div class='link-notices' v-if='linkNotices.length' role='status'>
+      <div class='link-notices' ref='linkNotices' v-if='linkNotices.length' role='status'>
         <div class='link-notice' v-for='(notice, i) in linkNotices' :key='i + notice'>
           <span>{{notice}}</span>
           <a href='#' class='dismiss' aria-label='Dismiss' @click.prevent='dismissNotice(i)'>&times;</a>
@@ -136,6 +136,7 @@ export default {
   components: { Loading, FrameView, About, EditableLabel, SettingsSearch, MapSearch, AreaStage, TerrainStage, LayersStage, OverlaysStage, SheetStage, OutputStage },
 
   mounted() {
+    this.syncNoticeHeight();
     this.onResize = () => { appState.windowWidth = window.innerWidth; appState.sizeDirty = true; if (appState.settingsDocked) appState.updateSizes(); };
     window.addEventListener('resize', this.onResize, true);
     this.onDragEnd = () => this.endDrag();
@@ -238,9 +239,22 @@ export default {
     clearTimeout(this.renderTimer);
   },
 
+  updated() {
+    this.syncNoticeHeight();
+  },
+
   methods: {
     dismissNotice(i) {
       this.linkNotices.splice(i, 1);
+    },
+    /**
+     * The place search floats over the map at a fixed top; the notices are in the
+     * column's flow and would sit under it. Publish their height so the search
+     * can step down by it (see `.map-search`).
+     */
+    syncNoticeHeight() {
+      const el = this.$refs.linkNotices;
+      document.documentElement.style.setProperty('--notice-h', el ? `${el.offsetHeight}px` : '0px');
     },
   },
 
@@ -516,13 +530,7 @@ h3 {
      the lines were drawn from. */
 }
 .link-notices {
-  position: absolute;
-  top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
-  width: 520px;
-  max-width: 94vw;
+  padding: 4px 4px 0;
 }
 
 .link-notice {
