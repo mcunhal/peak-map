@@ -1,0 +1,491 @@
+{
+  "version": 1,
+  "keys": [
+    "demSource",
+    "detail",
+    "drape",
+    "heightScale",
+    "oceanLevel",
+    "occlude",
+    "sunAzimuth",
+    "sunFollowsView",
+    "hatchSpacing",
+    "dotSpacing",
+    "dotLength",
+    "terrainSmoothing",
+    "lookDown",
+    "cameraMode",
+    "flyCamera",
+    "cameraAuto",
+    "cameraAltitude",
+    "cameraMaxDistanceKm",
+    "cameraCurvature",
+    "mapName",
+    "cameraExaggeration",
+    "distantDetail",
+    "showSkyline",
+    "depthBands",
+    "paper",
+    "orientation",
+    "margin",
+    "weightMode",
+    "weightPasses",
+    "showCompass",
+    "compassRadius",
+    "compassCorner",
+    "trackMode",
+    "minStrokeLength",
+    "minLoopDiameter",
+    "shortStrokeAction",
+    "shortJoinDistance",
+    "optimizeMerge",
+    "mergeTolerance",
+    "textItems",
+    "markers",
+    "letteringGap",
+    "skylinePen",
+    "terrainPenColor",
+    "terrainPenWidth",
+    "compassColor",
+    "compassPenWidth",
+    "paperColor",
+    "includeBackground",
+    "paperOpacity",
+    "passOffset",
+    "optimizeDedup",
+    "dedupTolerance",
+    "optimizeSimplify",
+    "simplifyTolerance",
+    "optimizeSort",
+    "optimizeReloop",
+    "drawSpeed",
+    "travelSpeed",
+    "penLiftTime",
+    "shouldDraw",
+    "selectedTheme",
+    "penProfileName",
+    "timingT1",
+    "timingT2",
+    "timingT3",
+    "timingFit",
+    "bounds"
+  ],
+  "defaults": {
+    "demSource": "terrarium",
+    "detail": 900,
+    "drape": false,
+    "heightScale": 26,
+    "oceanLevel": 0,
+    "occlude": true,
+    "sunAzimuth": 315,
+    "sunFollowsView": true,
+    "hatchSpacing": 0.6,
+    "dotSpacing": 0.6,
+    "dotLength": 0.05,
+    "terrainSmoothing": 0.5,
+    "lookDown": 90,
+    "cameraMode": "map",
+    "flyCamera": null,
+    "cameraAuto": true,
+    "cameraAltitude": 8000,
+    "cameraMaxDistanceKm": 40,
+    "cameraCurvature": 100,
+    "mapName": null,
+    "cameraExaggeration": 1.5,
+    "distantDetail": 0.5,
+    "showSkyline": true,
+    "depthBands": 1,
+    "paper": "A3",
+    "orientation": "landscape",
+    "margin": 15,
+    "weightMode": "passes",
+    "weightPasses": 3,
+    "showCompass": true,
+    "compassRadius": 12,
+    "compassCorner": "bottom-right",
+    "trackMode": "dotted",
+    "minStrokeLength": 0.4,
+    "minLoopDiameter": 1,
+    "shortStrokeAction": "join-or-drop",
+    "shortJoinDistance": "",
+    "optimizeMerge": true,
+    "mergeTolerance": 0.15,
+    "textItems": [],
+    "markers": [],
+    "letteringGap": 0.5,
+    "skylinePen": {
+      "color": "#161616",
+      "width": 0.5
+    },
+    "terrainPenColor": "#161616",
+    "terrainPenWidth": 0.25,
+    "compassColor": "#161616",
+    "compassPenWidth": 0.35,
+    "paperColor": "#ffffff",
+    "includeBackground": true,
+    "paperOpacity": 100,
+    "passOffset": 0.1,
+    "optimizeDedup": true,
+    "dedupTolerance": 0.05,
+    "optimizeSimplify": true,
+    "simplifyTolerance": 0.08,
+    "optimizeSort": true,
+    "optimizeReloop": true,
+    "drawSpeed": 60,
+    "travelSpeed": 150,
+    "penLiftTime": 0.2,
+    "shouldDraw": false,
+    "selectedTheme": "white",
+    "penProfileName": "A3 HP paper",
+    "timingT1": "",
+    "timingT2": "",
+    "timingT3": "",
+    "timingFit": null,
+    "bounds": null
+  },
+  "techniques": [
+    {
+      "name": "ridgeline",
+      "layerName": "Ridge lines",
+      "pens": [
+        "ridgeline"
+      ],
+      "optionKeys": [
+        "rowCount",
+        "ridgeSpacing",
+        "bridgeGap"
+      ],
+      "optionDefaults": {
+        "rowCount": 120,
+        "ridgeSpacing": "",
+        "bridgeGap": 1
+      }
+    },
+    {
+      "name": "contours",
+      "layerName": "Contour lines",
+      "pens": [
+        "contours"
+      ],
+      "optionKeys": [
+        "interval",
+        "count"
+      ],
+      "optionDefaults": {
+        "interval": "",
+        "count": 25
+      }
+    },
+    {
+      "name": "contours-by-level",
+      "layerName": "Contour lines, one pen per level",
+      "pens": [
+        "contours-by-level"
+      ],
+      "optionKeys": [
+        "interval",
+        "count"
+      ],
+      "optionDefaults": {
+        "interval": "",
+        "count": 25
+      }
+    },
+    {
+      "name": "tanaka",
+      "layerName": "Illuminated contours (Tanaka)",
+      "pens": [
+        "tanaka"
+      ],
+      "optionKeys": [
+        "interval",
+        "count",
+        "classes"
+      ],
+      "optionDefaults": {
+        "interval": "",
+        "count": 25,
+        "classes": 3
+      }
+    },
+    {
+      "name": "streamlines",
+      "layerName": "Streamlines (Jobard & Lefer)",
+      "pens": [
+        "streamlines"
+      ],
+      "optionKeys": [
+        "separation"
+      ],
+      "optionDefaults": {
+        "separation": 4
+      }
+    },
+    {
+      "name": "streamlines-contour",
+      "layerName": "Streamlines along the hillside",
+      "pens": [
+        "streamlines-contour"
+      ],
+      "optionKeys": [
+        "separation"
+      ],
+      "optionDefaults": {
+        "separation": 4
+      }
+    },
+    {
+      "name": "curvature",
+      "layerName": "Curvature streamlines",
+      "pens": [
+        "curvature"
+      ],
+      "optionKeys": [
+        "separation",
+        "curvatureDirection",
+        "curvatureScale",
+        "curvatureThreshold"
+      ],
+      "optionDefaults": {
+        "separation": 4,
+        "curvatureDirection": "across",
+        "curvatureScale": 3,
+        "curvatureThreshold": 0.15
+      }
+    },
+    {
+      "name": "ridges-valleys",
+      "layerName": "Ridge and valley lines",
+      "pens": [
+        "ridges-valleys",
+        "ridges-valleys-valley"
+      ],
+      "optionKeys": [
+        "featureShow",
+        "featureScale",
+        "featureThreshold",
+        "featureMinLength"
+      ],
+      "optionDefaults": {
+        "featureShow": "both",
+        "featureScale": 1.5,
+        "featureThreshold": 0.3,
+        "featureMinLength": 4
+      }
+    },
+    {
+      "name": "hachures",
+      "layerName": "Hachures",
+      "pens": [
+        "hachures"
+      ],
+      "optionKeys": [
+        "separation",
+        "minStroke",
+        "maxStroke",
+        "gap"
+      ],
+      "optionDefaults": {
+        "separation": 4,
+        "minStroke": 0.8,
+        "maxStroke": 3.5,
+        "gap": 1.2
+      }
+    },
+    {
+      "name": "hachures-lehmann",
+      "layerName": "Hachures, banded (Lehmann)",
+      "pens": [
+        "hachures-lehmann"
+      ],
+      "optionKeys": [
+        "hachureSpacing",
+        "bandInterval"
+      ],
+      "optionDefaults": {
+        "hachureSpacing": 1.1,
+        "bandInterval": ""
+      }
+    },
+    {
+      "name": "rock-scree",
+      "layerName": "Rock and scree",
+      "pens": [
+        "rock-scree",
+        "rock-scree-dots"
+      ],
+      "optionKeys": [
+        "cliffSlope",
+        "screeSlope",
+        "rockSpacing",
+        "rockLength",
+        "screeDensity"
+      ],
+      "optionDefaults": {
+        "cliffSlope": 40,
+        "screeSlope": 25,
+        "rockSpacing": 0.8,
+        "rockLength": 1.2,
+        "screeDensity": 0.5
+      }
+    },
+    {
+      "name": "drainage",
+      "layerName": "Rivers and lakes",
+      "pens": [
+        "drainage"
+      ],
+      "optionKeys": [
+        "riverCatchment",
+        "lakes"
+      ],
+      "optionDefaults": {
+        "riverCatchment": 0.1,
+        "lakes": true
+      }
+    },
+    {
+      "name": "coastline",
+      "layerName": "Coastline",
+      "pens": [
+        "coastline"
+      ],
+      "optionKeys": [
+        "coastSmoothing",
+        "coastMinSize",
+        "coastEdges"
+      ],
+      "optionDefaults": {
+        "coastSmoothing": 0.6,
+        "coastMinSize": 10,
+        "coastEdges": "frame"
+      }
+    },
+    {
+      "name": "sea",
+      "layerName": "Sea",
+      "pens": [
+        "sea",
+        "sea-beads",
+        "sea-motifs"
+      ],
+      "optionKeys": [
+        "seaWaveStyle",
+        "seaWaveSize",
+        "seaJoin",
+        "seaJoinEvery",
+        "seaSpacing",
+        "seaCoastGap",
+        "seaSailboats",
+        "seaSailboatSize",
+        "seaRowboats",
+        "seaRowboatSize",
+        "seaSteamships",
+        "seaSteamshipSize",
+        "seaSharks",
+        "seaSharkSize",
+        "seaWhirlpools",
+        "seaWhirlpoolSize",
+        "seaWhirlTurns",
+        "seaWhirlArms",
+        "seaWhirlOpenness",
+        "seaWhales",
+        "seaWhaleSize",
+        "seaSeed"
+      ],
+      "optionDefaults": {
+        "seaWaveStyle": 0.3,
+        "seaWaveSize": 1.2,
+        "seaJoin": true,
+        "seaJoinEvery": 2,
+        "seaSpacing": 3,
+        "seaCoastGap": 1,
+        "seaSailboats": 2,
+        "seaSailboatSize": 8,
+        "seaRowboats": 1,
+        "seaRowboatSize": 8,
+        "seaSteamships": 0,
+        "seaSteamshipSize": 8,
+        "seaSharks": 2,
+        "seaSharkSize": 8,
+        "seaWhirlpools": 1,
+        "seaWhirlpoolSize": 10,
+        "seaWhirlTurns": 3,
+        "seaWhirlArms": 1,
+        "seaWhirlOpenness": 1.4,
+        "seaWhales": 0,
+        "seaWhaleSize": 8,
+        "seaSeed": 1
+      }
+    },
+    {
+      "name": "cast-shadow",
+      "layerName": "Cast shadow",
+      "pens": [
+        "cast-shadow",
+        "cast-shadow-line"
+      ],
+      "optionKeys": [
+        "shadowAltitude",
+        "shadowFill",
+        "shadowSpacing",
+        "shadowAngle",
+        "shadowLine"
+      ],
+      "optionDefaults": {
+        "shadowAltitude": 30,
+        "shadowFill": "contour",
+        "shadowSpacing": 0.8,
+        "shadowAngle": 45,
+        "shadowLine": true
+      }
+    },
+    {
+      "name": "cross-hatch",
+      "layerName": "Engraving cross-hatch",
+      "pens": [
+        "cross-hatch",
+        "cross-hatch-2",
+        "cross-hatch-3",
+        "cross-hatch-4"
+      ],
+      "optionKeys": [
+        "crossDirections",
+        "crossSpacing",
+        "crossStrokes",
+        "crossAngle"
+      ],
+      "optionDefaults": {
+        "crossDirections": 3,
+        "crossSpacing": 1,
+        "crossStrokes": "form",
+        "crossAngle": 45
+      }
+    },
+    {
+      "name": "hillshade-hatching",
+      "layerName": "Shading (hatching or dots)",
+      "pens": [
+        "hillshade-hatching"
+      ],
+      "optionKeys": [
+        "angle",
+        "toneLevels",
+        "toneStyle",
+        "hatchDirection",
+        "toneThreshold"
+      ],
+      "optionDefaults": {
+        "angle": 45,
+        "toneLevels": 4,
+        "toneStyle": "hatch",
+        "hatchDirection": "contour",
+        "toneThreshold": 0.06
+      }
+    }
+  ],
+  "pen": {
+    "color": "#161616",
+    "width": 0.25
+  }
+}
