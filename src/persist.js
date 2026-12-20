@@ -21,6 +21,8 @@ import { CURRENT_SCHEMA, migrate } from './shareLink/migrations';
 
 const STORAGE_KEY = 'peak-map.settings.v1';
 const VIEW_KEY = 'peak-map.view.v1';
+/** The saved settings as they were just before a share link replaced the picture; see `backupSavedBeforeLink`. */
+export const BACKUP_KEY = 'peak-map.settings.beforeLink.v1';
 /** Set by `clearSaved`: nothing is written again until the page reloads. */
 let cleared = false;
 /** Bump when a saved shape changes in a way restoring cannot read; older blobs are then ignored. */
@@ -166,6 +168,35 @@ export function loadSaved() {
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Keep a copy of the saved settings before a share link is applied over them.
+ * Opening a link clears the person's GPX tracks (the sender's map has none of
+ * theirs) and the first autosave then writes that over the saved copy, so this
+ * is the one place those tracks survive. The raw text is copied, not re-encoded.
+ *
+ * A second link opened later must not replace a backup that still holds tracks
+ * with the first link's picture, so a blob without tracks only takes the place
+ * of nothing. Returns whether a copy was written.
+ */
+export function backupSavedBeforeLink() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    let hasTracks = false;
+    try {
+      const saved = JSON.parse(raw);
+      hasTracks = Array.isArray(saved?.settings?.trackFiles) && saved.settings.trackFiles.length > 0;
+    } catch {
+      hasTracks = false;
+    }
+    if (!hasTracks && window.localStorage.getItem(BACKUP_KEY)) return false;
+    window.localStorage.setItem(BACKUP_KEY, raw);
+    return true;
+  } catch {
+    return false;
   }
 }
 

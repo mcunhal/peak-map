@@ -99,7 +99,7 @@
         <span class='col c-2'>Your settings, view and what was drawn, as text to paste into a bug report.</span>
       </div>
       <div class='row'>
-        <a href='#' @click.prevent='copyLink' class='col export'>{{linkCopied ? 'Copied!' : 'Copy link'}}</a>
+        <a href='#' @click.prevent='copyLink' class='col export'>{{linkCopied ? 'Copied!' : linkNotReady ? 'Map not ready' : 'Copy link'}}</a>
         <span class='col c-2'>Opens this map: place, view, layers and settings. Holds the map's name and lettering; not your GPX tracks.</span>
       </div>
       <div class='row'>
@@ -162,9 +162,17 @@ export default {
     },
 
     async copyLink() {
+      // The map writes its view into the address as it loads. Without it a link
+      // would open the right settings at the wrong place, so copy nothing and say so.
+      const mapParam = readHash(location.hash).map;
+      this.linkNotReady = !mapParam;
+      if (!mapParam) {
+        setTimeout(() => { this.linkNotReady = false; }, 2000);
+        return;
+      }
       const text = linkFor({
         origin: location.origin,
-        mapParam: readHash(location.hash).map,
+        mapParam,
         settings: snapshotSettings(appState).settings,
         buildId: BUILD_ID,
       });

@@ -20,7 +20,7 @@ import { sheetFootprint, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { writeSvg } from './core/svgWriter';
 import { normalizeLegacyHash, readHash, pitchFromHash, withoutLinkParams } from './shareLink/hash';
 import { openLink, NOTICES, lookupStillCurrent, outlineFrom } from './shareLink/index';
-import { CURRENT_SCHEMA } from './shareLink/migrations';
+import { applyLinkSettings } from './shareLink/apply';
 import request from './lib/request';
 import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
@@ -42,15 +42,20 @@ window.addEventListener('error', logError);
   if (fixed !== location.hash) history.replaceState(null, '', fixed);
 }
 
-// A share link's settings, or else the last session's, go in before the first
-// render. Only here, in the browser: tests import appState alone and keep their
-// defaults. A link that cannot be read leaves the saved map in place.
+// The last session's settings go in before the first render, and a share link's
+// go over them, so what a link does not carry (calibration, pen profile, speeds)
+// stays the opener's. Only here, in the browser: tests import appState alone and
+// keep their defaults. A link that cannot be read leaves the saved map in place.
+restoreSettings(appState, loadSaved());
 const openedLink = openLink(location.hash);
-if (openedLink && openedLink.settings) {
-  restoreSettings(appState, { version: CURRENT_SCHEMA, settings: openedLink.settings });
-} else {
-  restoreSettings(appState, loadSaved());
-}
+if (openedLink && openedLink.settings) applyLinkSettings(appState, openedLink.settings);
+
+// A link pasted into a tab that is already open changes only the hash, which the
+// page does not re-read, so it would just move the map. Reload to open it. The
+// map's own updates use replaceState, which does not fire this.
+window.addEventListener('hashchange', () => {
+  if (readHash(location.hash).s) location.reload();
+});
 appState.linkNotices = openedLink ? openedLink.notices : [];
 
 // Dev-only handle so the app state can be driven from the console (and from
@@ -149,7 +154,10 @@ function init() {
   map.on('load', () => {
     // The link has done its work; leave the address as a plain map position so
     // it is not mistaken for the current state once the settings are edited.
-    history.replaceState(null, '', withoutLinkParams(location.hash));
+    // Only once its settings were applied: a link this build refused (a newer
+    // one, an unreadable one) keeps its address so that reloading the page into
+    // a newer build still opens it, as the notice says.
+    if (openedLink && openedLink.settings) history.replaceState(null, '', withoutLinkParams(location.hash));
     if (openedLink && openedLink.boundsRef) loadLinkedBounds(openedLink.boundsRef);
     appState.angle = map.getBearing();
     ensureFootprintLayers();

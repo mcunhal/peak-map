@@ -58,16 +58,8 @@
     "simplifyTolerance",
     "optimizeSort",
     "optimizeReloop",
-    "drawSpeed",
-    "travelSpeed",
-    "penLiftTime",
     "shouldDraw",
     "selectedTheme",
-    "penProfileName",
-    "timingT1",
-    "timingT2",
-    "timingT3",
-    "timingFit",
     "bounds"
   ],
   "defaults": {
@@ -131,16 +123,8 @@
     "simplifyTolerance": 0.08,
     "optimizeSort": true,
     "optimizeReloop": true,
-    "drawSpeed": 60,
-    "travelSpeed": 150,
-    "penLiftTime": 0.2,
     "shouldDraw": false,
     "selectedTheme": "white",
-    "penProfileName": "A3 HP paper",
-    "timingT1": "",
-    "timingT2": "",
-    "timingT3": "",
-    "timingFit": null,
     "bounds": null
   },
   "techniques": [

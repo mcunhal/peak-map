@@ -211,6 +211,8 @@ const appState = {
   exporting: false,
   debugCopied: false,
   linkCopied: false,
+  /** Copy link was pressed before the map had written its view into the address. */
+  linkNotReady: false,
   // The settings are docked beside the map rather than over it: wide windows, panel open.
   settingsDocked: false,
   windowWidth: typeof window === 'undefined' ? 0 : window.innerWidth,
