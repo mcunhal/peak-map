@@ -74,7 +74,8 @@ function along(s, step) {
 
 /** Whether `a`, further than `zone` from the joint stroke `b`, keeps `need` from `c`. */
 function apartAwayFrom(a, c, b, need, zone) {
-  for (const [x, y] of along(a, need / 2)) {
+  // Sampled by the zone, not the need, so the check and the drawing look at the same points.
+  for (const [x, y] of along(a, zone / 8)) {
     if (pointToStroke(x, y, b) <= zone) continue;
     if (pointToStroke(x, y, c) < need) return false;
   }
@@ -190,4 +191,21 @@ export function clearOf(group, existing, pen) {
     placed.push(s);
   }
   return true;
+}
+
+/**
+ * A drawing that only takes strokes which leave the pen room (clearOf): its
+ * `add` puts a group of strokes in together, or none of them, and says which.
+ */
+export function drawer(pen) {
+  const strokes = [];
+  return {
+    strokes,
+    add(...group) {
+      const parts = group.filter((s) => s && s.length >= 4 && s.every(Number.isFinite));
+      if (!parts.length || !clearOf(parts, strokes, pen)) return false;
+      strokes.push(...parts);
+      return true;
+    },
+  };
 }

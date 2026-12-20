@@ -17,7 +17,7 @@
  * down. A boat faces left (bow at -x) unless its seed turns it round.
  */
 import { rng, pick, between, tri, fits, mirror, quad, cubic, line, join } from './draw';
-import { clearOf } from './blob';
+import { drawer } from './blob';
 import { subtractPolygon } from '../clip';
 
 export const SHIP_KINDS = {
@@ -67,20 +67,6 @@ function backwards(poly) {
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 // ---- building ------------------------------------------------------------------
-
-function builder(pen) {
-  const strokes = [];
-  return {
-    strokes,
-    /** Add the strokes together, or none of them; whether they went in. */
-    add(...group) {
-      const parts = group.filter((s) => s && s.length >= 4 && s.every(Number.isFinite));
-      if (!parts.length || !clearOf(parts, strokes, pen)) return false;
-      strokes.push(...parts);
-      return true;
-    },
-  };
-}
 
 /** The hull's shape, as fractions of its length, for a kind. Draws the same randoms whatever the pen. */
 function hullShape(kind, r) {
@@ -475,7 +461,7 @@ function build(kind, seed, size, pen) {
   const minimal = size < 6 * pen;
   const L = minimal ? size : size / (1 + bsFrac);
   const H = kind === 'submarine' ? submarineHull(L, r) : hull(L, shape);
-  const b = builder(pen);
+  const b = drawer(pen);
   b.add(H.stroke);
 
   if (minimal) {

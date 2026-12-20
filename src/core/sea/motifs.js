@@ -8,7 +8,9 @@
  */
 import { subtractPolygon } from '../clip';
 import { clearAroundStrokes } from '../wrap';
-import { quad, cubic, circle, join, rng } from './draw';
+import { quad, cubic, circle, join, rng, fits } from './draw';
+import { drawer } from './blob';
+import { monsterStrokes } from './monsters';
 
 export const MOTIF_KINDS = ['sailboat', 'rowboat', 'steamship', 'shark', 'whirlpool', 'whale'];
 
@@ -98,6 +100,26 @@ export function whirlpoolBox({ turns = 3, arms = 1, openness = 1.4, seed = 1 } =
 }
 
 /**
+ * A periscope `size` mm tall, in mm about its foot on the waterline: the tube
+ * out of the water, the head looking ahead (to -x), and a little foam where
+ * it cuts the water. A tube too thin for two lines is drawn as one.
+ */
+export function periscopeStrokes(size, pen = 0.3) {
+  const b = drawer(pen);
+  const tw = 0.1 * size, h = 0.72 * size, hl = 0.3 * size, hh = 0.14 * size;
+  if (fits(tw, pen) && fits(hh, pen)) {
+    b.add([tw / 2, 0, tw / 2, -h - hh, -hl, -h - hh, -hl, -h, -tw / 2, -h, -tw / 2, 0, tw / 2, 0]);
+  } else {
+    b.add([0, 0, 0, -h, -hl, -h]);
+  }
+  // The lens: a tick across the front of the head.
+  if (fits(0.5 * hh, pen)) b.add([-hl - 0.04 * size, -h - 0.8 * hh, -hl - 0.04 * size, -h - 0.2 * hh]);
+  b.add(quad([tw, 0], [0.3 * size, -0.09 * size], [0.55 * size, 0], 8));
+  b.add(quad([0.6 * size, 0], [0.75 * size, -0.05 * size], [0.9 * size, 0], 6));
+  return b.strokes;
+}
+
+/**
  * A motif's strokes in millimetres, anchored at (0, 0) on its waterline.
  *
  * @param {string} kind - one of MOTIF_KINDS
@@ -105,6 +127,8 @@ export function whirlpoolBox({ turns = 3, arms = 1, openness = 1.4, seed = 1 } =
  * @param {object} [options] - the whirlpool's turns, arms, openness and seed
  */
 export function motifStrokes(kind, size, options = {}) {
+  if (kind === 'periscope') return periscopeStrokes(size, options.pen);
+  if (kind === 'monster') return monsterStrokes(options.seed ?? 1, size, options.pen).strokes;
   const box = kind === 'whirlpool' ? whirlpoolBox(options) : (DRAWINGS[kind] || (() => []))();
   const k = size / 10;
   const water = WATERLINE[kind] ?? 8;
