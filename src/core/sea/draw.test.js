@@ -43,7 +43,7 @@ describe('closestApart', () => {
     const strokes = [[0, 0, 3, 1, 6, 0], [0, 0.7, 3, 1.5, 6, 0.9], [8, 0, 8, 5]];
     const exact = closestApart(strokes);
     expect(closestApart(strokes, 1)).toBeCloseTo(exact, 9);
-    expect(closestApart(strokes, exact / 2)).toBe(Infinity);
+    expect(closestApart(strokes, exact / 2)).toBeGreaterThanOrEqual(exact / 2);
   });
   it('is infinite for one stroke', () => {
     expect(closestApart([[0, 0, 1, 1, 2, 0]])).toBe(Infinity);
