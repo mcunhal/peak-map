@@ -310,7 +310,9 @@ function buildSail(kind, r, b, H, L, bsFrac, pen, details) {
   return core && stepped > 0;
 }
 
-function deckhouse(b, H, x0, x1, height) {
+/** A house on the deck, or null when the pen cannot draw it that tall or that wide (its sides would merge). */
+function deckhouse(b, H, x0, x1, height, pen) {
+  if (!fits(height, pen) || !fits(x1 - x0, pen)) return null;
   const y0 = yOn(H.deck, x0), y1 = yOn(H.deck, x1);
   const top = Math.min(y0, y1) - height;
   return b.add(line([x0, y0], [x0, top], [x1, top], [x1, y1])) ? { x0, x1, top } : null;
@@ -338,10 +340,12 @@ function buildSteam(kind, r, b, H, L, pen, details) {
   const box = between(r, 1.4, 1.9);
 
   if (kind === 'tug') {
-    const house = deckhouse(b, H, -0.2 * L, 0.02 * L, 1.1 * H.fb);
-    if (!house) return false;
-    const w = 0.55 * (house.x1 - house.x0);
-    deckhouse(b, { deck: line([house.x0, house.top], [house.x1, house.top]) }, house.x0 + 0.1 * w, house.x0 + 1.1 * w, 0.7 * H.fb);
+    // Too small a tug for its house is still a tug: a hull and a funnel.
+    const house = deckhouse(b, H, -0.2 * L, 0.02 * L, 1.1 * H.fb, pen);
+    if (house) {
+      const w = 0.55 * (house.x1 - house.x0);
+      deckhouse(b, { deck: line([house.x0, house.top], [house.x1, house.top]) }, house.x0 + 0.1 * w, house.x0 + 1.1 * w, 0.7 * H.fb, pen);
+    }
     const fx = 0.14 * L;
     funnel(b, fx, yOn(H.deck, fx), 0.1 * L, 0.16 * L, rake * 0.02 * L, pen, details);
     return true;
@@ -352,7 +356,8 @@ function buildSteam(kind, r, b, H, L, pen, details) {
     x0 = -0.3 * L; x1 = 0.3 * L;
     const rb = box * H.fb, y0 = yOn(H.deck, -rb), y1 = yOn(H.deck, rb), hub = [0, yOn(H.deck, 0)];
     const arc = quad([-rb, y0], [0, hub[1] - 2 * rb], [rb, y1], 14);
-    if (!b.add(arc)) return false;
+    // The box stands about rb above the deck; lower, it would plot as a lump.
+    if (!fits(rb, pen) || !b.add(arc)) return false;
     details.push(() => {
       if (!fits(rb * 0.45, pen)) return;
       for (const t of [0.2, 0.35, 0.5, 0.65, 0.8]) b.add(line(hub, [arc[Math.round(t * 14) * 2], arc[Math.round(t * 14) * 2 + 1]]));
@@ -361,7 +366,7 @@ function buildSteam(kind, r, b, H, L, pen, details) {
   const levels = kind === 'paddle' ? 1 : decks;
   let deckLine = H.deck;
   for (let k = 0; k < levels; ++k) {
-    const house = deckhouse(b, { deck: deckLine }, x0, x1, (kind === 'paddle' ? 0.5 : 1) * dh);
+    const house = deckhouse(b, { deck: deckLine }, x0, x1, (kind === 'paddle' ? 0.5 : 1) * dh, pen);
     if (!house) break;
     base = house;
     ++houses;
@@ -419,10 +424,20 @@ function buildSubmarine(r, b, H, L, pen, details) {
   const scopes = 1 + (r() < 0.5 ? 1 : 0);
   const gun = r() < 0.5;
   const top = -H.fb - ht;
-  if (!b.add(line([x0, yOn(H.deck, x0)], [x0 + 0.02 * L, top], [x0 + w, top], [x0 + w + 0.01 * L, yOn(H.deck, x0 + w + 0.01 * L)]))) return false;
+  // The tower stands ht above the deck; too low for the pen, the boat is a bare
+  // hull with a periscope, which is still a submarine.
+  const tower = fits(ht, pen) && fits(w, pen);
+  if (tower && !b.add(line([x0, yOn(H.deck, x0)], [x0 + 0.02 * L, top], [x0 + w, top], [x0 + w + 0.01 * L, yOn(H.deck, x0 + w + 0.01 * L)]))) return false;
+  if (!tower) {
+    const px = x0 + w / 2;
+    b.add(line([px, yOn(H.deck, px)], [px, yOn(H.deck, px) - 0.07 * L]));
+  }
   details.push(() => {
-    for (let i = 0; i < scopes; ++i) {
-      const px = x0 + 0.04 * L + i * 0.05 * L;
+    if (!tower) return;
+    // Spread along the tower, each a pen's room from its sides and the next.
+    const room = w / (scopes + 1) - 0.02 * L;
+    for (let i = 0; i < (fits(room, pen) ? scopes : 0); ++i) {
+      const px = x0 + 0.02 * L + (w - 0.02 * L) * (i + 1) / (scopes + 1);
       const head = 0.02 * L;
       b.add(fits(head, pen)
         ? line([px, top], [px, top - 0.07 * L], [px - head, top - 0.07 * L])

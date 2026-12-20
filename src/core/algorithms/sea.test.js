@@ -247,6 +247,12 @@ describe('the sea layer, the review cases', () => {
 });
 
 describe('boat and monster seeds', () => {
+  it('takes an old layer\'s boat size only from the kinds it drew, and keeps the count in range', () => {
+    expect(migrateSeaOptions({ seaSailboats: 2, seaSailboatSize: 8, seaSteamships: 0, seaSteamshipSize: 20 }))
+      .toEqual({ seaBoats: 2, seaBoatSize: 8 });
+    expect(migrateSeaOptions({ seaSailboats: 20, seaRowboats: 20, seaSteamships: 20 }).seaBoats).toBe(20);
+  });
+
   it('deals the count round the seeds', () => {
     expect(dealSeeds('3,8', 4, 1, 1)).toEqual([3, 8, 3, 8]);
     const five = dealSeeds('3,8', 5, 1, 1);

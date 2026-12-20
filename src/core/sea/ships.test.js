@@ -15,6 +15,28 @@ const bounds = (strokes) => {
 };
 
 describe('generated ships', () => {
+  it('draws a house, a tower or a paddle box only if it stands two pens tall', () => {
+    // An open stroke rising from the deck and back: shorter than two pens, its
+    // two sides and its top plot as one lump.
+    const kinds = new Set(['steamer', 'tug', 'paddle', 'submarine']);
+    let seen = 0;
+    for (const pen of [0.5, 0.8, 1]) for (const size of [6, 8, 10, 14]) for (let seed = 1; seed <= 150; ++seed) {
+      const { kind, strokes } = shipStrokes(seed, size, pen);
+      if (!kinds.has(kind)) continue;
+      for (const s of strokes) {
+        const n = s.length;
+        if (n < 8 || (s[0] === s[n - 2] && s[1] === s[n - 1])) continue;
+        let top = Infinity;
+        for (let i = 1; i < n; i += 2) top = Math.min(top, s[i]);
+        const rise = Math.min(s[1], s[n - 1]) - top;
+        if (rise < 0.05) continue;
+        seen++;
+        expect(rise, `${kind} seed ${seed}, ${size} mm, pen ${pen}`).toBeGreaterThanOrEqual(2 * pen - 1e-6);
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
   it('is the same drawing for the same seed, size and pen', () => {
     expect(shipStrokes(42, 12, 0.3)).toEqual(shipStrokes(42, 12, 0.3));
     expect(shipStrokes(42, 12, 0.3)).not.toEqual(shipStrokes(43, 12, 0.3));

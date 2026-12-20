@@ -136,12 +136,16 @@ export function dealSeeds(text, count, base, k) {
   return Array.from({ length: count }, (_, i) => (seeds.length ? seeds[i % seeds.length] : base * 7919 + i * 31 + k));
 }
 
+/** The most boats the setting offers (optionRanges.js). */
+const BOAT_LIMIT = 20;
+
 /** The boat settings of the layer before boats were generated: [count, size]. */
 const LEGACY_BOATS = [['seaSailboats', 'seaSailboatSize'], ['seaRowboats', 'seaRowboatSize'], ['seaSteamships', 'seaSteamshipSize']];
 
 /**
  * A saved sea layer's options brought up to date: its sailboats, rowing boats
- * and steamships become that many boats, at the largest of their sizes. A
+ * and steamships become that many boats (at most the setting's 20), at the
+ * largest size of the kinds it drew. A
  * layer that already has boats is left as it is.
  */
 export function migrateSeaOptions(bag) {
@@ -149,12 +153,14 @@ export function migrateSeaOptions(bag) {
   const out = { ...bag };
   let boats = 0, size = 0;
   for (const [count, sized] of LEGACY_BOATS) {
-    if (count in out) boats += Math.max(0, Math.round(Number(out[count]) || 0));
-    if (sized in out && Number(out[sized]) > size) size = Number(out[sized]);
+    // A kind set to none had a size it never drew: the new boats don't take it.
+    const n = count in out ? Math.max(0, Math.round(Number(out[count]) || 0)) : 0;
+    boats += n;
+    if (n > 0 && sized in out && Number(out[sized]) > size) size = Number(out[sized]);
     delete out[count];
     delete out[sized];
   }
-  out.seaBoats = boats;
+  out.seaBoats = Math.min(boats, BOAT_LIMIT);
   if (size > 0) out.seaBoatSize = size;
   return out;
 }
