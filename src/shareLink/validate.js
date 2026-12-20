@@ -19,7 +19,7 @@
  */
 
 /** Settings holding one colour. */
-const COLOR_KEYS = ['terrainPenColor', 'compassColor', 'paperColor'];
+const COLOR_KEYS = ['terrainPenColor', 'compassColor', 'paperColor', 'qrColor'];
 
 const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 

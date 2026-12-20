@@ -48,6 +48,7 @@ export const SETTING_STAGE = {
   weightMode: 'layers',
 
   showCompass: 'overlays',
+  showQr: 'overlays',
   trackFiles: 'overlays',
   trackMode: 'overlays',
   textItems: 'overlays',

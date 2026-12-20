@@ -60,7 +60,13 @@
     "optimizeReloop",
     "shouldDraw",
     "selectedTheme",
-    "bounds"
+    "bounds",
+    "showQr",
+    "qrCorner",
+    "qrSize",
+    "qrColor",
+    "qrPenWidth",
+    "qrCaption"
   ],
   "defaults": {
     "demSource": "terrarium",
@@ -125,7 +131,13 @@
     "optimizeReloop": true,
     "shouldDraw": false,
     "selectedTheme": "white",
-    "bounds": null
+    "bounds": null,
+    "showQr": false,
+    "qrCorner": "bottom-left",
+    "qrSize": 30,
+    "qrColor": "#161616",
+    "qrPenWidth": 0.4,
+    "qrCaption": true
   },
   "techniques": [
     {

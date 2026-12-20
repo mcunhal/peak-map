@@ -116,6 +116,7 @@ import panelMixin from './components/stages/panelMixin';
 import { PARAM_INFO } from './paramInfo';
 import { loadProfiles } from './penProfiles';
 import { snapshotSettings, autosave } from './persist';
+import { linkSettingsKey } from './shareLink/index';
 import { drapeAfterSelection } from './lighting';
 import { GEOMETRY_INPUTS, DEEP_INPUTS, MIXED_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS } from './renderInputs';
 import { layerGeometryKey } from './core/layerKey';
@@ -173,6 +174,14 @@ export default {
         if (appState.updateMarkerDots) appState.updateMarkerDots();
         rerender();
       }, { deep: true })
+    );
+    // A QR code on the sheet holds the link, so while it is on, anything the
+    // link carries redraws it, a pen colour included (a restyle would leave the
+    // code opening the old colours).
+    this.unwatch.push(
+      this.$watch(() => (appState.showQr ? linkSettingsKey(snapshotSettings(appState).settings) : null), (now, before) => {
+        if (now && before) rerender();
+      })
     );
     // Pens and paper only re-colour the last render; the geometry is unchanged.
     // `skylinePen` is an object edited in place, so it is watched deeply.
@@ -578,6 +587,14 @@ h3 {
 .col.c-2 {
   flex: 2
   margin-left: 4px;
+}
+// The QR code's notes run the width of the panel, a warning in it stands out.
+.qr-hint {
+  display: block;
+  margin: 2px 0 6px;
+}
+.qr-warn {
+  color: #b3261e;
 }
 // The algorithm picker is a stack, not a row: `.col` is a flex row, which would
 // otherwise lay every algorithm out side by side and clip all of their names.

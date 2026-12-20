@@ -139,6 +139,18 @@ const appState = {
   compassColor: '#161616',
   compassPenWidth: 0.35,
 
+  // --- QR code -----------------------------------------------------------
+  // A code on the sheet that opens this map (shareLink/qrCode.js, core/qr.js).
+  showQr: false,
+  qrCorner: 'bottom-left',
+  // The side of the code with its quiet zone, mm.
+  qrSize: 30,
+  qrColor: '#161616',
+  qrPenWidth: 0.4,
+  qrCaption: true,
+  // What the last render's code came to: {version, size, module, tooBig, room}. Not a setting.
+  qrInfo: null,
+
   // --- gpx ---------------------------------------------------------------
   trackFiles: [],
   // Which GPX files are expanded to their sections. Panel state, like

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { normalizeLegacyHash, readHash, writeHash, withoutLinkParams, pitchFromHash } from './hash';
+import { mapParamOf } from './hash';
 
 describe('normalizeLegacyHash', () => {
   it('names a bare five-part MapLibre hash', () => {
@@ -64,5 +65,15 @@ describe('pitchFromHash', () => {
     expect(pitchFromHash('#12/40/-7/10/45')).toBe(0);
     expect(pitchFromHash('#map=12/40/-7')).toBe(0);
     expect(pitchFromHash('')).toBe(0);
+  });
+});
+
+describe('mapParamOf, as MapLibre writes the map= value', () => {
+  it('rounds the zoom to hundredths and the centre to what the zoom can show', () => {
+    expect(mapParamOf({ zoom: 11.304, lat: 40.321734, lng: -7.613598 })).toBe('11.3/40.3217/-7.6136');
+  });
+  it('adds the bearing when tilted or turned, and the pitch only when tilted', () => {
+    expect(mapParamOf({ zoom: 9, lat: 40, lng: -7, bearing: 12.34 })).toBe('9/40/-7/12.3');
+    expect(mapParamOf({ zoom: 9, lat: 40, lng: -7, bearing: 0, pitch: 39.6 })).toBe('9/40/-7/0/40');
   });
 });

@@ -18,8 +18,10 @@ import { createPage, pointOnSheet } from './core/page';
 import { getAlgorithm } from './core/algorithms/index';
 import { sheetFootprint, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { writeSvg } from './core/svgWriter';
-import { normalizeLegacyHash, readHash, pitchFromHash, withoutLinkParams } from './shareLink/hash';
-import { openLink, NOTICES, lookupStillCurrent, outlineFrom } from './shareLink/index';
+import { normalizeLegacyHash, readHash, pitchFromHash, withoutLinkParams, mapParamOf } from './shareLink/hash';
+import { QR_TARGET_VERSION, linkRoom } from './shareLink/qrCode';
+import { BUILD_ID } from './buildId';
+import { openLink, NOTICES, lookupStillCurrent, outlineFrom, linkFor } from './shareLink/index';
 import { applyLinkSettings } from './shareLink/apply';
 import request from './lib/request';
 import { styleOf, presentResult } from './restyle';
@@ -31,7 +33,7 @@ import { applyFlyGesture } from './frame/flyGestures';
 import { placeTarget } from './lib/placeTarget';
 import { shouldTrueRender, needsFullRenderBeforeExport } from './renderPolicy';
 import { mapFromFrame, frameFromMap, fitZoom, trueRenderKey, exportReady, exportAction } from './frame/frameSync';
-import { restoreSettings, loadSaved, loadView, storeView } from './persist';
+import { restoreSettings, loadSaved, loadView, storeView, snapshotSettings } from './persist';
 
 window.addEventListener('error', logError);
 
@@ -1134,7 +1136,7 @@ function buildCurrentRequest(sheet, { draft = false } = {}) {
   // A fly camera's heading and look-down, not the map's, orient the light and
   // the compass.
   const fly = flying();
-  return buildRenderRequest(
+  const request = buildRenderRequest(
     fly ? { ...appState, lookDown: currentLookDown() } : appState,
     {
       camera: cameraSettings(),
@@ -1142,9 +1144,40 @@ function buildCurrentRequest(sheet, { draft = false } = {}) {
       horizon: isHorizon(),
       corners: sheet.corners,
       overplot: sheet.overplot,
+      link: appState.showQr ? currentLink() : null,
     },
     { draft }
   );
+  noteQr(request.qr);
+  return request;
+}
+
+/** The share link of the map as it is now, from the map's own view rather than the lagging address bar. */
+function currentLink() {
+  const center = map.getCenter();
+  return linkFor({
+    origin: location.origin,
+    mapParam: mapParamOf({ zoom: map.getZoom(), lat: center.lat, lng: center.lng, bearing: map.getBearing(), pitch: map.getPitch() }),
+    settings: snapshotSettings(appState).settings,
+    buildId: BUILD_ID,
+  });
+}
+
+/** What the panel shows about the code: its version, module size and, when crowded, what fills it. */
+function noteQr(qr) {
+  if (!qr) {
+    if (appState.qrInfo !== null) appState.qrInfo = null;
+    return;
+  }
+  const modules = qr.matrix ? qr.matrix.size : 17 + 4 * qr.version;
+  const info = {
+    version: qr.version,
+    modules,
+    module: Number(appState.qrSize) / (modules + 8),
+    tooBig: !qr.show,
+    room: qr.version > QR_TARGET_VERSION ? linkRoom(snapshotSettings(appState).settings) : [],
+  };
+  if (JSON.stringify(info) !== JSON.stringify(appState.qrInfo)) appState.qrInfo = info;
 }
 
 /** The key of the true render the map would make now (not Frame's framing), or null if there is no map. */

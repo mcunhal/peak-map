@@ -18,6 +18,9 @@ export const GEOMETRY_INPUTS = [
   'paper', 'orientation', 'margin',
   'weightMode', 'weightPasses',
   'showCompass', 'compassRadius', 'compassCorner',
+  // The code holds the link, so anything in the link redraws it as well
+  // (App.vue watches the link itself while the code is on).
+  'showQr', 'qrCorner', 'qrSize', 'qrColor', 'qrPenWidth', 'qrCaption',
   'angle',
   'trackMode',
   // Short strokes change what is drawn (they join up the dashes a hidden-line

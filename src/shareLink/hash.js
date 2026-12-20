@@ -65,3 +65,18 @@ export function pitchFromHash(hash) {
   if (!map) return 0;
   return Number(map.split('/')[4]) || 0;
 }
+
+/**
+ * The `map=` value MapLibre would write for this view, worked out from the view
+ * itself (MapLibre's `Hash.getHashString`). The address bar only catches up
+ * after a throttle, and a QR code must hold the view of the render it is drawn on.
+ */
+export function mapParamOf({ zoom, lat, lng, bearing = 0, pitch = 0 }) {
+  const z = Math.round(100 * zoom) / 100;
+  const precision = Math.ceil((z * Math.LN2 + Math.log(512 / 360 / 0.5)) / Math.LN10);
+  const m = Math.pow(10, precision);
+  let out = `${z}/${Math.round(lat * m) / m}/${Math.round(lng * m) / m}`;
+  if (bearing || pitch) out += `/${Math.round(10 * bearing) / 10}`;
+  if (pitch) out += `/${Math.round(pitch)}`;
+  return out;
+}
