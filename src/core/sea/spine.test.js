@@ -40,6 +40,20 @@ describe('spine', () => {
     }
   });
 
+  it('at(t, 1) and at(t, -1) lie on the drawn edges, so texture can start on them', () => {
+    // A steep taper on a tight curve. Texture that starts on an edge has to
+    // touch it, or the drawer sees a near miss: interpolating the centre and
+    // the normal apart only slides the point along the edge, since a normal
+    // turns rather than stretches, so the point stays on it.
+    const bend = [];
+    for (let i = 0; i <= 60; ++i) bend.push(3 * Math.cos(i / 20), -3 * Math.sin(i / 20));
+    const sp = spine(bend, (t) => 5.5 - 5.4 * t);
+    for (const t of [0.13, 0.5, 0.77]) {
+      expect(nearestOnPolyline(sp.at(t, 1), sp.left)).toBeLessThan(1e-9);
+      expect(nearestOnPolyline(sp.at(t, -1), sp.right)).toBeLessThan(1e-9);
+    }
+  });
+
   it('at(t, 0) is on the centre curve', () => {
     const quarter = [];
     for (let i = 0; i <= 32; ++i) {

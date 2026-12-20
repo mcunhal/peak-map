@@ -102,9 +102,10 @@ export function spine(points, width, { caps = ['round', 'point'] } = {}) {
     }
     HL.push(hl); HR.push(hr);
   }
-  // A clamp at one point with its neighbours wide would still fold: let each
-  // side's half-width change no faster than the curve moves.
-  const step = n > 1 ? length / (n - 1) : 0;
+  // A clamp at one point with its neighbours wide would still fold, and a
+  // steep step in the width shows as a crease: let each side's half-width
+  // change by no more than a quarter of the way the curve moves.
+  const step = n > 1 ? (0.25 * length) / (n - 1) : 0;
   for (const H of [HL, HR]) {
     for (let i = 1; i < n; ++i) H[i] = Math.min(H[i], H[i - 1] + step);
     for (let i = n - 2; i >= 0; --i) H[i] = Math.min(H[i], H[i + 1] + step);
