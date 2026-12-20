@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fits, seedOf, mirror, rng, pick } from './draw';
-import { closestApart } from './blob';
+import { closestApart, blots, clearOf } from './blob';
 
 describe('sea drawing kit', () => {
   it('fits a detail only with a pen width of paper between its strokes', () => {
@@ -47,5 +47,24 @@ describe('closestApart', () => {
   });
   it('is infinite for one stroke', () => {
     expect(closestApart([[0, 0, 1, 1, 2, 0]])).toBe(Infinity);
+  });
+});
+
+describe('blots', () => {
+  const yard = [0, 0, 10, 0];
+  it('excuses two strokes that only come near at a joint on a third', () => {
+    // A seam above the yard and one below it, offset a little: a jog, not a blot.
+    expect(blots([yard, [4, 0, 4, -3], [4.3, 0, 4.3, 3]], 0.5)).toEqual([]);
+  });
+  it('still finds two strokes rising side by side from the same yard', () => {
+    expect(blots([yard, [4, 0, 4, -3], [4.3, 0, 4.3, -3]], 0.5).length).toBe(1);
+  });
+  it('finds two near strokes with nothing joining them', () => {
+    expect(blots([[0, 0, 10, 0], [0, 0.3, 10, 0.3]], 0.5).length).toBe(1);
+  });
+  it('lets clearOf keep two pen widths, joints aside', () => {
+    expect(clearOf([[0, 0.5, 10, 0.5]], [[0, 0, 10, 0]], 0.3)).toBe(false);
+    expect(clearOf([[0, 0.7, 10, 0.7]], [[0, 0, 10, 0]], 0.3)).toBe(true);
+    expect(clearOf([[4.3, 0, 4.3, 3]], [yard, [4, 0, 4, -3]], 0.3)).toBe(true);
   });
 });
