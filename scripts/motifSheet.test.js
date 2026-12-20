@@ -4,7 +4,9 @@
  *   PROBE=1 SAMPLE_DIR=/tmp ./node_modules/.bin/vitest run scripts/motifSheet.test.js
  *
  * One SVG per pen (0.3, 0.5, 0.8, 1.0 mm, or MOTIF_PENS), each with boats for
- * seeds 1-12 and, once they exist, monsters and a periscope, at 8, 15 and 25 mm.
+ * seeds 1-12 (BOAT_SEEDS) at 8, 15 and 25 mm; sea monsters for seeds 1-24
+ * (MONSTER_SEEDS, "a-b") at 6, 12, 25 and 40 mm, then one row of them at 25 mm
+ * per surround, labelled with what each drew to which rung; and a periscope.
  * The strokes are drawn at the pen's width, so a blot shows as one. A dashed
  * line is each motif's waterline. No network.
  */
@@ -12,12 +14,23 @@ import { it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { shipStrokes } from '../src/core/sea/ships';
 import * as motifs from '../src/core/sea/motifs';
+import { monsterStrokes } from '../src/core/sea/monsters';
+import { SURROUNDS } from '../src/core/sea/surround';
 
 const enabled = !!process.env.PROBE;
 const OUT = process.env.SAMPLE_DIR || '.';
 const PENS = (process.env.MOTIF_PENS || '0.3,0.5,0.8,1').split(',').map(Number);
 const SIZES = [8, 15, 25];
 const [FIRST, LAST] = (process.env.BOAT_SEEDS || '1-12').split('-').map(Number);
+const [M_FIRST, M_LAST] = (process.env.MONSTER_SEEDS || '1-24').split('-').map(Number);
+const MONSTER_SIZES = [6, 12, 25, 40];
+
+/** A monster's cell: its recipe and surround, and each part with its top rung. */
+function monster(seed, size, pen, surround = 'random') {
+  const m = monsterStrokes(seed, size, pen, { surround });
+  const parts = [...m.rungs].map(([name, rung]) => `${name}${rung}`).join(' ');
+  return { label: `${seed} ${m.recipe}${m.surround === 'none' ? '' : ` + ${m.surround}`}`, note: size >= 25 ? parts : '', size, strokes: m.strokes };
+}
 
 function rows(pen) {
   const out = [];
@@ -29,16 +42,22 @@ function rows(pen) {
     }
     out.push(row);
   }
-  for (const size of SIZES) {
+  for (const size of MONSTER_SIZES) {
     const row = [];
-    for (let seed = 1; seed <= 6; ++seed) {
-      const strokes = motifs.motifStrokes('monster', size, { seed, pen });
-      if (strokes.length) row.push({ label: `monster ${seed}`, size, strokes });
-    }
+    for (let seed = M_FIRST; seed <= M_LAST; ++seed) row.push(monster(seed, size, pen));
+    out.push(row);
+  }
+  for (const surround of SURROUNDS.filter((k) => k !== 'random')) {
+    const row = [];
+    for (let seed = M_FIRST; seed < M_FIRST + 8; ++seed) row.push(monster(seed, 25, pen, surround));
+    out.push(row);
+  }
+  const row = [];
+  for (const size of SIZES) {
     const scope = motifs.motifStrokes('periscope', Math.max(3, size / 3), { seed: 1, pen });
     if (scope.length) row.push({ label: 'periscope', size: Math.max(3, size / 3), strokes: scope });
-    if (row.length) out.push(row);
   }
+  if (row.length) out.push(row);
   return out;
 }
 
@@ -60,6 +79,7 @@ it.skipIf(!enabled)('motif contact sheets', () => {
           parts.push(`<polyline points="${pts.join(' ')}" fill="none" stroke="#111" stroke-width="${pen}" stroke-linecap="round" stroke-linejoin="round"/>`);
         }
         parts.push(`<text x="${cx}" y="${top + size * 0.45 + 2}" font-size="2" text-anchor="middle" fill="#888">${m.label}</text>`);
+        if (m.note) parts.push(`<text x="${cx}" y="${top + size * 0.45 + 4.5}" font-size="1.6" text-anchor="middle" fill="#aaa">${m.note}</text>`);
         width = Math.max(width, 10 + cell * (i + 1) + 10);
       });
       y = top + size * 0.45 + 6;

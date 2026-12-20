@@ -8,8 +8,9 @@
  * network for tiles.
  *
  * MOTIF_PEN (mm, default 0.3) is the sea's pen, motifs included, and the
- * width its strokes are drawn at; SEA_BOATS, SEA_SEEDS and SEA_MONSTERS set
- * the boats, their seed list and the sea monsters.
+ * width its strokes are drawn at; SEA_BOATS, SEA_SEEDS, SEA_MONSTERS,
+ * SEA_MONSTER_SEEDS, SEA_MONSTER_SIZE and SEA_MONSTER_SURROUND set the boats,
+ * their seed list, and the sea monsters, their seeds, size and surround.
  */
 import { it } from 'vitest';
 import { writeFileSync } from 'node:fs';
@@ -29,6 +30,9 @@ const MOTIFS = {
   ...(process.env.SEA_BOATS ? { seaBoats: Number(process.env.SEA_BOATS) } : {}),
   ...(process.env.SEA_SEEDS ? { seaBoatSeeds: process.env.SEA_SEEDS } : {}),
   ...(process.env.SEA_MONSTERS ? { seaMonsters: Number(process.env.SEA_MONSTERS) } : {}),
+  ...(process.env.SEA_MONSTER_SEEDS ? { seaMonsterSeeds: process.env.SEA_MONSTER_SEEDS } : {}),
+  ...(process.env.SEA_MONSTER_SIZE ? { seaMonsterSize: Number(process.env.SEA_MONSTER_SIZE) } : {}),
+  ...(process.env.SEA_MONSTER_SURROUND ? { seaMonsterSurround: process.env.SEA_MONSTER_SURROUND } : {}),
 };
 
 it.skipIf(!enabled)('sea in False Bay', async () => {

@@ -933,8 +933,35 @@ on the Motifs pen, a sea layer's pen widths are part of its geometry key
 Seeds are a comma-separated list dealt round the count (`dealSeeds`); empty
 gives each its own. An old saved layer's sailboats, rowing boats and steamships
 become that many boats on load (`migrateSeaOptions`, in `persist.js`).
-`scripts/motifSheet.test.js` (PROBE=1, MOTIF_PENS, BOAT_SEEDS) writes a contact
-sheet per pen; judge new parts there before trusting the counts.
+`scripts/motifSheet.test.js` (PROBE=1, MOTIF_PENS, BOAT_SEEDS, MONSTER_SEEDS)
+writes a contact sheet per pen; judge new parts there before trusting the counts.
+
+**Sea monsters are a kit of parts on spines, drawn rung by rung.** A part
+(`monsterParts.js`: heads, horns, crests, fins, flippers, tentacles, bodies) is
+built on a `spine` (`spine.js`): a centre curve and a width, whose inner side is
+clamped to 0.9 of the curve's radius, read over a window as wide as the body, so
+a tight bend narrows instead of folding into a knot. Every part comes in three
+rungs: 0 its silhouette (or its centre line, under the same name, where the pen
+cannot draw two edges), 1 the features that say what it is (eyes, teeth, ribs,
+claws, suckers, a narwhal's spiral), 2 texture (`texture.js`: scales, hatching
+on the side away from the light, which comes from the sheet's upper left
+whichever way the monster faces). `monsters.js` lays a recipe's parts out
+front to back and adds *every* part's rung 0, then every part's rung 1, then 2,
+so detail is spent across the monster and never takes a silhouette's room; a
+part's detail needs its silhouette, each drawn part hides those after it, and a
+silhouette that crowds what is in front breaks behind it (`trimClear`) rather
+than vanishing. Rung 2 waits for a body 30 pens wide. Each part draws its
+randoms from its own sub-seed (`rng(seed * 101 + 7919 * k + 17)`), so adding a
+part to a recipe changes only what comes after it. A monster returns its own
+`solids` (the rings its parts hide the water with, fog's puffs among them), and
+`finishSea` clears the waves with those instead of guessing them from strokes.
+The surround (`surround.js`: fog, whirlpool, ripples, splash) is chosen with the
+recipe, and the body is laid out to `size / SPREAD[surround]` whether or not
+the pen then lets the surround be drawn, so a monster's scale never jumps with
+the pen. The layout is fitted to that width with detail included and, because
+parts change form as they shrink, keeps the widest layout that fitted. Parts
+wholly behind others come back in `hidden`, not `drawn`; the tests allow for
+them. `strokeGap` culls segment pairs by box: without it monsters took 100 ms.
 
 **The far edge of a raised sheet is the top cut.** The occlusion buffer hides
 anything lifted above the field's top (y < 0), so ridge lines end on that line
