@@ -33,6 +33,13 @@
         </a>
         <a href="#" class='draw peaks' :title='mainActionTitle' @click.prevent='onMainActionClick'>{{mainActionText}}</a>
       </div>
+      <!-- Outside the settings panel: a link opens with the panel closed, and a notice nobody sees is no notice. -->
+      <div class='link-notices' v-if='linkNotices.length' role='status'>
+        <div class='link-notice' v-for='(notice, i) in linkNotices' :key='i + notice'>
+          <span>{{notice}}</span>
+          <a href='#' class='dismiss' aria-label='Dismiss' @click.prevent='dismissNotice(i)'>&times;</a>
+        </div>
+      </div>
       <div class='settings-panel' v-if='settingsOpen && shouldDraw' v-show='!panelHiddenForDrawing'>
       <settings-search></settings-search>
       <div class='settings-shell'>
@@ -229,6 +236,12 @@ export default {
     window.removeEventListener('change', this.onDragEnd, true);
     (this.unwatch || []).forEach((stop) => stop());
     clearTimeout(this.renderTimer);
+  },
+
+  methods: {
+    dismissNotice(i) {
+      this.linkNotices.splice(i, 1);
+    },
   },
 
   computed: {
@@ -502,6 +515,36 @@ h3 {
      the paper turned transparent you saw the checkers rather than the terrain
      the lines were drawn from. */
 }
+.link-notices {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: 520px;
+  max-width: 94vw;
+}
+
+.link-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: #fff8dc;
+  border: 1px solid #d8c36a;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.link-notice .dismiss {
+  margin-left: auto;
+  text-decoration: none;
+  font-size: 16px;
+  line-height: 1;
+}
+
 .close-link {
   margin-top: 8px;
   font-size: 10px;

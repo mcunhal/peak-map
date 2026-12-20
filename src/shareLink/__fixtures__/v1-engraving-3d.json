@@ -1,0 +1,8 @@
+{
+  "layers": [
+    "hillshade-hatching",
+    "ridgeline"
+  ],
+  "heightScale": 26,
+  "paper": "A3"
+}

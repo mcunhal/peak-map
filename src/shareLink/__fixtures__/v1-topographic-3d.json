@@ -1,0 +1,8 @@
+{
+  "layers": [
+    "hillshade-hatching",
+    "contours-by-level"
+  ],
+  "heightScale": 26,
+  "paper": "A3"
+}

@@ -18,7 +18,10 @@ import { createPage, pointOnSheet } from './core/page';
 import { getAlgorithm } from './core/algorithms/index';
 import { sheetFootprint, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { writeSvg } from './core/svgWriter';
-import { normalizeLegacyHash, readHash, pitchFromHash } from './shareLink/hash';
+import { normalizeLegacyHash, readHash, pitchFromHash, withoutLinkParams } from './shareLink/hash';
+import { openLink, NOTICES } from './shareLink/index';
+import { CURRENT_SCHEMA } from './shareLink/migrations';
+import request from './lib/request';
 import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
 import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
@@ -32,9 +35,23 @@ import { restoreSettings, loadSaved, loadView, storeView } from './persist';
 
 window.addEventListener('error', logError);
 
-// The last session's settings go in before the first render. Only here, in the
-// browser: tests import appState alone and keep its defaults.
-restoreSettings(appState, loadSaved());
+// Links from before the hash was named are bare MapLibre ones; name them so the
+// map and the share parameters can live in one fragment.
+{
+  const fixed = normalizeLegacyHash(location.hash);
+  if (fixed !== location.hash) history.replaceState(null, '', fixed);
+}
+
+// A share link's settings, or else the last session's, go in before the first
+// render. Only here, in the browser: tests import appState alone and keep their
+// defaults. A link that cannot be read leaves the saved map in place.
+const openedLink = openLink(location.hash);
+if (openedLink && openedLink.settings) {
+  restoreSettings(appState, { version: CURRENT_SCHEMA, settings: openedLink.settings });
+} else {
+  restoreSettings(appState, loadSaved());
+}
+appState.linkNotices = openedLink ? openedLink.notices : [];
 
 // Dev-only handle so the app state can be driven from the console (and from
 // automated checks, where the tab is hidden and the rAF render loop is throttled).
@@ -106,11 +123,6 @@ appState.flyGround = () => (flyGround ? flyGround.value : null);
 function init() {
   updateSizes();
 
-  // Links from before the hash was named are bare MapLibre ones; name them so the
-  // map and the share parameters can live in one fragment.
-  const fixed = normalizeLegacyHash(location.hash);
-  if (fixed !== location.hash) history.replaceState(null, '', fixed);
-
   // A link's hash says where; without one, the place the map was left at.
   const saved = readHash(location.hash).map ? null : loadView();
   window.map = map = new maplibregl.Map({
@@ -135,6 +147,10 @@ function init() {
 
   map.on('moveend', saveView);
   map.on('load', () => {
+    // The link has done its work; leave the address as a plain map position so
+    // it is not mistaken for the current state once the settings are edited.
+    history.replaceState(null, '', withoutLinkParams(location.hash));
+    if (openedLink && openedLink.boundsRef) loadLinkedBounds(openedLink.boundsRef);
     appState.angle = map.getBearing();
     ensureFootprintLayers();
     flyMapSeen = mapNow();
@@ -1493,6 +1509,26 @@ function setBounds(bounds) {
     appState.mapName = '';
   }
   updateMap();
+}
+
+/**
+ * The outline a link names, fetched by its OSM reference. It is put in without
+ * `setBounds`, which would fit the map to it and so move the view the link
+ * carries; the map's name is the link's own and stays.
+ */
+function loadLinkedBounds(ref) {
+  request(`https://nominatim.openstreetmap.org/lookup?osm_ids=${encodeURIComponent(ref)}&format=json&polygon_geojson=1`, {
+    cache: true,
+    responseType: 'json',
+  }).then((data) => {
+    const found = Array.isArray(data) ? data[0] : null;
+    if (!found || !found.boundingbox) throw new Error('No such outline');
+    appState.bounds = found;
+    appState.selectedBoundShortName = found.display_name;
+    updateMap();
+  }).catch(() => {
+    appState.linkNotices = [...appState.linkNotices, NOTICES.boundary];
+  });
 }
 
 function ensureSizeIsUpdated() {

@@ -28,7 +28,7 @@ describe('persisted settings', () => {
   it('never saves runtime or derived state', () => {
     const never = ['renderLog', 'cameraInfo', 'algorithms', 'demSources', 'papers', 'themes', 'error', 'exporting', 'frame',
       'viewMode', 'dragging', 'previewDraft', 'picking', 'drawingMaskFor', 'windowWidth', 'settingsDocked', 'sizeDirty',
-      'renderProgress', 'flyRaised', 'exportStale', 'angle', 'penProfiles', 'metrics', 'penPlan'];
+      'renderProgress', 'flyRaised', 'exportStale', 'angle', 'penProfiles', 'metrics', 'penPlan', 'linkNotices', 'linkCopied'];
     expect(SAVED_KEYS.filter((k) => never.includes(k))).toEqual([]);
   });
 

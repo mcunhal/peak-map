@@ -1,0 +1,10 @@
+{
+  "layers": [
+    "hillshade-hatching",
+    "rock-scree",
+    "drainage",
+    "contours"
+  ],
+  "heightScale": 26,
+  "paper": "A3"
+}

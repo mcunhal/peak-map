@@ -125,7 +125,14 @@ export function restoreSettings(state, saved) {
   // A newer version is ignored: this app cannot know what changed.
   if (!isObject(saved) || !Number.isInteger(saved.version) || saved.version < 1 || saved.version > CURRENT_SCHEMA
     || !isObject(saved.settings)) return false;
-  const settings = migrate(saved.settings, saved.version);
+  // A saved blob is outside input too: a migration that throws on a shape it did
+  // not expect must leave the defaults, not stop the app from starting.
+  let settings;
+  try {
+    settings = migrate(saved.settings, saved.version);
+  } catch {
+    return false;
+  }
   let restored = false;
   for (const key of SAVED_KEYS) {
     if (!(key in settings) || !(key in state) || key === 'layers') continue;
