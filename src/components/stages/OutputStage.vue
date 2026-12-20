@@ -99,6 +99,10 @@
         <span class='col c-2'>Your settings, view and what was drawn, as text to paste into a bug report.</span>
       </div>
       <div class='row'>
+        <a href='#' @click.prevent='copyLink' class='col export'>{{linkCopied ? 'Copied!' : linkNotReady ? 'Map not ready' : 'Copy link'}}</a>
+        <span class='col c-2'>Opens this map: place, view, layers and settings. Holds the map's name and lettering; not your GPX tracks.</span>
+      </div>
+      <div class='row'>
         <a href='#' @click.prevent='resetToDefaults' class='col export'>Reset to defaults</a>
         <span class='col c-2'>Forget the settings saved in this browser and start again from the defaults.</span>
       </div>
@@ -129,7 +133,10 @@
 import ParamInfo from '../ParamInfo.vue';
 import panelMixin, { download } from './panelMixin';
 import appState from '../../appState';
-import { clearSaved } from '../../persist';
+import { clearSaved, snapshotSettings } from '../../persist';
+import { linkFor } from '../../shareLink/index';
+import { readHash } from '../../shareLink/hash';
+import { BUILD_ID } from '../../buildId';
 
 /** What comes out: the optimizer, this plot's figures, the pen plan and the exports. */
 export default {
@@ -154,8 +161,35 @@ export default {
       window.location.href = window.location.pathname + window.location.search;
     },
 
+    async copyLink() {
+      // The map writes its view into the address as it loads. Without it a link
+      // would open the right settings at the wrong place, so copy nothing and say so.
+      const mapParam = readHash(location.hash).map;
+      this.linkNotReady = !mapParam;
+      if (!mapParam) {
+        setTimeout(() => { this.linkNotReady = false; }, 2000);
+        return;
+      }
+      const text = linkFor({
+        origin: location.origin,
+        mapParam,
+        settings: snapshotSettings(appState).settings,
+        buildId: BUILD_ID,
+      });
+      if (!(await this.copyText(text))) return;
+      this.linkCopied = true;
+      setTimeout(() => { this.linkCopied = false; }, 2000);
+    },
+
     async copyDebugInfo() {
       const text = JSON.stringify(appState.debugInfo(), null, 2);
+      if (!(await this.copyText(text, 2000))) return;
+      this.debugCopied = true;
+      setTimeout(() => { this.debugCopied = false; }, 2000);
+    },
+
+    /** Puts `text` on the clipboard, falling back to a selection and then a prompt; whether it was copied. */
+    async copyText(text, limit = 0) {
       try {
         await navigator.clipboard.writeText(text);
       } catch {
@@ -167,12 +201,12 @@ export default {
         const ok = document.execCommand && document.execCommand('copy');
         document.body.removeChild(box);
         if (!ok) {
-          window.prompt('Copy this (Ctrl+C):', text.slice(0, 2000));
-          return;
+          // Cut for the debug text, which is long; a link is never cut, or it would be a broken one.
+          window.prompt('Copy this (Ctrl+C):', limit ? text.slice(0, limit) : text);
+          return false;
         }
       }
-      this.debugCopied = true;
-      setTimeout(() => { this.debugCopied = false; }, 2000);
+      return true;
     },
 
     async doExportToSVG() {

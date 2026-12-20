@@ -15,6 +15,9 @@ const appState = {
   bounds: null,
   mapName: null,
   selectedBoundShortName: null,
+  // What opening a share link has to tell the person (see shareLink/index.js).
+  // Not saved: a notice is about this page load only.
+  linkNotices: [],
   boundarySearchQuery: '',
   boundarySearchResults: [],
   showBoundaryDetails: false,
@@ -207,6 +210,9 @@ const appState = {
   metricsOptimized: false,
   exporting: false,
   debugCopied: false,
+  linkCopied: false,
+  /** Copy link was pressed before the map had written its view into the address. */
+  linkNotReady: false,
   // The settings are docked beside the map rather than over it: wide windows, panel open.
   settingsDocked: false,
   windowWidth: typeof window === 'undefined' ? 0 : window.innerWidth,

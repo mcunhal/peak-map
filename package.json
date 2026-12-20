@@ -10,11 +10,12 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "node scripts/requireCleanTree.mjs && npm run build && wrangler deploy",
     "deploy:dry": "npm run build && wrangler deploy --dry-run"
   },
   "dependencies": {
     "fast-xml-parser": "^5.11.1",
+    "fflate": "^0.8.4",
     "maplibre-gl": "^4.7.1",
     "point-in-polygon": "^1.1.0",
     "three": "0.187.0",

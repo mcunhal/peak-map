@@ -28,7 +28,7 @@ describe('persisted settings', () => {
   it('never saves runtime or derived state', () => {
     const never = ['renderLog', 'cameraInfo', 'algorithms', 'demSources', 'papers', 'themes', 'error', 'exporting', 'frame',
       'viewMode', 'dragging', 'previewDraft', 'picking', 'drawingMaskFor', 'windowWidth', 'settingsDocked', 'sizeDirty',
-      'renderProgress', 'flyRaised', 'exportStale', 'angle', 'penProfiles', 'metrics', 'penPlan'];
+      'renderProgress', 'flyRaised', 'exportStale', 'angle', 'penProfiles', 'metrics', 'penPlan', 'linkNotices', 'linkCopied'];
     expect(SAVED_KEYS.filter((k) => never.includes(k))).toEqual([]);
   });
 
@@ -146,5 +146,21 @@ describe('persisted settings', () => {
       expect(loadSaved()).toBeNull();
       expect(storeSettings(fresh())).toBe(false);
     });
+  });
+});
+
+describe('null-default string settings', () => {
+  const restoreOne = (key, value) => {
+    const state = fresh();
+    restoreSettings(state, { version: VERSION, settings: { [key]: value } });
+    return state[key];
+  };
+
+  it.each(['mapName', 'selectedBoundShortName'])('restores a saved string %s', (key) => {
+    expect(restoreOne(key, 'Zermatt')).toBe('Zermatt');
+  });
+
+  it.each(['mapName', 'selectedBoundShortName'])('ignores a number for %s', (key) => {
+    expect(restoreOne(key, 7)).toBeNull();
   });
 });

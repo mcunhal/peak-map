@@ -18,6 +18,10 @@ import { createPage, pointOnSheet } from './core/page';
 import { getAlgorithm } from './core/algorithms/index';
 import { sheetFootprint, liftWeight, MAX_PITCH } from './dem/horizonRegion';
 import { writeSvg } from './core/svgWriter';
+import { normalizeLegacyHash, readHash, pitchFromHash, withoutLinkParams } from './shareLink/hash';
+import { openLink, NOTICES, lookupStillCurrent, outlineFrom } from './shareLink/index';
+import { applyLinkSettings } from './shareLink/apply';
+import request from './lib/request';
 import { styleOf, presentResult } from './restyle';
 import * as polygon from './mapPolygon';
 import { cameraSettingsFor, fitSheetRect } from './frame/frameState';
@@ -31,9 +35,28 @@ import { restoreSettings, loadSaved, loadView, storeView } from './persist';
 
 window.addEventListener('error', logError);
 
-// The last session's settings go in before the first render. Only here, in the
-// browser: tests import appState alone and keep its defaults.
+// Links from before the hash was named are bare MapLibre ones; name them so the
+// map and the share parameters can live in one fragment.
+{
+  const fixed = normalizeLegacyHash(location.hash);
+  if (fixed !== location.hash) history.replaceState(null, '', fixed);
+}
+
+// The last session's settings go in before the first render, and a share link's
+// go over them, so what a link does not carry (calibration, pen profile, speeds)
+// stays the opener's. Only here, in the browser: tests import appState alone and
+// keep their defaults. A link that cannot be read leaves the saved map in place.
 restoreSettings(appState, loadSaved());
+const openedLink = openLink(location.hash);
+if (openedLink && openedLink.settings) applyLinkSettings(appState, openedLink.settings);
+
+// A link pasted into a tab that is already open changes only the hash, which the
+// page does not re-read, so it would just move the map. Reload to open it. The
+// map's own updates use replaceState, which does not fire this.
+window.addEventListener('hashchange', () => {
+  if (readHash(location.hash).s) location.reload();
+});
+appState.linkNotices = openedLink ? openedLink.notices : [];
 
 // Dev-only handle so the app state can be driven from the console (and from
 // automated checks, where the tab is hidden and the rAF render loop is throttled).
@@ -106,7 +129,7 @@ function init() {
   updateSizes();
 
   // A link's hash says where; without one, the place the map was left at.
-  const saved = location.hash.length > 1 ? null : loadView();
+  const saved = readHash(location.hash).map ? null : loadView();
   window.map = map = new maplibregl.Map({
     trackResize: false,
     container: 'map',
@@ -116,7 +139,7 @@ function init() {
     zoom: saved ? saved.zoom : 10.2,
     bearing: saved ? saved.bearing : 0,
     pitch: saved ? saved.pitch : 0,
-    hash: true,
+    hash: 'map',
     // The map's tilt previews the camera's look-down angle, 90 - pitch, and a
     // steep look down is a shallow pitch; 85 is as far as the map will lean.
     maxPitch: 85,
@@ -129,6 +152,13 @@ function init() {
 
   map.on('moveend', saveView);
   map.on('load', () => {
+    // The link has done its work; leave the address as a plain map position so
+    // it is not mistaken for the current state once the settings are edited.
+    // Only once its settings were applied: a link this build refused (a newer
+    // one, an unreadable one) keeps its address so that reloading the page into
+    // a newer build still opens it, as the notice says.
+    if (openedLink && openedLink.settings) history.replaceState(null, '', withoutLinkParams(location.hash));
+    if (openedLink && openedLink.boundsRef) loadLinkedBounds(openedLink.boundsRef);
     appState.angle = map.getBearing();
     ensureFootprintLayers();
     flyMapSeen = mapNow();
@@ -148,8 +178,9 @@ function init() {
   //
   // Read from the link itself, not from the map: whether the map has applied the
   // hash's pitch by the time it fires 'load' is a race, and losing it put the
-  // look-down back to 90 with the map tilted to 76.
-  const linkPitch = Number((location.hash.match(/^#[^/]+\/[^/]+\/[^/]+\/[^/]+\/([\d.]+)/) || [])[1]) || 0;
+  // look-down back to 90 with the map tilted to 76. The pitch is the fifth field of
+  // the named `map=` parameter, which the legacy rewrite above has already put there.
+  const linkPitch = pitchFromHash(location.hash);
   map.once('load', () => {
     if (linkPitch > 0.05) {
       const lookDown = Math.round((90 - Math.min(85, linkPitch)) * 2) / 2;
@@ -1486,6 +1517,33 @@ function setBounds(bounds) {
     appState.mapName = '';
   }
   updateMap();
+}
+
+/**
+ * The outline a link names, fetched by its OSM reference. It is put in without
+ * `setBounds`, which would fit the map to it and so move the view the link
+ * carries; the map's name is the link's own and stays.
+ */
+function loadLinkedBounds(ref) {
+  const started = { bounds: appState.bounds, selectedBoundShortName: appState.selectedBoundShortName };
+  const current = () => lookupStillCurrent(started, appState);
+  request(`https://nominatim.openstreetmap.org/lookup?osm_ids=${encodeURIComponent(ref)}&format=json&polygon_geojson=1`, {
+    cache: true,
+    responseType: 'json',
+  }).then((data) => {
+    // The (onOk, onFail) form: a throw in updateMap must not be reported as a missing outline.
+    const found = outlineFrom(data);
+    if (!current()) return;
+    if (!found) {
+      appState.linkNotices = [...appState.linkNotices, NOTICES.boundary];
+      return;
+    }
+    appState.bounds = found;
+    appState.selectedBoundShortName = found.display_name;
+    updateMap();
+  }, () => {
+    if (current()) appState.linkNotices = [...appState.linkNotices, NOTICES.boundary];
+  });
 }
 
 function ensureSizeIsUpdated() {

@@ -33,6 +33,13 @@
         </a>
         <a href="#" class='draw peaks' :title='mainActionTitle' @click.prevent='onMainActionClick'>{{mainActionText}}</a>
       </div>
+      <!-- Outside the settings panel: a link opens with the panel closed, and a notice nobody sees is no notice. -->
+      <div class='link-notices' ref='linkNotices' v-if='linkNotices.length' role='status'>
+        <div class='link-notice' v-for='(notice, i) in linkNotices' :key='i + notice'>
+          <span>{{notice}}</span>
+          <a href='#' class='dismiss' aria-label='Dismiss' @click.prevent='dismissNotice(i)'>&times;</a>
+        </div>
+      </div>
       <div class='settings-panel' v-if='settingsOpen && shouldDraw' v-show='!panelHiddenForDrawing'>
       <settings-search></settings-search>
       <div class='settings-shell'>
@@ -129,6 +136,7 @@ export default {
   components: { Loading, FrameView, About, EditableLabel, SettingsSearch, MapSearch, AreaStage, TerrainStage, LayersStage, OverlaysStage, SheetStage, OutputStage },
 
   mounted() {
+    this.syncNoticeHeight();
     this.onResize = () => { appState.windowWidth = window.innerWidth; appState.sizeDirty = true; if (appState.settingsDocked) appState.updateSizes(); };
     window.addEventListener('resize', this.onResize, true);
     this.onDragEnd = () => this.endDrag();
@@ -231,6 +239,10 @@ export default {
     clearTimeout(this.renderTimer);
   },
 
+  updated() {
+    this.syncNoticeHeight();
+  },
+
   computed: {
     panelStages() {
       return PANEL_STAGES;
@@ -284,6 +296,18 @@ export default {
 
 
   methods: {
+    dismissNotice(i) {
+      this.linkNotices.splice(i, 1);
+    },
+    /**
+     * The place search floats over the map at a fixed top; the notices are in the
+     * column's flow and would sit under it. Publish their height so the search
+     * can step down by it (see `.map-search`).
+     */
+    syncNoticeHeight() {
+      const el = this.$refs.linkNotices;
+      document.documentElement.style.setProperty('--notice-h', el ? `${el.offsetHeight}px` : '0px');
+    },
     /** The drawing bar's buttons: the map keeps the session, this only asks it to end. */
     onMainActionClick() {
       this.shouldDraw = !this.shouldDraw;
@@ -502,6 +526,30 @@ h3 {
      the paper turned transparent you saw the checkers rather than the terrain
      the lines were drawn from. */
 }
+.link-notices {
+  padding: 4px 4px 0;
+}
+
+.link-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: #fff8dc;
+  border: 1px solid #d8c36a;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.link-notice .dismiss {
+  margin-left: auto;
+  text-decoration: none;
+  font-size: 16px;
+  line-height: 1;
+}
+
 .close-link {
   margin-top: 8px;
   font-size: 10px;

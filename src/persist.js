@@ -18,13 +18,16 @@ import { ALGORITHMS } from './core/algorithms/index';
 import { defaultLayerOptions } from './core/layerOptions';
 import { migrateSeaOptions } from './core/algorithms/sea';
 import { reserveTrackIds } from './gpx/trackFiles';
+import { CURRENT_SCHEMA, migrate } from './shareLink/migrations';
 
 const STORAGE_KEY = 'peak-map.settings.v1';
 const VIEW_KEY = 'peak-map.view.v1';
+/** The saved settings as they were just before a share link replaced the picture; see `backupSavedBeforeLink`. */
+export const BACKUP_KEY = 'peak-map.settings.beforeLink.v1';
 /** Set by `clearSaved`: nothing is written again until the page reloads. */
 let cleared = false;
 /** Bump when a saved shape changes in a way restoring cannot read; older blobs are then ignored. */
-export const VERSION = 1;
+export const VERSION = CURRENT_SCHEMA;
 /** GPX tracks can be big; over this the blob is saved without them (characters, about bytes). */
 export const MAX_BLOB_BYTES = 2 * 1024 * 1024;
 
@@ -65,8 +68,17 @@ function isObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
+/**
+ * Keys whose default is null but whose value is a string once set. `mapName` is
+ * null until a place is picked, then the place's name, and `selectedBoundShortName`
+ * is the same; judged by their default alone they would be taken for object slots
+ * and a saved name would never come back.
+ */
+const NULL_OR_STRING = ['mapName', 'selectedBoundShortName'];
+
 /** Whether `value` is the kind of thing `fallback` (the default) is. */
-function fits(value, fallback) {
+function fits(value, fallback, key) {
+  if (NULL_OR_STRING.includes(key)) return value === null || typeof value === 'string';
   if (Array.isArray(fallback)) return Array.isArray(value);
   // A null default (bounds, flyCamera, timingFit) holds an object once set.
   if (fallback === null) return value === null || isObject(value);
@@ -114,19 +126,29 @@ export function nextIdAfter(items, floor = 0) {
  * default. Returns whether anything was restored.
  */
 export function restoreSettings(state, saved) {
-  if (!isObject(saved) || saved.version !== VERSION || !isObject(saved.settings)) return false;
+  // A newer version is ignored: this app cannot know what changed.
+  if (!isObject(saved) || !Number.isInteger(saved.version) || saved.version < 1 || saved.version > CURRENT_SCHEMA
+    || !isObject(saved.settings)) return false;
+  // A saved blob is outside input too: a migration that throws on a shape it did
+  // not expect must leave the defaults, not stop the app from starting.
+  let settings;
+  try {
+    settings = migrate(saved.settings, saved.version);
+  } catch {
+    return false;
+  }
   let restored = false;
   for (const key of SAVED_KEYS) {
-    if (!(key in saved.settings) || !(key in state) || key === 'layers') continue;
-    const value = saved.settings[key];
-    if (!fits(value, state[key])) continue;
+    if (!(key in settings) || !(key in state) || key === 'layers') continue;
+    const value = settings[key];
+    if (!fits(value, state[key], key)) continue;
     if (CHOICES[key] && !CHOICES[key](state).includes(value)) continue;
     state[key] = value;
     restored = true;
   }
   // A layer of a technique that is gone is dropped; with none left the default layer stays.
-  if (Array.isArray(saved.settings.layers)) {
-    const layers = readLayers(saved.settings.layers);
+  if (Array.isArray(settings.layers)) {
+    const layers = readLayers(settings.layers);
     state.layers = layers.length ? layers : state.layers;
   }
   // Ids are never reused: the counters carry on above every restored id.
@@ -148,6 +170,35 @@ export function loadSaved() {
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Keep a copy of the saved settings before a share link is applied over them.
+ * Opening a link clears the person's GPX tracks (the sender's map has none of
+ * theirs) and the first autosave then writes that over the saved copy, so this
+ * is the one place those tracks survive. The raw text is copied, not re-encoded.
+ *
+ * A second link opened later must not replace a backup that still holds tracks
+ * with the first link's picture, so a blob without tracks only takes the place
+ * of nothing. Returns whether a copy was written.
+ */
+export function backupSavedBeforeLink() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    let hasTracks = false;
+    try {
+      const saved = JSON.parse(raw);
+      hasTracks = Array.isArray(saved?.settings?.trackFiles) && saved.settings.trackFiles.length > 0;
+    } catch {
+      hasTracks = false;
+    }
+    if (!hasTracks && window.localStorage.getItem(BACKUP_KEY)) return false;
+    window.localStorage.setItem(BACKUP_KEY, raw);
+    return true;
+  } catch {
+    return false;
   }
 }
 

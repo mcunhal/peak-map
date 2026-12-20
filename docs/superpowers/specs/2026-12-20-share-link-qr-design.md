@@ -1,6 +1,6 @@
 # Share link and plotted QR code — design
 
-Date: 2026-12-20. Status: draft for review.
+Date: 2026-12-20. Status: phase 1 built; updated 2026-12-20 to match the build (phases 2-3 as designed).
 
 ## Goal
 
@@ -50,9 +50,13 @@ What we learned:
 3. **JSON key names are most of what's left.** Deflate gains little on a
    300-byte string. The next step is a positional key table (below).
 
-**Size target:** a preset with a handful of tweaks fits **v10 (57×57) or
-smaller at ECC M**. At 40 mm wide that is a 0.7 mm module, which two passes of
-a 0.4 mm pen fill.
+**Built, measured 2026-12-20** (origin `maps.ai-forged.uk`, positional key
+tables, ECC M): engraving-3d 193 characters, topographic-3d 214, swiss 210,
+stipple-accent 181, "busy" 205. **Size target: v11 (61×61, 251 characters).**
+Every preset fits v11; "busy" has a budget of 412 (v15). v10 (213 bytes at ECC M)
+holds four of the five measured links; topographic-3d at 214 is one byte over,
+so the target is v11 (251), which leaves about 37 bytes of headroom.
+At 40 mm wide v11 is a 0.66 mm module.
 
 **The whole map goes in the QR code; there is no server-side ID.** Decided
 2026-12-20: no short links and nothing stored on the server. The site stays
@@ -93,9 +97,9 @@ link.
 
 ## Payload (`s`)
 
-`s = base64url(deflateRaw(bytes))`, where `bytes` is the JSON below. Use the
-browser's `CompressionStream('deflate-raw')` (no dependency). It is async, so
-encoding happens on demand and is cached against the settings.
+`s = base64url(deflateRaw(bytes))`, where `bytes` is the JSON below, compressed
+with `fflate` (synchronous). Not `CompressionStream`: that is async, and the
+link is restored at the top of `main.js`, before the first render.
 
 ### What goes in
 
@@ -106,11 +110,39 @@ All of `SAVED_KEYS` **except**:
 | `trackFiles` | Up to megabytes. Flagged with `t=1`; on open, the panel says "This map had GPX tracks; they're not in the link." |
 | `settingsOpen`, `panelStage`, `showLess`, `showThemeDetails` | Panel state, not the picture. |
 | `nextLayerId` | Recomputed by `restoreSettings` already. |
+| `presetId` | Names where the person started, not what the picture is. |
+| `selectedBoundShortName` | Comes back with the boundary lookup; storing it invites a stale pair with `bounds`. |
+| `timingT1`, `timingT2`, `timingT3`, `timingFit`, `penProfileName` | The plotter's calibration and pen profile belong to the machine in front of the person, not to the picture. |
+| `drawSpeed`, `travelSpeed`, `penLiftTime` | The machine's speeds: they change the time estimate and nothing drawn. |
 | `bounds` (as stored) | A Nominatim result with `polygon_geojson`, which can be hundreds of KB. Encoded as a reference instead (below). |
+
+**Opening applies a link over the saved settings, not instead of them.** The
+settings saved in this browser are restored first and the link goes over them,
+so everything left out above stays the opener's and the first autosave cannot
+overwrite it with the sender's. GPX tracks are not in a link, so the opener's are
+cleared to match the sender's map; the saved settings, tracks included, are first
+copied raw to `peak-map.settings.beforeLink.v1`. A link this build refuses (newer,
+unreadable) keeps its hash, so reloading into a newer build still opens it.
+Pasting a link into an open tab reloads the page.
+
+**A link's values are validated before they are restored** (`shareLink/validate.js`);
+a refused value keeps the schema's default and the rest of the link applies:
+
+- numbers must be finite;
+- every colour (layer pens, skyline pen, terrain, compass and paper colours, text
+  and symbol colours) must be `#rgb` or `#rrggbb`, so a `url(...)` never reaches a
+  style;
+- text items, symbols and layer masks are shape-checked and bad elements dropped;
+- settings that scale render cost (`detail`, `weightPasses`, `depthBands`,
+  `cameraMaxDistanceKm`, `cameraAltitude`, `heightScale`, `terrainSmoothing`,
+  `margin`, `compassRadius`, `letteringGap`) are refused above the settings
+  panel's own maximum, and the pen-default spacings below its minimum. These are
+  not `OPTION_RANGES`, which are slider ranges, "sensible, not possible".
 
 **Boundaries go by reference.** `bounds` becomes `{osm: "R123456"}`
 (`osm_type` initial + `osm_id`) and is fetched again on open via Nominatim's
-`lookup?osm_ids=…&polygon_geojson=1`. If the fetch fails, or OSM has since
+`lookup?osm_ids=…&polygon_geojson=1`, without moving the view. A stale lookup
+(the person picked another place meanwhile) never overrides the newer pick. If the fetch fails, or OSM has since
 edited the boundary, the map opens with what it gets, plus a notice. Maps
 without a boundary pay nothing.
 
@@ -126,7 +158,10 @@ without a boundary pay nothing.
    index in a frozen table `LINK_KEYS_V1` (an array of the `SAVED_KEYS` names
    at the time v1 ships, in a fixed order). Option names inside layers use a
    per-technique table built the same way and frozen alongside. This removes
-   most of the remaining bytes. Tables are **append-only within a schema
+   most of the remaining bytes. Tables are frozen in `src/shareLink/schema/v<n>.json`
+   (`scripts/freezeLinkSchema.mjs`). Layer `optionKeys` include the sheet
+   pen-default keys (spacing, dotSpacing, dotLength), but `optionDefaults` omits
+   them: absent means inherit the sheet value. Tables are **append-only within a schema
    version**: a new setting is appended, and an old link simply doesn't contain
    it. Removing or renaming a key, or changing what a value means, is a new
    schema version.
@@ -172,12 +207,17 @@ it. A test enforces this (see Testing).
 Settings are not pictures: a technique whose algorithm improves draws different
 lines from the same options. `b` records which renderer drew the original.
 
-- `vite.config.js` `define`s `__BUILD_ID__` from `git rev-parse --short HEAD`,
-  with a `-dirty` suffix when the tree has changes (`deploy` refuses to ship a
-  dirty build ID, so a printed link always names a real commit).
+- `vite.config.js` `define`s `__BUILD_ID__` from `git rev-parse --short HEAD`
+  (`src/buildId.js`). The `-dirty` suffix appears exactly when
+  `scripts/requireCleanTree.mjs` would block; the rule is shared in
+  `scripts/treeState.mjs`, which ignores untracked `.claude/`, `review-out/`,
+  `.superpowers/` and Vite's `vite.config.js.timestamp-*.mjs`. `npm run deploy`
+  refuses a dirty tree, so a printed link always names a real commit.
 - **Phase 1 (this spec):** links open in the current build. When `b` differs
-  from `__BUILD_ID__` the panel shows: "Made with an older version of
-  peak-map; it may draw slightly differently." That's an honest notice, not an
+  from `__BUILD_ID__` a notice bar shows: "Made with an older version of
+  peak-map; it may draw slightly differently." The bar sits in the left column's
+  flow under the control row, because a link opens with the settings panel
+  closed; the place search is offset by `--notice-h`. That's an honest notice, not an
   exact match.
 - **Phase 2 (designed, not committed to):** exact reproduction by archiving
   builds. Each deploy also writes its `index.html` to `/b/<build>/`. Vite's
@@ -234,7 +274,7 @@ settings, and its own settings only decide where it goes.
   `minStrokeLength: 1` would delete every single-module stroke shorter than
   1 mm and break the code.
 - **Payload size feedback:** the panel shows the QR version and module size in
-  mm. Above the target (v10), it warns and suggests a bigger `qrSize`. There's
+  mm. Above the target (v11), it warns and suggests a bigger `qrSize`. There's
   also a **hard cap: v15 (77×77)**. Above it the QR is not drawn, because a
   code that won't scan is worse than none. The panel then says what is using
   the room (e.g. "lettering: 180 bytes, 6 layers: 210 bytes"), so the person
@@ -283,15 +323,17 @@ src/lib/qrcodegen.js
   original's (`renderRequest.js`). Equal render requests are the real
   definition of "same map", and that's checked instead of the settings.
 - **Size budget.** The same cases plus the "busy" case from the table above
-  must encode to ≤ v10 at ECC M. When it fails, the encoding (or the target)
+  must encode within the budget (v11 for presets, v15 for "busy"). It is a
+  budget: when it fails, the encoding (or the target)
   is what gets discussed, not a quietly bigger QR.
 - **Frozen links.** `src/shareLink/__fixtures__/v1-*.txt` keeps real links from
   each schema version. They must decode and render forever. A new schema
   version adds fixtures; old ones are never edited.
-- **Default drift guard.** A snapshot of every default in `LINK_KEYS_V1` and
-  every technique's option defaults. Changing a default fails this test until
-  the snapshot is updated **and** a migration says what old links meant (or the
-  change is declared harmless in the test file, with a reason).
+- **Frozen defaults per version.** Each schema version freezes its own defaults
+  (`schema/v<n>.json`), so changing an app default never changes an old link.
+  The schema test fails when the app gains a setting or option the file lacks
+  (fix: `freezeLinkSchema.mjs --append`). Fixtures are written by
+  `scripts/writeLinkFixtures.mjs`, which refuses to overwrite.
 - **Key table coverage.** Like `persist.test.js`: every link-eligible
   `SAVED_KEYS` entry and every technique option is in the current table, so a
   new setting can't be silently left out of links.
