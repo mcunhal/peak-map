@@ -1,19 +1,16 @@
 // Deploy guard: a deployed build ID must name a real commit, so refuse to ship
-// from a tree with uncommitted changes. Untracked files under the tool
-// directories below are scratch output, never part of a build, so they pass.
-import { execSync } from 'node:child_process';
+// from a tree with uncommitted changes. What counts as dirt is defined in
+// treeState.mjs, shared with the build ID.
+import { blockingPorcelainLines } from './treeState.mjs';
 
-const IGNORED_UNTRACKED = ['.claude/', 'review-out/', '.superpowers/'];
-
-const lines = execSync('git status --porcelain', { encoding: 'utf8' })
-  .split('\n')
-  .filter(Boolean);
-
-const blocking = lines.filter((line) => {
-  if (!line.startsWith('?? ')) return true;
-  const path = line.slice(3);
-  return !IGNORED_UNTRACKED.some((dir) => path.startsWith(dir));
-});
+let blocking;
+try {
+  blocking = blockingPorcelainLines();
+} catch {
+  // Fail closed: if the tree cannot be inspected it cannot be called clean.
+  console.error('git unavailable: cannot verify the tree is committed.');
+  process.exit(1);
+}
 
 if (blocking.length) {
   console.error('Commit first: a deployed build ID must name a real commit.');
