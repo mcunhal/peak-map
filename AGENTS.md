@@ -839,11 +839,37 @@ sliver of beach and every rock (591 extra strokes), and was dropped for this.
 `scripts/probeCoastline.test.js` (PROBE=1) writes that sheet with and without it.
 
 **Motifs clear the sea the way lettering does.** The waves and beads are cut
-only within `MOTIF_GAP` + pen width of a motif's strokes (`clearAroundStrokes`
+only within `MOTIF_GAP` + half of each pen (the Motifs pen and the waves' or
+beads' own, centre line to centre line) of a motif's strokes (`clearAroundStrokes`
 from wrap.js), not by its box. The box is still what `placeMotifs` uses to keep
 motifs apart and on water. Strokes alone would leave water showing inside an
 open fin or a whale's back, so `solidsOf` closes every stroke whose two ends
 sit on the waterline, and the inside of each solid is cleared as well.
+
+**Boats and sea monsters are generated for the pen that draws them.**
+`ships.js` and `monsters.js` (after niklasprobul/shipdraw) build each one from
+a seed: structure first (hull, masts, sails; body, neck, head, tentacles), the
+details last, every random drawn up front so a thicker pen only *removes*
+parts and never reshuffles the rest. A part goes in only if it fits:
+`fits(spacing, pen)` is `spacing >= 2 * pen`, one pen of ink and one of paper.
+The invariant the tests hold at 0.3, 0.5, 0.8 and 1.0 mm is `blots(strokes,
+pen)` empty: no two strokes of a motif that do not touch come closer than a
+pen width, centre to centre, or the plot fills the gap and the boat becomes a
+blob. **The joint rule** is the one exception: two strokes that both touch a
+third (two sails on one yard, a sail's corners at its mast) may come near each
+other within 2 pens of it, because that is a corner, not a gap; outside that
+zone the rule holds. The builder (`drawer`, `clearOf`) and the test (`blots`)
+sample at the same zone/8 step and must stay in step, or the builder accepts
+what the test rejects. A boat too small for its rig falls down a ladder (ship
+or galleon to brig, to sloop, to rowing boat; schooner to sloop; steamers to a
+tug), so a 6 mm boat at a 1 mm pen is still a boat. Because the drawing depends
+on the Motifs pen, a sea layer's pen widths are part of its geometry key
+(`layerKey.js`): a new width re-renders it, a new colour only restyles.
+Seeds are a comma-separated list dealt round the count (`dealSeeds`); empty
+gives each its own. An old saved layer's sailboats, rowing boats and steamships
+become that many boats on load (`migrateSeaOptions`, in `persist.js`).
+`scripts/motifSheet.test.js` (PROBE=1, MOTIF_PENS, BOAT_SEEDS) writes a contact
+sheet per pen; judge new parts there before trusting the counts.
 
 **The far edge of a raised sheet is the top cut.** The occlusion buffer hides
 anything lifted above the field's top (y < 0), so ridge lines end on that line

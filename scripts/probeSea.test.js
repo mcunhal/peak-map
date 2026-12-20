@@ -6,6 +6,10 @@
  * Writes the draped sheet at three wave styles (flat, choppy, curly) so the
  * waves, the motifs and how they meet the coast can be judged by eye. Needs the
  * network for tiles.
+ *
+ * MOTIF_PEN (mm, default 0.3) is the sea's pen, motifs included, and the
+ * width its strokes are drawn at; SEA_BOATS, SEA_SEEDS and SEA_MONSTERS set
+ * the boats, their seed list and the sea monsters.
  */
 import { it } from 'vitest';
 import { writeFileSync } from 'node:fs';
@@ -20,6 +24,12 @@ const enabled = !!process.env.PROBE;
 const OUT = process.env.SAMPLE_DIR || '.';
 const BBOX = { west: 18.30, south: -34.40, east: 19.00, north: -33.90 };
 const STYLES = (process.env.SEA_STYLES || '0,0.5,1').split(',').map(Number);
+const PEN = Number(process.env.MOTIF_PEN || 0.3);
+const MOTIFS = {
+  ...(process.env.SEA_BOATS ? { seaBoats: Number(process.env.SEA_BOATS) } : {}),
+  ...(process.env.SEA_SEEDS ? { seaBoatSeeds: process.env.SEA_SEEDS } : {}),
+  ...(process.env.SEA_MONSTERS ? { seaMonsters: Number(process.env.SEA_MONSTERS) } : {}),
+};
 
 it.skipIf(!enabled)('sea in False Bay', async () => {
   const { field } = await buildHeightField({
@@ -32,13 +42,13 @@ it.skipIf(!enabled)('sea in False Bay', async () => {
     const started = Date.now();
     const layers = buildTerrainLayers({
       field, mapper, algorithmIds: ['ridgeline', 'coastline', 'sea'], drape: true,
-      algorithmOptions: { oceanLevel: 0, rowCount: 120, heightScale: 12, occlude: true, seaWaveStyle: style, ...(process.env.COAST_EDGES ? { coastEdges: process.env.COAST_EDGES } : {}) },
+      algorithmOptions: { oceanLevel: 0, rowCount: 120, heightScale: 12, occlude: true, seaWaveStyle: style, ...MOTIFS, ...(process.env.COAST_EDGES ? { coastEdges: process.env.COAST_EDGES } : {}) },
       pens: {
         terrain: { color: '#161616', width: 0.3 },
-        algorithmPens: { coastline: { color: '#161616', width: 0.5 }, sea: { color: '#0b3d91', width: 0.3 } },
+        algorithmPens: { coastline: { color: '#161616', width: 0.5 }, sea: { color: '#0b3d91', width: PEN } },
       },
     });
-    const name = `${OUT}/sea-${style}${process.env.COAST_EDGES ? `-${process.env.COAST_EDGES}` : ""}.svg`;
+    const name = `${OUT}/sea-${style}${process.env.COAST_EDGES ? `-${process.env.COAST_EDGES}` : ""}${process.env.MOTIF_PEN ? `-pen${PEN}` : ''}.svg`;
     writeFileSync(name, writeSvg({ page, layers, title: 'False Bay' }));
     console.log(name, `${Date.now() - started}ms`, layers.map((l) => `${l.id}:${l.polylines.length}`).join(' '));
   }
