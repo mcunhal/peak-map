@@ -112,7 +112,32 @@ All of `SAVED_KEYS` **except**:
 | `nextLayerId` | Recomputed by `restoreSettings` already. |
 | `presetId` | Names where the person started, not what the picture is. |
 | `selectedBoundShortName` | Comes back with the boundary lookup; storing it invites a stale pair with `bounds`. |
+| `timingT1`, `timingT2`, `timingT3`, `timingFit`, `penProfileName` | The plotter's calibration and pen profile belong to the machine in front of the person, not to the picture. |
+| `drawSpeed`, `travelSpeed`, `penLiftTime` | The machine's speeds: they change the time estimate and nothing drawn. |
 | `bounds` (as stored) | A Nominatim result with `polygon_geojson`, which can be hundreds of KB. Encoded as a reference instead (below). |
+
+**Opening applies a link over the saved settings, not instead of them.** The
+settings saved in this browser are restored first and the link goes over them,
+so everything left out above stays the opener's and the first autosave cannot
+overwrite it with the sender's. GPX tracks are not in a link, so the opener's are
+cleared to match the sender's map; the saved settings, tracks included, are first
+copied raw to `peak-map.settings.beforeLink.v1`. A link this build refuses (newer,
+unreadable) keeps its hash, so reloading into a newer build still opens it.
+Pasting a link into an open tab reloads the page.
+
+**A link's values are validated before they are restored** (`shareLink/validate.js`);
+a refused value keeps the schema's default and the rest of the link applies:
+
+- numbers must be finite;
+- every colour (layer pens, skyline pen, terrain, compass and paper colours, text
+  and symbol colours) must be `#rgb` or `#rrggbb`, so a `url(...)` never reaches a
+  style;
+- text items, symbols and layer masks are shape-checked and bad elements dropped;
+- settings that scale render cost (`detail`, `weightPasses`, `depthBands`,
+  `cameraMaxDistanceKm`, `cameraAltitude`, `heightScale`, `terrainSmoothing`,
+  `margin`, `compassRadius`, `letteringGap`) are refused above the settings
+  panel's own maximum, and the pen-default spacings below its minimum. These are
+  not `OPTION_RANGES`, which are slider ranges, "sensible, not possible".
 
 **Boundaries go by reference.** `bounds` becomes `{osm: "R123456"}`
 (`osm_type` initial + `osm_id`) and is fetched again on open via Nominatim's

@@ -357,7 +357,9 @@ treat its encoding like a file format. Spec:
 | Module | Job |
 |---|---|
 | `shareLink/hash.js` | The page address: named `map=` hash, `v`, `b`, `s`, old bare hashes |
-| `shareLink/linkKeys.js` | `LINK_EXCLUDED` (`trackFiles`, panel state, `nextLayerId`, `presetId`, `selectedBoundShortName`) and `linkKeysOf` |
+| `shareLink/linkKeys.js` | `LINK_EXCLUDED` (`trackFiles`, panel state, `nextLayerId`, `presetId`, `selectedBoundShortName`, the machine's calibration, pen profile and speeds) and `linkKeysOf` |
+| `shareLink/validate.js` | Decoded values are untrusted: finite numbers, hex colours, shape-checked lists, render-cost caps at the panel's own max |
+| `shareLink/apply.js` | Applies an opened link over the saved settings; backs the saved blob up first |
 | `shareLink/codec.js` | Diff against the version's frozen defaults, positional keys, `fflate` (sync: the link is restored before the first render) |
 | `shareLink/migrations.js` | One step per version bump, shared by links and saved settings |
 | `shareLink/index.js` | `linkFor`, `openLink`, the notices, boundary lookup guard (`lookupStillCurrent`) |
@@ -375,6 +377,22 @@ treat its encoding like a file format. Spec:
   `CURRENT_SCHEMA`, add fixtures) is needed to rename or remove a key, change a
   value's meaning or units, or rename or merge a technique.
 - **Released schema files, fixtures and migrations are never edited.**
+- **The freeze scripts are wired to v1.** `scripts/freezeLinkSchema.mjs`,
+  `scripts/writeLinkFixtures.mjs` and `schema.test.js` name `v1` directly; the first
+  version bump must parameterise them by `CURRENT_SCHEMA` (and drop
+  `writeLinkFixtures.mjs --force`, which exists only for the regeneration done
+  before v1 was released).
+- **Object-valued settings are frozen only at the top level.** A link diffs
+  `skylinePen` key by key but the schema fixes which keys exist, so adding a
+  sub-key to `skylinePen` (or a field to a text item or symbol, which travel whole)
+  changes what old links mean; think of it as a format change.
+- **Machine keys are deliberately not in links** (`timingT1-3`, `timingFit`,
+  `penProfileName`, `drawSpeed`, `travelSpeed`, `penLiftTime`): opening a link must
+  not replace the opener's plotter calibration. Opening restores the saved settings
+  first, then the link; the opener's tracks are cleared and the saved blob is copied
+  raw to `peak-map.settings.beforeLink.v1` (kept while it holds tracks).
+- **Decoded values are validated** (`validate.js`) before `restoreSettings`; a new
+  cost-scaling setting belongs in its `MAX` table, citing the panel's own input.
 - **The size test is a budget.** Presets must fit QR v11 (251 characters at
   `maps.ai-forged.uk`, ECC M; measured 181 to 214), "busy" v15 (412). A failure is
   discussed, never fixed by dropping settings.

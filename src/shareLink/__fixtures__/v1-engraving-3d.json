@@ -1,8 +1,109 @@
 {
-  "layers": [
-    "hillshade-hatching",
-    "ridgeline"
-  ],
-  "heightScale": 26,
-  "paper": "A3"
+  "boundsRef": null,
+  "settings": {
+    "demSource": "terrarium",
+    "detail": 900,
+    "drape": false,
+    "heightScale": 26,
+    "oceanLevel": 0,
+    "occlude": true,
+    "sunAzimuth": 315,
+    "sunFollowsView": true,
+    "hatchSpacing": 0.6,
+    "dotSpacing": 0.6,
+    "dotLength": 0.05,
+    "terrainSmoothing": 0.5,
+    "lookDown": 20,
+    "cameraMode": "map",
+    "flyCamera": null,
+    "cameraAuto": true,
+    "cameraAltitude": 8000,
+    "cameraMaxDistanceKm": 40,
+    "cameraCurvature": 100,
+    "mapName": "Fixture",
+    "cameraExaggeration": 1.5,
+    "distantDetail": 0.5,
+    "showSkyline": true,
+    "depthBands": 1,
+    "paper": "A3",
+    "orientation": "landscape",
+    "margin": 15,
+    "weightMode": "passes",
+    "weightPasses": 3,
+    "showCompass": true,
+    "compassRadius": 12,
+    "compassCorner": "bottom-right",
+    "trackMode": "dotted",
+    "minStrokeLength": 1,
+    "minLoopDiameter": 1,
+    "shortStrokeAction": "join-or-drop",
+    "shortJoinDistance": "",
+    "optimizeMerge": true,
+    "mergeTolerance": 0.15,
+    "textItems": [],
+    "markers": [],
+    "letteringGap": 0.5,
+    "skylinePen": {
+      "color": "#161616",
+      "width": 1
+    },
+    "terrainPenColor": "#161616",
+    "terrainPenWidth": 0.25,
+    "compassColor": "#161616",
+    "compassPenWidth": 0.4,
+    "paperColor": "#ffffff",
+    "includeBackground": true,
+    "paperOpacity": 100,
+    "passOffset": 0.1,
+    "optimizeDedup": true,
+    "dedupTolerance": 0.05,
+    "optimizeSimplify": true,
+    "simplifyTolerance": 0.08,
+    "optimizeSort": true,
+    "optimizeReloop": true,
+    "shouldDraw": false,
+    "selectedTheme": "white",
+    "bounds": null,
+    "layers": [
+      {
+        "id": "L1",
+        "technique": "hillshade-hatching",
+        "name": "Shading (hatching or dots)",
+        "enabled": true,
+        "options": {
+          "angle": 45,
+          "toneLevels": 4,
+          "toneStyle": "hatch",
+          "hatchDirection": "contour",
+          "toneThreshold": 0.06
+        },
+        "pens": {
+          "hillshade-hatching": {
+            "color": "#8c8c8c",
+            "width": 0.3
+          }
+        },
+        "mask": null
+      },
+      {
+        "id": "L2",
+        "technique": "ridgeline",
+        "name": "Ridge lines",
+        "enabled": true,
+        "options": {
+          "rowCount": 80,
+          "ridgeSpacing": "",
+          "bridgeGap": 1
+        },
+        "pens": {
+          "ridgeline": {
+            "color": "#161616",
+            "width": 0.4
+          }
+        },
+        "mask": null
+      }
+    ],
+    "nextLayerId": 3
+  }
 }
