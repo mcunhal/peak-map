@@ -53,8 +53,9 @@ What we learned:
 **Built, measured 2026-12-20** (origin `maps.ai-forged.uk`, positional key
 tables, ECC M): engraving-3d 193 characters, topographic-3d 214, swiss 210,
 stipple-accent 181, "busy" 205. **Size target: v11 (61×61, 251 characters).**
-Every preset fits v11; "busy" has a budget of 412 (v15). The earlier v10 target
-was not reachable once the link carries the `map=` view and `b=`.
+Every preset fits v11; "busy" has a budget of 412 (v15). v10 (213 bytes at ECC M)
+holds four of the five measured links; topographic-3d at 214 is one byte over,
+so the target is v11 (251), which leaves about 37 bytes of headroom.
 At 40 mm wide v11 is a 0.66 mm module.
 
 **The whole map goes in the QR code; there is no server-side ID.** Decided

@@ -370,8 +370,7 @@ treat its encoding like a file format. Spec:
   never changes an old link. Layer `optionKeys` include the sheet pen-default keys
   (spacing, dotSpacing, dotLength) but `optionDefaults` omits them: absent means
   inherit the sheet value.
-- **A new setting or option** means `node_modules/.bin/vite-node
-  scripts/freezeLinkSchema.mjs --append`. The schema test tells you.
+- **A new setting or option** means `./node_modules/.bin/vite-node scripts/freezeLinkSchema.mjs --append`. The schema test tells you.
 - **A new schema version** (copy the file to `v<n+1>.json`, add the migration, bump
   `CURRENT_SCHEMA`, add fixtures) is needed to rename or remove a key, change a
   value's meaning or units, or rename or merge a technique.
