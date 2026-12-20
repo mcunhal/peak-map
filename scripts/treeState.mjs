@@ -6,6 +6,11 @@ import { execSync } from 'node:child_process';
 
 const IGNORED_UNTRACKED = ['.claude/', 'review-out/', '.superpowers/'];
 
+// Vite bundles vite.config.js to a temporary file beside it before evaluating
+// it, and the build ID is computed during that evaluation, so without this the
+// config's own scratch file would make every build look dirty.
+const VITE_CONFIG_SCRATCH = /^vite\.config\.[^/]*\.timestamp-[^/]*\.mjs$/;
+
 // Throws when git is unavailable or the cwd is not a repository; callers
 // decide whether that fails closed (the guard) or falls back (the build ID).
 export function blockingPorcelainLines() {
@@ -19,6 +24,8 @@ export function blockingPorcelainLines() {
     .filter((line) => {
       if (!line.startsWith('?? ')) return true;
       const path = line.slice(3);
-      return !IGNORED_UNTRACKED.some((dir) => path.startsWith(dir));
+      return (
+        !IGNORED_UNTRACKED.some((dir) => path.startsWith(dir)) && !VITE_CONFIG_SCRATCH.test(path)
+      );
     });
 }
