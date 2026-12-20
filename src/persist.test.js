@@ -134,3 +134,19 @@ describe('persisted settings', () => {
     });
   });
 });
+
+describe('null-default string settings', () => {
+  const restoreOne = (key, value) => {
+    const state = fresh();
+    restoreSettings(state, { version: VERSION, settings: { [key]: value } });
+    return state[key];
+  };
+
+  it.each(['mapName', 'selectedBoundShortName'])('restores a saved string %s', (key) => {
+    expect(restoreOne(key, 'Zermatt')).toBe('Zermatt');
+  });
+
+  it.each(['mapName', 'selectedBoundShortName'])('ignores a number for %s', (key) => {
+    expect(restoreOne(key, 7)).toBeNull();
+  });
+});

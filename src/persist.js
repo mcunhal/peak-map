@@ -17,13 +17,14 @@ import { GEOMETRY_INPUTS, MIXED_INPUTS, STYLE_INPUTS, PREVIEW_INPUTS, NOT_INPUTS
 import { ALGORITHMS } from './core/algorithms/index';
 import { defaultLayerOptions } from './core/layerOptions';
 import { reserveTrackIds } from './gpx/trackFiles';
+import { CURRENT_SCHEMA, migrate } from './shareLink/migrations';
 
 const STORAGE_KEY = 'peak-map.settings.v1';
 const VIEW_KEY = 'peak-map.view.v1';
 /** Set by `clearSaved`: nothing is written again until the page reloads. */
 let cleared = false;
 /** Bump when a saved shape changes in a way restoring cannot read; older blobs are then ignored. */
-export const VERSION = 1;
+export const VERSION = CURRENT_SCHEMA;
 /** GPX tracks can be big; over this the blob is saved without them (characters, about bytes). */
 export const MAX_BLOB_BYTES = 2 * 1024 * 1024;
 
@@ -66,10 +67,11 @@ function isObject(v) {
 
 /**
  * Keys whose default is null but whose value is a string once set. `mapName` is
- * null until a place is picked, then the place's name; judged by its default alone
- * it would be taken for an object slot and a saved name would never come back.
+ * null until a place is picked, then the place's name, and `selectedBoundShortName`
+ * is the same; judged by their default alone they would be taken for object slots
+ * and a saved name would never come back.
  */
-const NULL_OR_STRING = ['mapName'];
+const NULL_OR_STRING = ['mapName', 'selectedBoundShortName'];
 
 /** Whether `value` is the kind of thing `fallback` (the default) is. */
 function fits(value, fallback, key) {
@@ -120,19 +122,22 @@ export function nextIdAfter(items, floor = 0) {
  * default. Returns whether anything was restored.
  */
 export function restoreSettings(state, saved) {
-  if (!isObject(saved) || saved.version !== VERSION || !isObject(saved.settings)) return false;
+  // A newer version is ignored: this app cannot know what changed.
+  if (!isObject(saved) || !Number.isInteger(saved.version) || saved.version < 1 || saved.version > CURRENT_SCHEMA
+    || !isObject(saved.settings)) return false;
+  const settings = migrate(saved.settings, saved.version);
   let restored = false;
   for (const key of SAVED_KEYS) {
-    if (!(key in saved.settings) || !(key in state) || key === 'layers') continue;
-    const value = saved.settings[key];
+    if (!(key in settings) || !(key in state) || key === 'layers') continue;
+    const value = settings[key];
     if (!fits(value, state[key], key)) continue;
     if (CHOICES[key] && !CHOICES[key](state).includes(value)) continue;
     state[key] = value;
     restored = true;
   }
   // A layer of a technique that is gone is dropped; with none left the default layer stays.
-  if (Array.isArray(saved.settings.layers)) {
-    const layers = readLayers(saved.settings.layers);
+  if (Array.isArray(settings.layers)) {
+    const layers = readLayers(settings.layers);
     state.layers = layers.length ? layers : state.layers;
   }
   // Ids are never reused: the counters carry on above every restored id.
