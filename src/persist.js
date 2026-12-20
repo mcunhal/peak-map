@@ -64,8 +64,16 @@ function isObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
+/**
+ * Keys whose default is null but whose value is a string once set. `mapName` is
+ * null until a place is picked, then the place's name; judged by its default alone
+ * it would be taken for an object slot and a saved name would never come back.
+ */
+const NULL_OR_STRING = ['mapName'];
+
 /** Whether `value` is the kind of thing `fallback` (the default) is. */
-function fits(value, fallback) {
+function fits(value, fallback, key) {
+  if (NULL_OR_STRING.includes(key)) return value === null || typeof value === 'string';
   if (Array.isArray(fallback)) return Array.isArray(value);
   // A null default (bounds, flyCamera, timingFit) holds an object once set.
   if (fallback === null) return value === null || isObject(value);
@@ -117,7 +125,7 @@ export function restoreSettings(state, saved) {
   for (const key of SAVED_KEYS) {
     if (!(key in saved.settings) || !(key in state) || key === 'layers') continue;
     const value = saved.settings[key];
-    if (!fits(value, state[key])) continue;
+    if (!fits(value, state[key], key)) continue;
     if (CHOICES[key] && !CHOICES[key](state).includes(value)) continue;
     state[key] = value;
     restored = true;

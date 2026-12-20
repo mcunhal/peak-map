@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "fast-xml-parser": "^5.11.1",
+    "fflate": "^0.8.4",
     "maplibre-gl": "^4.7.1",
     "point-in-polygon": "^1.1.0",
     "three": "0.187.0",
