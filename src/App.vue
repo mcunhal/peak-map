@@ -243,21 +243,6 @@ export default {
     this.syncNoticeHeight();
   },
 
-  methods: {
-    dismissNotice(i) {
-      this.linkNotices.splice(i, 1);
-    },
-    /**
-     * The place search floats over the map at a fixed top; the notices are in the
-     * column's flow and would sit under it. Publish their height so the search
-     * can step down by it (see `.map-search`).
-     */
-    syncNoticeHeight() {
-      const el = this.$refs.linkNotices;
-      document.documentElement.style.setProperty('--notice-h', el ? `${el.offsetHeight}px` : '0px');
-    },
-  },
-
   computed: {
     panelStages() {
       return PANEL_STAGES;
@@ -311,6 +296,18 @@ export default {
 
 
   methods: {
+    dismissNotice(i) {
+      this.linkNotices.splice(i, 1);
+    },
+    /**
+     * The place search floats over the map at a fixed top; the notices are in the
+     * column's flow and would sit under it. Publish their height so the search
+     * can step down by it (see `.map-search`).
+     */
+    syncNoticeHeight() {
+      const el = this.$refs.linkNotices;
+      document.documentElement.style.setProperty('--notice-h', el ? `${el.offsetHeight}px` : '0px');
+    },
     /** The drawing bar's buttons: the map keeps the session, this only asks it to end. */
     onMainActionClick() {
       this.shouldDraw = !this.shouldDraw;
