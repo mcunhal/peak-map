@@ -12,6 +12,10 @@ import { subtractPolygon } from '../clip';
 import { clearAroundStrokes } from '../wrap';
 import { quad, cubic, circle, join, rng, fits } from './draw';
 import { drawer } from './blob';
+import { whirlpoolBox } from './whirl';
+
+// The whirlpool lives in whirl.js, where the monsters' surroundings use it too.
+export { whirlpoolBox };
 import { monsterStrokes } from './monsters';
 import { shipStrokes } from './ships';
 
@@ -43,36 +47,6 @@ const DRAWINGS = {
     quad([0, 8.4], [1.5, 8.1], [3, 8.4]),
   ],
 };
-
-/**
- * A generated whirlpool in box units, centred at (5, 5.5).
- *
- * @param {object} options
- * @param {number} options.turns - how many times each arm winds round
- * @param {number} options.arms - interleaved spiral arms, 1 to 3
- * @param {number} options.openness - 1 even spacing; higher, a tight eye and wide rim
- * @param {number} options.seed
- */
-export function whirlpoolBox({ turns = 3, arms = 1, openness = 1.4, seed = 1 } = {}) {
-  let state = (Math.abs(Math.round(seed)) * 9301 + 49297) % 233280;
-  const random = () => (state = (state * 9301 + 49297) % 233280) / 233280;
-  const strokes = [];
-  const armCount = Math.max(1, Math.min(3, Math.round(arms)));
-  const wobble = 0.02 + 0.04 * random();
-  for (let a = 0; a < armCount; ++a) {
-    const phase = (a / armCount) * 2 * Math.PI + random() * 0.6;
-    const pts = [];
-    const n = Math.max(24, Math.round(90 * turns));
-    for (let i = 0; i <= n; ++i) {
-      const t = i / n;
-      const angle = phase + t * turns * 2 * Math.PI;
-      const r = 0.25 + 4.4 * Math.pow(t, Math.max(0.3, openness)) * (1 + wobble * Math.sin(angle * 3 + a));
-      pts.push(5 + r * Math.cos(angle), 5.5 + 0.5 * r * Math.sin(angle));
-    }
-    strokes.push(pts);
-  }
-  return strokes;
-}
 
 /**
  * A periscope `size` mm tall, in mm about its foot on the waterline: the tube
